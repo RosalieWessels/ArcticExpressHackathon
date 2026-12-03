@@ -4,8 +4,9 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import Link from "next/link";
 import { ChevronLeft, X } from "lucide-react";
 import { api, json, mediaUrl, message } from "@/components/api";
+import { ClipPicker } from "@/components/content/clip-picker";
 import { DirectionPanel, type DirectionInput } from "./direction-panel";
-import { captureThumbnail, loadClipMeta, putWithProgress, saveClipMeta, videoContentType, type ClipMeta, type Role } from "./media";
+import { captureThumbnail, loadClipMeta, putWithProgress, roleOf, saveClipMeta, videoContentType, type ClipMeta, type Role } from "./media";
 import { MediaBin, type PendingUpload } from "./media-bin";
 import { takePrefill, type StudioPrefill } from "./prefill";
 import { isActive, Monitor } from "./monitor";
@@ -38,6 +39,7 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
   const [prompt, setPrompt] = useState("");
   const [addingReference, setAddingReference] = useState(false);
   const [prefill, setPrefill] = useState<StudioPrefill>();
+  const [picking, setPicking] = useState(false);
   const projectPath = `/api/projects/${encodeURIComponent(projectId)}`;
   const hasActive = data?.jobs.some(isActive) ?? false;
   const hasImports = data?.assets.some((asset) => asset.sourceUrl && !asset.ready && !asset.error) ?? false;
@@ -79,7 +81,9 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
         if (next.jobs.some(isActive) || next.assets.some((asset) => asset.sourceUrl && !asset.ready && !asset.error)) timer = setTimeout(refresh, 1000);
         else loadBilling();
       } catch (failure) {
-        if (!cancelled) setError(message(failure));
+        if (cancelled) return;
+        setError(message(failure));
+        if (hasActive || hasImports) timer = setTimeout(refresh, 2500);
       }
     }
     void refresh();
@@ -103,6 +107,9 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
   // Load the playable URL once the selected version is done.
   const selected = data?.jobs.find((job) => job.id === selectedId);
   const selectedDone = selected?.event.status === "completed";
+  const retryClip = selected?.event.status === "failed" && !revisionOf
+    ? data?.assets.find((asset) => asset.id === selected.sourceAssetId && asset.ready)
+    : undefined;
   useEffect(() => {
     if (!selectedId || !selectedDone || videoUrls[selectedId]) return;
     api<{ url: string }>(`/api/jobs/${selectedId}/video`)
@@ -120,10 +127,11 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
     if (!type) return patchUpload(key, { status: "failed", error: "Use MP4, MOV or WebM." });
     if (file.size > maxUploadBytes) return patchUpload(key, { status: "failed", error: `Larger than ${Math.round(maxUploadBytes / 1024 ** 2)} MB.` });
 
-    const preview = captureThumbnail(file).then((result) => { if (result.thumb) patchUpload(key, { thumb: result.thumb }); return result; });
+    const preview = captureThumbnail(file);
     try {
       const ticket = await api<{ asset: VideoAsset; uploadUrl: string; headers: Record<string, string> }>("/api/uploads", json({
-        projectId, filename: file.name, contentType: type, kind: role === "reference" ? "reference" : "footage",
+        projectId, filename: file.name, contentType: type,
+        ...(role === "reference" ? { kind: "reference" } : { kind: "footage", role }),
       }));
       await putWithProgress(mediaUrl(ticket.uploadUrl), ticket.headers, file, (progress) => patchUpload(key, { progress }));
       patchUpload(key, { status: "processing", progress: 1 });
@@ -131,8 +139,7 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
         role !== "reference" && autoEditCredits !== undefined
           ? json({ instructions: revisionOf ? undefined : prompt.trim(), useStyleLibrary })
           : { method: "POST" });
-      const { thumb, duration } = await preview;
-      rememberMeta(asset.id, { role, thumb, duration });
+      rememberMeta(asset.id, { role });
       setUploads((current) => current.filter((upload) => upload.key !== key));
       setData((current) => current && {
         ...current,
@@ -140,6 +147,10 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
         jobs: job ? [job, ...current.jobs.filter((entry) => entry.id !== job.id)] : current.jobs,
       });
       if (job) setSelectedId(job.id);
+      void preview.then((frame) => {
+        const current = metaRef.current[asset.id];
+        if (current) rememberMeta(asset.id, { ...current, ...frame });
+      });
     } catch (failure) {
       patchUpload(key, { status: "failed", error: message(failure) });
     }
@@ -148,6 +159,22 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
   async function addFiles(files: File[], role: Role) {
     setError("");
     for (const file of files) await uploadOne(file, role);
+  }
+
+  // Remembered in this browser at once, and saved on the server so the content library and other projects see it.
+  function moveClip(assetId: string, role: "clip" | "broll") {
+    rememberMeta(assetId, { role });
+    setData((current) => current && {
+      ...current, assets: current.assets.map((asset) => (asset.id === assetId ? { ...asset, role } : asset)),
+    });
+    api<VideoAsset>(`/api/content/${encodeURIComponent(assetId)}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role }),
+    }).catch((failure) => setError(message(failure)));
+  }
+
+  async function addFromLibrary(assetIds: string[]) {
+    const added = await api<VideoAsset[]>(`${projectPath}/clips`, json({ assetIds }));
+    setData((current) => current && { ...current, assets: [...current.assets, ...added] });
   }
 
   async function addReferenceLink(event: FormEvent<HTMLFormElement>) {
@@ -173,10 +200,10 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
     setError("");
     try {
       const footage = data.assets.filter((asset) => asset.ready && asset.kind === "footage");
-      const broll = footage.filter((asset) => meta[asset.id]?.role === "broll").map((asset) => asset.filename);
-      const clips = footage.filter((asset) => meta[asset.id]?.role !== "broll").map((asset) => asset.filename);
+      const broll = footage.filter((asset) => roleOf(asset, meta) === "broll").map((asset) => asset.filename);
+      const clips = footage.filter((asset) => roleOf(asset, meta) !== "broll").map((asset) => asset.filename);
       // The API has no B-roll field yet, so the roles travel in the brief.
-      const roles = broll.length
+      const roles = !retryClip && broll.length
         ? `\n\nMain clips: ${clips.join(", ") || "none"}. B-roll: ${broll.join(", ")}. Use the B-roll as cutaways over the main clips.`
         : "";
       const job = await api<JobRecord>("/api/jobs", json({
@@ -185,6 +212,7 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
         script: input.script,
         researchContext: input.researchContext,
         revisionOf,
+        sourceAssetId: retryClip?.id,
         useStyleLibrary,
       }));
       setData((current) => current && { ...current, jobs: [job, ...current.jobs.filter((entry) => entry.id !== job.id)] });
@@ -242,7 +270,8 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
                 maxUploadBytes={maxUploadBytes}
                 onFiles={addFiles}
                 onRetry={(upload) => void uploadOne(upload.file, upload.role, upload.key)}
-                onMove={(assetId, role) => rememberMeta(assetId, { role })}
+                onMove={moveClip}
+                onBrowseLibrary={() => setPicking(true)}
               />
               <form className="mt-3 flex items-center gap-1.5 rounded-full border border-input bg-white/70 py-1 pl-3.5 pr-1 focus-within:border-ink/40" onSubmit={addReferenceLink}>
                 <input required type="url" name="url" aria-label="Reference video link" placeholder="Or paste a reel link"
@@ -266,6 +295,7 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
             </section>
 
             <aside aria-label="Direction" className="p-5 lg:border-l lg:border-border">
+              {retryClip && <p className="mb-4 truncate text-sm text-muted-foreground">Retrying {retryClip.filename}</p>}
               <DirectionPanel
                 revising={revisingNumber}
                 styleName={styleName}
@@ -284,6 +314,13 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
           </div>
         )}
       </div>
+      {picking && data && (
+        <ClipPicker
+          excludeObjectKeys={new Set(data.assets.map((asset) => asset.objectKey))}
+          onAdd={addFromLibrary}
+          onClose={() => setPicking(false)}
+        />
+      )}
     </div>
   );
 }
