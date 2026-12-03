@@ -208,30 +208,30 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
 
   return (
     <div>
-      <div className="overflow-hidden rounded-[20px] border border-white/10 bg-night text-white shadow-[0_40px_100px_-50px_rgb(29_25_21/0.7)]">
+      <div className="overflow-hidden rounded-[20px] border border-border bg-card text-ink shadow-[0_40px_100px_-60px_rgb(29_25_21/0.45)]">
         {/* Top bar */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-white/10 px-5 py-3.5">
-          <Link href="/projects" className="flex items-center gap-1 text-sm text-white/55 hover:text-white">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-5 py-3.5">
+          <Link href="/projects" className="flex items-center gap-1 text-sm text-muted-foreground hover:text-ink">
             <ChevronLeft size={16} aria-hidden="true" />Projects
           </Link>
           <h1 className="font-display text-lg tracking-[-0.005em]">{data?.project.title ?? "Project"}</h1>
-          {styleName && <span className="text-sm text-white/45">{styleName} style</span>}
+          {styleName && <span className="text-sm text-muted-foreground">{styleName} style</span>}
         </div>
 
         {error && (
-          <div role="alert" className="flex items-start justify-between gap-3 border-b border-[#ffb4a6]/25 bg-[#ffb4a6]/[0.08] px-5 py-3 text-sm text-[#ffd6cc]">
+          <div role="alert" className="flex items-start justify-between gap-3 border-b border-destructive/25 bg-destructive/[0.06] px-5 py-3 text-sm text-destructive">
             {error}
-            <button type="button" onClick={() => setError("")} aria-label="Dismiss" className="text-[#ffd6cc]/70 hover:text-white"><X size={16} /></button>
+            <button type="button" onClick={() => setError("")} aria-label="Dismiss" className="text-destructive/70 hover:text-destructive"><X size={16} /></button>
           </div>
         )}
 
-        {!data && !error && <p className="px-5 py-16 text-center text-white/50">Loading the studio…</p>}
+        {!data && !error && <p className="px-5 py-16 text-center text-muted-foreground">Loading the studio…</p>}
 
         {data && (
           <div className="grid lg:min-h-[46rem] lg:grid-cols-[19rem_minmax(0,1fr)_22rem]">
-            <aside aria-label="Media" className="border-b border-white/10 p-5 lg:border-b-0 lg:border-r">
+            <aside aria-label="Media" className="border-b border-border p-5 lg:border-b-0 lg:border-r">
               {autoEditCredits !== undefined && (
-                <p className="mb-4 rounded-lg bg-lamp/10 px-3 py-2 text-xs leading-relaxed text-lamp">
+                <p className="mb-4 rounded-lg bg-lamp/15 px-3 py-2 text-xs leading-relaxed text-ochre">
                   Uploading a clip starts an edit ({autoEditCredits} credits). Enter your direction before uploading to use it in that edit.
                 </p>
               )}
@@ -244,14 +244,14 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
                 onRetry={(upload) => void uploadOne(upload.file, upload.role, upload.key)}
                 onMove={(assetId, role) => rememberMeta(assetId, { role })}
               />
-              <form className="mt-3 flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.04] py-1 pl-3.5 pr-1 focus-within:border-white/30" onSubmit={addReferenceLink}>
+              <form className="mt-3 flex items-center gap-1.5 rounded-full border border-input bg-white/70 py-1 pl-3.5 pr-1 focus-within:border-ink/40" onSubmit={addReferenceLink}>
                 <input required type="url" name="url" aria-label="Reference video link" placeholder="Or paste a reel link"
-                  className="min-w-0 flex-1 bg-transparent py-1 text-sm text-white placeholder:text-white/35 focus:outline-none" />
-                <button type="submit" disabled={addingReference} className="rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/15 disabled:opacity-50">Add</button>
+                  className="min-w-0 flex-1 bg-transparent py-1 text-sm text-ink placeholder:text-ink/40 focus:outline-none" />
+                <button type="submit" disabled={addingReference} className="rounded-full bg-ink/[0.08] px-3 py-1.5 text-xs font-semibold text-ink hover:bg-ink/15 disabled:opacity-50">Add</button>
               </form>
             </aside>
 
-            <section aria-label="Preview" className="border-b border-white/10 p-5 lg:border-b-0">
+            <section aria-label="Preview" className="border-b border-border p-5 lg:border-b-0">
               <Monitor
                 jobs={data.jobs}
                 selectedId={selectedId}
@@ -265,7 +265,7 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
               />
             </section>
 
-            <aside aria-label="Direction" className="p-5 lg:border-l lg:border-white/10">
+            <aside aria-label="Direction" className="p-5 lg:border-l lg:border-border">
               <DirectionPanel
                 revising={revisingNumber}
                 styleName={styleName}
