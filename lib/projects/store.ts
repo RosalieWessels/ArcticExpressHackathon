@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Firestore, Query } from "firebase-admin/firestore";
+import { FieldValue, type Firestore, type Query } from "firebase-admin/firestore";
 import { dataMode, startingCredits } from "@/lib/config";
 import { firestore } from "@/lib/firebase/admin";
 import { AppError } from "@/lib/http";
@@ -31,6 +31,20 @@ export interface CreditChange {
   balanceAfter?: number;
   /** Creem wallet mode: the Creem transaction. A transaction already in the ledger is not recorded twice. */
   creemTransactionId?: string;
+}
+
+/**
+ * A personal key the creator gives their Claude connector. Only the SHA-256 hash is stored; the user
+ * fields are a snapshot from when the key was made, so MCP calls can resolve the user without Firebase.
+ */
+export interface ConnectorKeyRecord {
+  hash: string;
+  userId: string;
+  displayName: string;
+  email?: string;
+  /** Last four characters, to recognize the key in the dashboard. */
+  last4: string;
+  createdAt: string;
 }
 
 /** The Creem customer and `production` credit account linked to an app user (Creem wallet mode). */
@@ -70,6 +84,7 @@ function demoListedStyle(): CreativeProfile {
  *   users/{uid}.creemWallet Creem customer and credit account (Creem wallet mode)
  *   styleLicenses/{id}    StyleLicense (marketplace purchases)
  *   analyses/{assetId}    MediaAnalysis (shots, pacing, transcript, contact sheet) for one asset
+ *   connectorKeys/{hash}  ConnectorKeyRecord; users/{uid}.connectorKeyHash points at the user's one key
  *   jobs/{id}             JobRecord (+ ownerId, callbackHash, outputObjectKey)
  *   checkouts/{requestId} CreditCheckout (Creem credit-pack purchases)
  *   creemEvents/{id}      Creem webhook/refund IDs already handled
@@ -114,6 +129,11 @@ export interface Store {
   saveWallet(userId: string, wallet: CreemWallet): Promise<void>;
   getAnalysis(assetId: string): Promise<MediaAnalysis | undefined>;
   saveAnalysis(analysis: MediaAnalysis): Promise<void>;
+  /** Stores the user's connector key, replacing (and invalidating) any key they had. */
+  saveConnectorKey(record: ConnectorKeyRecord): Promise<void>;
+  getConnectorKey(hash: string): Promise<ConnectorKeyRecord | undefined>;
+  getUserConnectorKey(userId: string): Promise<ConnectorKeyRecord | undefined>;
+  deleteUserConnectorKey(userId: string): Promise<void>;
 }
 
 const matches = (license: StyleLicense, match: Partial<Record<"userId" | "profileId" | "checkoutRequestId", string>>) =>
@@ -174,6 +194,7 @@ interface MemoryState {
   styleLicenses: Map<string, StyleLicense>;
   wallets: Map<string, CreemWallet>;
   analyses: Map<string, MediaAnalysis>;
+  connectorKeys: Map<string, ConnectorKeyRecord>;
 }
 
 const processScope = globalThis as typeof globalThis & { creatorStudioV0?: MemoryState };
@@ -182,7 +203,7 @@ function memory(): MemoryState {
   const state = processScope.creatorStudioV0 ??= {
     users: new Set(), projects: new Map(), profiles: new Map(), assets: new Map(),
     jobs: new Map(), balances: new Map(), ledger: [], media: new Map(), checkouts: new Map(), creemEvents: new Set(),
-    styleLicenses: new Map(), wallets: new Map(), analyses: new Map(),
+    styleLicenses: new Map(), wallets: new Map(), analyses: new Map(), connectorKeys: new Map(),
   };
   // Hot reload keeps state created by older code; add fields introduced since then.
   state.users ??= new Set();
@@ -191,6 +212,7 @@ function memory(): MemoryState {
   state.styleLicenses ??= new Map();
   state.wallets ??= new Map();
   state.analyses ??= new Map();
+  state.connectorKeys ??= new Map();
   if (!state.profiles.has(demoStyleId)) state.profiles.set(demoStyleId, demoListedStyle());
   return state;
 }
@@ -287,6 +309,22 @@ const memoryStore: Store = {
     return analysis && structuredClone(analysis);
   },
   async saveAnalysis(analysis) { memory().analyses.set(analysis.assetId, structuredClone(analysis)); },
+  async saveConnectorKey(record) {
+    await memoryStore.deleteUserConnectorKey(record.userId);
+    memory().connectorKeys.set(record.hash, { ...record });
+  },
+  async getConnectorKey(hash) {
+    const record = memory().connectorKeys.get(hash);
+    return record && { ...record };
+  },
+  async getUserConnectorKey(userId) {
+    const record = [...memory().connectorKeys.values()].find((candidate) => candidate.userId === userId);
+    return record && { ...record };
+  },
+  async deleteUserConnectorKey(userId) {
+    const { connectorKeys } = memory();
+    for (const [hash, record] of connectorKeys) if (record.userId === userId) connectorKeys.delete(hash);
+  },
 };
 
 // ---------------------------------------------------------------- firestore
@@ -435,6 +473,28 @@ const firestoreStore: Store = {
   async saveWallet(userId, wallet) { await db().collection("users").doc(userId).set({ creemWallet: wallet }, { merge: true }); },
   getAnalysis: (assetId) => read<MediaAnalysis>("analyses", assetId),
   async saveAnalysis(analysis) { await db().collection("analyses").doc(analysis.assetId).set(analysis); },
+  async saveConnectorKey(record) {
+    const user = db().collection("users").doc(record.userId);
+    await db().runTransaction(async (tx) => {
+      const previous = (await tx.get(user)).data()?.connectorKeyHash as string | undefined;
+      if (previous) tx.delete(db().collection("connectorKeys").doc(previous));
+      tx.set(db().collection("connectorKeys").doc(record.hash), record);
+      tx.set(user, { connectorKeyHash: record.hash }, { merge: true });
+    });
+  },
+  getConnectorKey: (hash) => read<ConnectorKeyRecord>("connectorKeys", hash),
+  async getUserConnectorKey(userId) {
+    const hash = (await read<{ connectorKeyHash?: string }>("users", userId))?.connectorKeyHash;
+    return hash ? read<ConnectorKeyRecord>("connectorKeys", hash) : undefined;
+  },
+  async deleteUserConnectorKey(userId) {
+    const user = db().collection("users").doc(userId);
+    await db().runTransaction(async (tx) => {
+      const hash = (await tx.get(user)).data()?.connectorKeyHash as string | undefined;
+      if (hash) tx.delete(db().collection("connectorKeys").doc(hash));
+      tx.set(user, { connectorKeyHash: FieldValue.delete() }, { merge: true });
+    });
+  },
 };
 
 let demoStyleSeeded: Promise<void> | undefined;
