@@ -4,7 +4,7 @@ import { createCreatorProfile, listCreatorProfiles } from "@/lib/projects";
 import { createProfileInput } from "@/lib/schemas";
 
 export const GET = route(async (request: Request) =>
-  Response.json(listCreatorProfiles(await requireUser(request))));
+  Response.json(await listCreatorProfiles(await requireUser(request))));
 
 export const POST = route(async (request: Request) =>
-  Response.json(createCreatorProfile(await requireUser(request), await body(request, createProfileInput)), { status: 201 }));
+  Response.json(await createCreatorProfile(await requireUser(request), await body(request, createProfileInput)), { status: 201 }));

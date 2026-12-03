@@ -5,5 +5,5 @@ import { route } from "@/lib/http";
 export const GET = route(async (request: Request) => {
   const user = await requireUser(request);
   await refreshStyleSplits();
-  return Response.json(listStyleEarnings(user));
+  return Response.json(await listStyleEarnings(user));
 });

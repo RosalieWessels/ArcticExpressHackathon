@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Aperture } from "lucide-react";
+import { AuthGate } from "@/components/auth-gate";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -20,7 +21,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             <Link href="/onboarding">Creative profiles</Link>
           </nav>
         </header>
-        <main id="main" className="shell">{children}</main>
+        <main id="main" className="shell"><AuthGate>{children}</AuthGate></main>
       </body>
     </html>
   );

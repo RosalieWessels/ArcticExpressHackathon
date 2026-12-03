@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { startingCredits } from "@/lib/config";
 import { AppError } from "@/lib/http";
 import { store } from "@/lib/projects/store";
 import { CreemApiError, creemMode, creemRequest } from "./client";
@@ -9,7 +10,6 @@ import { CreemApiError, creemMode, creemRequest } from "./client";
  * Every write carries an idempotency key, so retries never apply twice.
  */
 export const walletAccountName = "production";
-const welcomeCredits = 40;
 
 const customerEntity = z.object({ id: z.string(), external_id: z.string().nullish() }).loose();
 const accountEntity = z.object({ id: z.string(), customer_id: z.string(), name: z.string(), status: z.string() }).loose();
@@ -54,7 +54,7 @@ const pending = new Map<string, Promise<{ customerId: string; accountId: string 
 
 /** Finds or creates the user's Creem customer and `production` credit account, once per process. */
 async function walletFor(userId: string) {
-  const known = store().wallets.get(userId);
+  const known = await store().getWallet(userId);
   if (known) return known;
   let lookup = pending.get(userId);
   if (!lookup) {
@@ -81,7 +81,7 @@ async function linkWallet(userId: string) {
     try {
       account = await creemRequest("/v1/customer-credits/accounts", accountEntity, {
         method: "POST",
-        body: { customer_id: customer.id, name: walletAccountName, unit_label: "credits", initial_balance: String(welcomeCredits) },
+        body: { customer_id: customer.id, name: walletAccountName, unit_label: "credits", initial_balance: String(startingCredits) },
       });
     } catch (error) {
       // Another request created it first.
@@ -92,7 +92,7 @@ async function linkWallet(userId: string) {
     }
   }
   const wallet = { customerId: customer.id, accountId: account.id };
-  store().wallets.set(userId, wallet);
+  await store().saveWallet(userId, wallet);
   return wallet;
 }
 

@@ -77,8 +77,8 @@ function safeMode() {
 const isListed = (profile: CreativeProfile | undefined): profile is ListedProfile => !!profile?.listing;
 const authorOf = (profile: CreativeProfile) => profile.authorName ?? "an independent creator";
 
-function listedStyle(styleId: string) {
-  const profile = store().profiles.get(styleId);
+async function listedStyle(styleId: string) {
+  const profile = await store().getProfile(styleId);
   if (!isListed(profile)) throw new AppError(404, "Style not found.");
   return profile;
 }
@@ -90,9 +90,8 @@ function effectivePayout(profile: ListedProfile): StylePayout | null {
   return profile.id === demoStyleId && demoStore ? { type: "store", reference: demoStore } : null;
 }
 
-function activeLicense(userId: string, profileId: string) {
-  return [...store().styleLicenses.values()].find((license) =>
-    license.userId === userId && license.profileId === profileId && !license.revokedAt);
+async function activeLicense(userId: string, profileId: string) {
+  return (await store().listStyleLicenses({ userId, profileId })).find((license) => !license.revokedAt);
 }
 
 /* ---------- Creem helpers (local: need DELETE and Creem's error message) ---------- */
@@ -247,7 +246,7 @@ export async function refreshStyleSplits(): Promise<void> {
   if (splitCache && Date.now() - splitCache.at < splitCacheMs) return;
   splitRefresh ??= (async () => {
     try {
-      for (const profile of store().profiles.values()) {
+      for (const profile of await store().listListedProfiles()) {
         if (isListed(profile) && !profile.listing.creemProductId && !productIds.has(profile.id)) {
           await resolveStyleProductId(profile).catch(() => undefined);
         }
@@ -308,9 +307,9 @@ async function syncSplit(profile: ListedProfile, productId: string): Promise<{ s
 
 /* ---------- Views and access ---------- */
 
-function toView(user: User, profile: ListedProfile): StyleView {
+/** `license` is the user's active license for this style, if any. */
+function toView(user: User, profile: ListedProfile, license: StyleLicense | undefined): StyleView {
   const isAuthor = profile.ownerId === user.id;
-  const license = activeLicense(user.id, profile.id);
   return {
     id: profile.id,
     name: profile.name,
@@ -330,21 +329,22 @@ function toView(user: User, profile: ListedProfile): StyleView {
 }
 
 /** All listed styles. Call `refreshStyleSplits()` first for fresh Creem split status. */
-export function listStyles(user: User): StyleView[] {
-  return [...store().profiles.values()].filter(isListed)
+export async function listStyles(user: User): Promise<StyleView[]> {
+  const [profiles, licenses] = await Promise.all([store().listListedProfiles(), store().listStyleLicenses({ userId: user.id })]);
+  return profiles.filter(isListed)
     .sort((a, b) => b.listing.publishedAt.localeCompare(a.listing.publishedAt))
-    .map((profile) => toView(user, profile));
+    .map((profile) => toView(user, profile, licenses.find((license) => license.profileId === profile.id && !license.revokedAt)));
 }
 
-export function hasStyleAccess(user: User, profileId: string): boolean {
-  const profile = store().profiles.get(profileId);
+export async function hasStyleAccess(user: User, profileId: string): Promise<boolean> {
+  const profile = await store().getProfile(profileId);
   if (!isListed(profile)) return true;
-  return profile.ownerId === user.id || !!activeLicense(user.id, profileId);
+  return profile.ownerId === user.id || !!await activeLicense(user.id, profileId);
 }
 
 /** Throws 402 with an unlock hint when the profile is a listed style the user may not use. */
-export function assertStyleAccess(user: User, profile: CreativeProfile | undefined): void {
-  if (!isListed(profile) || hasStyleAccess(user, profile.id)) return;
+export async function assertStyleAccess(user: User, profile: CreativeProfile | undefined): Promise<void> {
+  if (!isListed(profile) || await hasStyleAccess(user, profile.id)) return;
   throw new AppError(402, `This style is locked: unlock "${profile.name}" by ${authorOf(profile)} for `
     + `${formatPrice(profile.listing.price, profile.listing.currency)}, then start the edit again. styleId: ${profile.id}`);
 }
@@ -352,7 +352,7 @@ export function assertStyleAccess(user: User, profile: CreativeProfile | undefin
 /* ---------- Publishing ---------- */
 
 export async function publishStyle(user: User, profileId: string, input: { price: number; sharePercent: number; payout: StylePayout | null }): Promise<StyleView> {
-  const profile = store().profiles.get(profileId);
+  const profile = await store().getProfile(profileId);
   if (!profile) throw new AppError(404, "Creative profile not found.");
   if (profile.ownerId !== user.id) throw new AppError(403, "Only the creator of this style can publish it.");
   const previous = profile.listing;
@@ -377,22 +377,21 @@ export async function publishStyle(user: User, profileId: string, input: { price
       Object.assign(draft.listing, await syncSplit(draft, productId));
     } catch (error) {
       // An old split may already be deleted: keep the listing without a split so the state is truthful.
-      if (previous?.splitId) profile.listing = { ...previous, splitId: undefined, splitEnabled: false };
+      if (previous?.splitId) await store().saveProfile({ ...profile, listing: { ...previous, splitId: undefined, splitEnabled: false } });
       throw error;
     }
     productIds.set(profile.id, productId);
   }
 
-  profile.authorName = draft.authorName;
-  profile.listing = draft.listing;
-  return toView(user, profile as ListedProfile);
+  await store().saveProfile(draft);
+  return toView(user, draft, undefined);
 }
 
 /* ---------- Licenses ---------- */
 
-function issueLicense(input: Omit<StyleLicense, "id" | "createdAt">) {
+async function issueLicense(input: Omit<StyleLicense, "id" | "createdAt">) {
   const license: StyleLicense = { ...input, id: randomUUID(), createdAt: new Date().toISOString() };
-  store().styleLicenses.set(license.id, license);
+  await store().saveStyleLicense(license);
   return license;
 }
 
@@ -400,18 +399,18 @@ function issueLicense(input: Omit<StyleLicense, "id" | "createdAt">) {
 export async function createStyleCheckout(user: User, styleId: string, source: CheckoutSource): Promise<
   { mode: "mock"; style: StyleView } | { mode: "test"; requestId: string; checkoutUrl: string; style: StyleView }
 > {
-  const profile = listedStyle(styleId);
+  const profile = await listedStyle(styleId);
   if (profile.ownerId === user.id) throw new AppError(409, "This is your own style; it is already unlocked.");
-  if (activeLicense(user.id, profile.id)) throw new AppError(409, "You already unlocked this style.");
+  if (await activeLicense(user.id, profile.id)) throw new AppError(409, "You already unlocked this style.");
   const { price, currency, sharePercent } = profile.listing;
 
   if (creemMode() === "mock") {
-    issueLicense({
+    const license = await issueLicense({
       userId: user.id, profileId: profile.id, checkoutRequestId: `demo:${randomUUID()}`,
       licenseKey: `DEMO-${randomUUID().slice(0, 8).toUpperCase()}`,
       amountPaid: price, currency, taxAmount: 0, sharePercent, authorShare: estimateAuthorShare(price, 0, sharePercent),
     });
-    return { mode: "mock", style: toView(user, profile) };
+    return { mode: "mock", style: toView(user, profile, license) };
   }
 
   const productId = await resolveStyleProductId(profile);
@@ -419,16 +418,15 @@ export async function createStyleCheckout(user: User, styleId: string, source: C
     kind: "style", productId, credits: 0, styleId: profile.id, source,
     metadata: { style_id: profile.id, author: authorOf(profile) },
   });
-  return { mode: "test", requestId, checkoutUrl, style: toView(user, profile) };
+  return { mode: "test", requestId, checkoutUrl, style: toView(user, profile, undefined) };
 }
 
 /** Called once when a style-license checkout is paid. Must be idempotent per checkout. */
 export async function grantStyleLicense(record: CreditCheckout, checkout: CreemCheckout): Promise<StyleLicense> {
-  const { styleLicenses, profiles } = store();
-  const existing = [...styleLicenses.values()].find((license) => license.checkoutRequestId === record.requestId);
+  const [existing] = await store().listStyleLicenses({ checkoutRequestId: record.requestId });
   if (existing) return existing;
   if (!record.styleId) throw new AppError(500, "Style checkout has no style ID.");
-  const sharePercent = profiles.get(record.styleId)?.listing?.sharePercent;
+  const sharePercent = (await store().getProfile(record.styleId))?.listing?.sharePercent;
   const amountPaid = record.amountPaid;
   const taxAmount = record.taxAmount ?? 0;
   return issueLicense({
@@ -446,21 +444,23 @@ export async function grantStyleLicense(record: CreditCheckout, checkout: CreemC
 }
 
 /** Called when a style-license order is refunded. */
-export function revokeStyleLicense(record: CreditCheckout): void {
-  const now = new Date().toISOString();
-  for (const license of store().styleLicenses.values()) {
-    if (license.checkoutRequestId === record.requestId && !license.revokedAt) license.revokedAt = now;
-  }
+export async function revokeStyleLicense(record: CreditCheckout): Promise<void> {
+  const revokedAt = new Date().toISOString();
+  const licenses = await store().listStyleLicenses({ checkoutRequestId: record.requestId });
+  await Promise.all(licenses.filter((license) => !license.revokedAt)
+    .map((license) => store().saveStyleLicense({ ...license, revokedAt })));
 }
 
 /** Sales of the user's own listed styles with estimated author earnings. Call `refreshStyleSplits()` first. */
-export function listStyleEarnings(user: User): {
+export async function listStyleEarnings(user: User): Promise<{
   styles: { id: string; name: string; sales: number; grossPaid: number; estimatedEarnings: number; currency: string; splitStatus: StyleView["splitStatus"] }[];
   note: string;
-} {
-  const licenses = [...store().styleLicenses.values()].filter((license) => !license.revokedAt);
-  const styles = [...store().profiles.values()].filter(isListed).filter((profile) => profile.ownerId === user.id).map((profile) => {
-    const sold = licenses.filter((license) => license.profileId === profile.id);
+}> {
+  const own = (await store().listListedProfiles()).filter(isListed).filter((profile) => profile.ownerId === user.id);
+  const sales = await Promise.all(own.map(async (profile) =>
+    (await store().listStyleLicenses({ profileId: profile.id })).filter((license) => !license.revokedAt)));
+  const styles = own.map((profile, index) => {
+    const sold = sales[index];
     return {
       id: profile.id,
       name: profile.name,

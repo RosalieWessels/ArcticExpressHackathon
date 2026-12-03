@@ -3,7 +3,7 @@
 - **Date:** 2026-12-03
 - **Author:** Sangeeths
 - **Written with:** Claude Code (coordinator plus two parallel subagents: marketplace backend and marketplace UI)
-- **Branch / PR:** `feature/creem-payments`, PR #1
+- **Branch / PR:** `feature/creem-payments`. PR #1 merged only the first commit; this work and its merge with Oljen's Firebase backend go in a follow-up PR.
 - **Area:** `lib/creem/wallet.ts`, `lib/creem/credits.ts`, `lib/creem/styles.ts`, `lib/creem/index.ts`, `app/api/styles/*`, `lib/mcp`, `components/marketplace/*`, dashboard and profiles UI
 
 ## Summary
@@ -57,6 +57,29 @@ Judges should see Creem as the billing engine, not just a checkout button. Movin
   - "Sell this style" form on the profiles page.
   - Locked styles show in the project form's style list but can't be selected.
 - **`scripts/creem-setup.ts`:** also ensures the demo style product exists, and its split once `CREEM_DEMO_AUTHOR_STORE_ID` is set.
+
+## Merge with the Firebase backend (2026-12-03)
+
+PR #1 was merged into `main` before this work was pushed, and Oljen's Firebase backend (PR #2) landed after it. Both rewrote credits and storage, so `main` was merged into this branch by hand. Nothing changes for users; the wallet and marketplace now persist through Oljen's `Store`.
+
+- **`lib/projects/store.ts`:** Oljen's async `Store` (memory and Firestore) is the base, extended for this work:
+  - `CreditChange` takes optional `balanceAfter` (Creem's balance, stored instead of adding) and `creemTransactionId` (recorded once). In Firestore a mirrored ledger entry uses the Creem transaction ID as its document ID, so a replayed Creem write is recorded once inside the transaction.
+  - New methods: `setBalance` (cache the Creem balance), `listListedProfiles`, `saveStyleLicense`, `listStyleLicenses({ userId?, profileId?, checkoutRequestId? })`, `getWallet` and `saveWallet`.
+  - New Firestore data: `styleLicenses/{id}` and `users/{uid}.creemWallet`. Listed profiles are found with `where("listing.publishedAt", ">", "")`.
+  - The demo listed style ("Arctic Cold Open" by the fictional Mira Lind) is seeded in memory on first use, and in Firestore once per process when it's missing.
+- **`lib/creem/credits.ts`:** the wallet logic from this branch, writing through `store().recordCredits`. Without a Creem key, spending keeps Oljen's transactional balance check (`requireFunds`).
+- **`lib/creem/index.ts`:** Oljen's transactional `fulfill` and `applyRefund` (the status changes inside `updateCheckout`), plus this branch's style licenses, `taxAmount`, and the return to pending when a grant fails.
+- **`lib/creem/styles.ts`:** async now. `listStyles`, `listStyleEarnings`, `hasStyleAccess`, `assertStyleAccess` and `revokeStyleLicense` return promises; `app/api/styles` and `app/api/styles/earnings` await them.
+- **`lib/jobs/index.ts`:** Oljen's transactional job updates. The Creem debit ID is passed to `restoreCredits` when dispatch or saving fails, and when a job fails.
+- **`lib/creem/wallet.ts`:** wallet links live in the store, and the Creem account's starting balance uses `startingCredits` from `lib/config.ts`.
+
+Tested after the merge (production build on port 3100, demo auth):
+
+- `npm run typecheck` and `npm run build` pass.
+- **Memory data, Creem demo mode:** balance 40; the listed style is locked; a project can use it; an edit returns 402 with the unlock hint; unlocking works; the edit runs to `completed` and the video URL is signed; the balance goes 40 → 35, with the ledger showing welcome and edit; a demo pack adds 20; earnings respond.
+- **Memory data, Creem test mode (real Creem API):** the balance comes from the Creem wallet; an edit debited 5 in Creem (`cct_6TdvBfOanejuKMK3XZGFBa`) and the ledger mirrors it with that ID; credit-pack and style checkouts return real Creem checkout URLs, and the checkout reads back as pending; the MCP `tools/list` call returns all 16 tools, and `get_billing_history`, `list_styles` and `request_credits` work.
+- **Not tested: Firestore mode.** `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY` are empty on this machine (ask Oljen for the service-account key), so the new Firestore methods and the `listing.publishedAt` query have not run against Firestore.
+- Gotcha found while testing: Creem rejects a checkout whose `success_url` uses `127.0.0.1` (400). Keep `APP_BASE_URL` on `localhost` or a public URL.
 
 ## How to run and test
 
@@ -117,7 +140,7 @@ Judges should see Creem as the billing engine, not just a checkout button. Movin
 ## Open issues and next steps
 
 - Claim or replace the sandbox author store before 2026-12-10, or the split loses its recipient.
-- Wallet links and listings are still in memory. On restart the wallet is found again by email, but listings and licenses are lost. They should move to Firestore.
+- Wallet links, listings and licenses persist in Firestore when `DATA_MODE=firebase`, but that path is untested (see the merge section). With memory data they are still lost on restart.
 - The wallet's customer email is a placeholder (`<userId>@example.com`) until Firebase Auth gives real emails.
 - Optional: validate license keys through `/v1/licenses/activate` when a style is first used.
 
@@ -125,7 +148,8 @@ Judges should see Creem as the billing engine, not just a checkout button. Movin
 
 - `getCreditBalance`, `getBilling`, `applyJobEvent` and the credit functions are **async** now.
 - Creem errors come in two shapes: `{ trace_id, message }`, and `{ error: { code, message, request_id } }` for credits. `CreemApiError.code` and `.detail` hold them.
-- `listStyles` and `listStyleEarnings` are synchronous. Call `await refreshStyleSplits()` first; it caches Creem's split list for 60 seconds.
+- `listStyles` and `listStyleEarnings` are async. Call `await refreshStyleSplits()` first; it caches Creem's split list for 60 seconds.
+- All persistence goes through `store()` in `lib/projects/store.ts`. Add a method to the `Store` interface (memory and Firestore) instead of reaching into state.
 - Creem customer-credits amounts are strings (`"5"`), and every write needs an `idempotency_key`. Keys used here: `purchase:<orderId>`, `edit:<jobId>`, `refund:<refundId>`.
 - If `/dashboard` throws a hydration error and the marketplace is missing, check for a stale service worker on `localhost:3000`. Another local app (Serwist PWA) had registered one that served old JavaScript. Unregister it in DevTools → Application → Service workers and clear site data.
 - Don't use the bucket name `generation`; it's reserved for Creem's moderation flow.

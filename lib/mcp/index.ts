@@ -43,7 +43,7 @@ export function createMcpServer(user: User) {
   server.registerTool("get_credit_balance", { description: "Get your available production credits." }, tool(() => getCreditBalance(user)));
   server.registerTool("list_credit_packs", {
     description: "List the production credit packs you can ask the user to buy, with prices in minor currency units, plus the current balance and edit cost.",
-  }, tool(async () => ({ ...await getCreditBalance(user), editCost: estimateCost().credits, packs: creditPacks.map(describePack) })));
+  }, tool(async () => ({ ...(await getCreditBalance(user)), editCost: estimateCost().credits, packs: creditPacks.map(describePack) })));
   server.registerTool("request_credits", {
     description: "Create a Creem checkout for a credit pack. You cannot pay yourself: give the returned checkoutUrl to the user, "
       + "ask them to complete payment, then call get_checkout_status with the requestId until the status is paid.",
@@ -62,7 +62,7 @@ export function createMcpServer(user: User) {
     description: "List recent credit purchases, edits, restored credits and refunds with the running balance.",
   }, tool(async () => {
     const { mode, credits, balanceSource } = await getBilling(user);
-    return { mode, credits, balanceSource, transactions: listCreditTransactions(user) };
+    return { mode, credits, balanceSource, transactions: await listCreditTransactions(user) };
   }));
   server.registerTool("list_styles", {
     description: "List the styles in the marketplace with price (minor currency units), author, author share and whether you may use them. "

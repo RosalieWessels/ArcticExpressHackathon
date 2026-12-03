@@ -53,7 +53,7 @@ async function creem<T>(call: () => Promise<T>, badRequest = "Creem could not co
 }
 
 export async function getBilling(user: User) {
-  const balance = await getCreditBalance(user);
+  const [balance, transactions] = await Promise.all([getCreditBalance(user), listCreditTransactions(user, 8)]);
   return {
     mode: creemMode(),
     credits: balance.credits,
@@ -61,7 +61,7 @@ export async function getBilling(user: User) {
     balanceSource: balance.source,
     editCost: estimateCost().credits,
     packs: creditPacks.map(describePack),
-    transactions: listCreditTransactions(user, 8),
+    transactions,
   };
 }
 
@@ -99,8 +99,8 @@ export async function startCreemCheckout(user: User, request: CheckoutRequest) {
     productId: request.productId, credits: request.credits, source: request.source, status: "pending",
     createdAt: now, updatedAt: now,
   };
-  const { checkouts } = store();
-  checkouts.set(requestId, record);
+  const checkouts = store();
+  await checkouts.saveCheckout(record);
   try {
     const checkout = await creem(() => creemRequest("/v1/checkouts", createdCheckout, {
       method: "POST",
@@ -115,8 +115,9 @@ export async function startCreemCheckout(user: User, request: CheckoutRequest) {
     }), request.discountCode ? "Creem could not create the checkout. Check the discount code." : undefined);
     record.checkoutId = checkout.id;
     record.checkoutUrl = checkout.checkout_url;
+    await checkouts.saveCheckout(record);
   } catch (error) {
-    checkouts.delete(requestId);
+    await checkouts.deleteCheckout(requestId);
     throw error;
   }
   return { requestId, checkoutUrl: record.checkoutUrl! };
@@ -141,35 +142,44 @@ export async function createCheckout(user: User, input: { packId: CreditPackId; 
  * grant fails, the checkout returns to pending so a retry (webhook redelivery or the next poll) can
  * complete it; grants are idempotent per order.
  */
-async function fulfill(record: CreditCheckout, checkout: CreemCheckout) {
-  if (record.status !== "pending") return false;
-  if (checkout.request_id !== record.requestId || checkout.mode === "prod") return false;
-  if (record.checkoutId && checkout.id !== record.checkoutId) return false;
-  if (checkout.status !== "completed" || checkout.order?.status !== "paid") return false;
-  if (referenceId(checkout.product) !== record.productId) return false;
-  record.status = "paid";
-  record.checkoutId = checkout.id;
-  record.orderId = checkout.order.id;
-  // `amount` is the list price; with a discount the customer pays `amount_due`.
-  record.amountPaid = checkout.order.amount_paid ?? checkout.order.amount_due ?? checkout.order.amount;
-  record.currency = checkout.order.currency;
-  record.taxAmount = checkout.order.tax_amount;
-  record.updatedAt = new Date().toISOString();
+async function fulfill(requestId: string, checkout: CreemCheckout) {
+  // The status flip runs in a transaction, so only one caller ever grants the credits or the license.
+  const paid = await store().updateCheckout(requestId, (record) => {
+    if (record.status !== "pending") return undefined;
+    if (checkout.request_id !== record.requestId || checkout.mode === "prod") return undefined;
+    if (record.checkoutId && checkout.id !== record.checkoutId) return undefined;
+    if (checkout.status !== "completed" || checkout.order?.status !== "paid") return undefined;
+    if (referenceId(checkout.product) !== record.productId) return undefined;
+    return {
+      ...record,
+      status: "paid",
+      checkoutId: checkout.id,
+      orderId: checkout.order.id,
+      // `amount` is the list price; with a discount the customer pays `amount_due`.
+      amountPaid: checkout.order.amount_paid ?? checkout.order.amount_due ?? checkout.order.amount,
+      currency: checkout.order.currency,
+      taxAmount: checkout.order.tax_amount,
+      updatedAt: new Date().toISOString(),
+    };
+  });
+  if (!paid) return false;
   try {
-    if (record.kind === "style") {
-      record.licenseKey = (await grantStyleLicense(record, checkout)).licenseKey;
+    if (paid.kind === "style") {
+      const { licenseKey } = await grantStyleLicense(paid, checkout);
+      await store().updateCheckout(requestId, (record) => ({ ...record, licenseKey }));
     } else {
-      await grantCredits(record.userId, "purchase", record.credits, `${findPack(record.packId!).name} via Creem`, checkout.order.id);
+      await grantCredits(paid.userId, "purchase", paid.credits, `${findPack(paid.packId!).name} via Creem`, paid.orderId!);
     }
   } catch (error) {
-    record.status = "pending";
+    // Back to pending, so a webhook redelivery or the next poll can complete it.
+    await store().updateCheckout(requestId, (record) => record.status === "paid" ? { ...record, status: "pending" } : undefined);
     throw error;
   }
   return true;
 }
 
-function ownedCheckout(user: User, requestId: string) {
-  const record = store().checkouts.get(requestId);
+async function ownedCheckout(user: User, requestId: string) {
+  const record = await store().getCheckout(requestId);
   if (!record || record.userId !== user.id) throw new AppError(404, "Checkout not found.");
   return record;
 }
@@ -179,10 +189,11 @@ function ownedCheckout(user: User, requestId: string) {
  * arrive even when no webhook can reach a local machine.
  */
 export async function getCheckoutStatus(user: User, requestId: string) {
-  const record = ownedCheckout(user, requestId);
+  let record = await ownedCheckout(user, requestId);
   if (record.status === "pending" && record.checkoutId && creemMode() === "test") {
     try {
-      await fulfill(record, await creemRequest("/v1/checkouts", checkoutEntity, { query: { checkout_id: record.checkoutId } }));
+      const checkout = await creemRequest("/v1/checkouts", checkoutEntity, { query: { checkout_id: record.checkoutId } });
+      if (await fulfill(requestId, checkout)) record = await ownedCheckout(user, requestId);
     } catch (error) {
       console.error(error instanceof Error ? error.message : "Creem checkout read-back failed.");
     }
@@ -221,33 +232,38 @@ function verifySignature(raw: string, headers: Headers, secret: string) {
 }
 
 async function applyRefund(refund: z.infer<typeof refundEntity>) {
-  const { checkouts, creemEvents } = store();
+  const checkouts = store();
   if (refund.mode === "prod" || (refund.status && refund.status !== "succeeded")) return;
-  const refundKey = `refund:${refund.id}`;
-  if (creemEvents.has(refundKey)) return;
   const checkoutId = typeof refund.checkout === "string" ? refund.checkout : refund.checkout?.id;
   const requestId = typeof refund.checkout === "object" ? refund.checkout?.request_id : undefined;
   const orderId = referenceId(refund.order);
-  const record = (requestId ? checkouts.get(requestId) : undefined) ?? [...checkouts.values()].find((candidate) =>
-    (checkoutId && candidate.checkoutId === checkoutId) || (orderId && candidate.orderId === orderId));
-  if (!record || record.status !== "paid") return;
+  const found = (requestId ? await checkouts.getCheckout(requestId) : undefined)
+    ?? await checkouts.findCheckout({ checkoutId, orderId: orderId ?? undefined });
+  if (!found || found.status !== "paid") return;
+  // Each refund ID is handled once, even if Creem retries the webhook.
+  if (!await checkouts.claimEvent(`refund:${refund.id}`)) return;
 
-  if (record.kind === "style") {
-    creemEvents.add(refundKey);
-    record.status = "refunded";
-    record.updatedAt = new Date().toISOString();
-    revokeStyleLicense(record);
+  if (found.kind === "style") {
+    const refunded = await checkouts.updateCheckout(found.requestId, (record) =>
+      record.status === "paid" ? { ...record, status: "refunded", updatedAt: new Date().toISOString() } : undefined);
+    if (refunded) await revokeStyleLicense(refunded);
     return;
   }
-  const alreadyRefunded = record.creditsRefunded ?? 0;
-  const share = refund.refund_amount && record.amountPaid ? Math.min(1, refund.refund_amount / record.amountPaid) : 1;
-  const credits = Math.min(record.credits - alreadyRefunded, Math.ceil(record.credits * share));
-  if (credits <= 0) return;
-  creemEvents.add(refundKey);
-  record.creditsRefunded = alreadyRefunded + credits;
-  if (record.creditsRefunded >= record.credits) record.status = "refunded";
-  record.updatedAt = new Date().toISOString();
-  await revokeCredits(record.userId, credits, `Refund of the ${findPack(record.packId!).name}`, refund.id);
+  let credits = 0;
+  const updated = await checkouts.updateCheckout(found.requestId, (record) => {
+    if (record.status !== "paid") return undefined;
+    const alreadyRefunded = record.creditsRefunded ?? 0;
+    const share = refund.refund_amount && record.amountPaid ? Math.min(1, refund.refund_amount / record.amountPaid) : 1;
+    credits = Math.min(record.credits - alreadyRefunded, Math.ceil(record.credits * share));
+    if (credits <= 0) return undefined;
+    const creditsRefunded = alreadyRefunded + credits;
+    return {
+      ...record, creditsRefunded, status: creditsRefunded >= record.credits ? "refunded" : record.status,
+      updatedAt: new Date().toISOString(),
+    };
+  });
+  if (!updated) return;
+  await revokeCredits(updated.userId, credits, `Refund of the ${findPack(updated.packId!).name}`, refund.id);
 }
 
 export async function handleCreemWebhook(request: Request) {
@@ -264,16 +280,13 @@ export async function handleCreemWebhook(request: Request) {
   const envelope = webhookEnvelope.parse(payload);
   const eventType = envelope.eventType ?? envelope.type;
   const object = envelope.object ?? envelope.data;
-  const { checkouts, creemEvents } = store();
-  if (envelope.id && creemEvents.has(envelope.id)) return;
-
+  // Both handlers are idempotent on their own, so a retried event is safe even before it is recorded.
   if (eventType === "checkout.completed") {
     const checkout = checkoutEntity.safeParse(object);
-    const record = checkout.success && checkout.data.request_id ? checkouts.get(checkout.data.request_id) : undefined;
-    if (record && checkout.success) await fulfill(record, checkout.data);
+    if (checkout.success && checkout.data.request_id) await fulfill(checkout.data.request_id, checkout.data);
   } else if (eventType === "refund.created") {
     const refund = refundEntity.safeParse(object);
     if (refund.success) await applyRefund(refund.data);
   }
-  if (envelope.id) creemEvents.add(envelope.id);
+  if (envelope.id) await store().claimEvent(envelope.id);
 }
