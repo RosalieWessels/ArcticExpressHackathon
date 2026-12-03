@@ -34,6 +34,128 @@ export interface CreativeProfile {
   name: string;
   description: string;
   traits: string[];
+  /** Display name of the creator who owns the style. */
+  authorName?: string;
+  /** Present when the style is sold in the marketplace. */
+  listing?: StyleListing;
+  /** Measured style, when the profile was learned from reference videos. */
+  style?: StyleFingerprint;
+}
+
+/**
+ * A creator's style as numbers measured from their reference videos plus a description written by
+ * Claude. Stored on `CreativeProfile.style`.
+ */
+export interface StyleFingerprint {
+  /** Reference assets the style was learned from. */
+  sourceAssetIds: string[];
+  avgShotSeconds: number;
+  cutsPerMinute: number;
+  /** How long the opening hook lasts before the first beat changes. */
+  hookSeconds: number;
+  typicalLengthSeconds: number;
+  aspect: "9:16" | "1:1" | "16:9";
+  captionStyle: string;
+  textDensity: "none" | "light" | "heavy";
+  musicEnergy: "calm" | "medium" | "high";
+  /** Dominant colours as hex values. */
+  palette: string[];
+  /** Tone, structure and signature moves, in words. */
+  notes: string;
+}
+
+/** What the worker measures about one video. Claude reads it to learn a style or plan a cut. */
+export interface MediaAnalysis {
+  assetId: string;
+  projectId: string;
+  status: "pending" | "ready" | "failed";
+  /** "mock" when the numbers are made up by the demo worker. */
+  source: "mock" | "worker";
+  durationSeconds?: number;
+  width?: number;
+  height?: number;
+  /** Detected shots, in seconds from the start. */
+  shots?: { start: number; end: number }[];
+  avgShotSeconds?: number;
+  cutsPerMinute?: number;
+  /** Speech with timestamps, from Faster-Whisper. */
+  transcript?: { start: number; end: number; text: string }[];
+  loudnessLufs?: number;
+  /** Object key or public path of a tiled image of keyframes. */
+  contactSheet?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type EditMode = "autonomous" | "render";
+
+/**
+ * A timeline Claude writes and the worker renders without a language model. Times are in seconds.
+ * Both the creator's own Claude (connector mode) and the agent in the worker (autonomous mode)
+ * produce this.
+ */
+export interface EditPlan {
+  version: 1;
+  aspect: "9:16" | "1:1" | "16:9";
+  targetSeconds?: number;
+  /** In timeline order. */
+  clips: {
+    assetId: string;
+    /** Start and end in the source video. */
+    in: number;
+    out: number;
+    speed?: number;
+    reframe?: "center" | "face";
+  }[];
+  captions?: { style: "word-pop" | "line" | "none"; position: "top" | "center" | "lower"; font?: string; color?: string };
+  /** Times on the output timeline. */
+  overlays?: { text: string; start: number; end: number; style: "hook" | "label" | "cta" }[];
+  transitions?: { afterClip: number; type: "cut" | "crossfade" | "zoom" | "whip"; seconds: number }[];
+  audio?: { musicAssetId?: string; musicGainDb?: number; duckUnderSpeech?: boolean; loudnessLufs?: number };
+  look?: { preset: string };
+}
+
+/** Where a style author's share of each license sale is paid by a Creem split. */
+export interface StylePayout {
+  type: "store" | "email";
+  /** A Creem store ID (sto_…) or an email invite address. */
+  reference: string;
+}
+
+export interface StyleListing {
+  /** One-time license price in minor units (cents). */
+  price: number;
+  currency: string;
+  /** Percentage of each sale paid to the author by the Creem split (1–100). */
+  sharePercent: number;
+  payout: StylePayout | null;
+  creemProductId?: string;
+  splitId?: string;
+  /** False while the split waits for an email invite, or when no payout is configured. */
+  splitEnabled?: boolean;
+  publishedAt: string;
+}
+
+export interface StyleLicense {
+  id: string;
+  userId: string;
+  profileId: string;
+  /** Request ID of the Creem checkout that bought the license. */
+  checkoutRequestId: string;
+  orderId?: string;
+  /** License key issued by Creem's licenseKey product feature. */
+  licenseKey?: string;
+  amountPaid?: number;
+  currency?: string;
+  /** Estimated author share in minor units: amount paid minus tax and Creem's platform fee, minus the 2% split fee, times sharePercent. */
+  authorShare?: number;
+  createdAt: string;
+  /** Tax included in amountPaid, in minor units. */
+  taxAmount?: number;
+  /** Author share percentage at the time of sale. */
+  sharePercent?: number;
+  /** Set when the order was refunded; a revoked license no longer unlocks the style. */
+  revokedAt?: string;
 }
 
 export interface ResearchContext {
@@ -50,6 +172,11 @@ export interface ProductionBudget {
 export interface EditJob {
   jobId: string;
   projectId: string;
+  /** "render": render `plan` as written. "autonomous": the worker's agent writes the plan itself. */
+  mode: EditMode;
+  plan?: EditPlan;
+  /** Render mode: a signed download URL for every asset the plan references, keyed by asset ID. */
+  mediaUrls?: Record<string, string>;
   footageUrls: string[];
   referenceVideoUrls: string[];
   instructions: string;
@@ -97,6 +224,8 @@ export interface CreditTransaction {
   balanceAfter: number;
   description: string;
   reference?: string;
+  /** Creem customer-credits transaction (cct_…) when the Creem wallet holds the balance. */
+  creemTransactionId?: string;
   createdAt: string;
 }
 
@@ -105,8 +234,14 @@ export type CheckoutSource = "dashboard" | "agent";
 export interface CreditCheckout {
   requestId: string;
   userId: string;
-  packId: string;
+  /** What the checkout buys: a credit pack or a style license. */
+  kind: "credits" | "style";
+  /** Credit pack ID when kind is "credits". */
+  packId?: string;
+  /** Creative profile ID when kind is "style". */
+  styleId?: string;
   productId: string;
+  /** Credits granted on payment; 0 for a style license. */
   credits: number;
   source: CheckoutSource;
   status: "pending" | "paid" | "refunded";
@@ -115,6 +250,8 @@ export interface CreditCheckout {
   orderId?: string;
   amountPaid?: number;
   currency?: string;
+  taxAmount?: number;
+  licenseKey?: string;
   creditsRefunded?: number;
   createdAt: string;
   updatedAt: string;
@@ -123,10 +260,17 @@ export interface CreditCheckout {
 export interface JobRecord {
   id: string;
   projectId: string;
+  sourceAssetId?: string;
   executionId?: string;
   event: JobEvent;
   credits: number;
+  /** Creem customer-credits transaction that paid for the job, reversed if the job fails. */
+  creditTransactionId?: string;
   createdAt: string;
   updatedAt: string;
   revisionOf?: string;
+  /** Missing on jobs created before render mode existed; treat as "autonomous". */
+  mode?: EditMode;
+  /** The plan rendered, in render mode. */
+  plan?: EditPlan;
 }

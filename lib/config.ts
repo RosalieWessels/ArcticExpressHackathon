@@ -14,6 +14,8 @@ function choice<T extends string>(name: string, options: readonly T[], fallback:
 export const dataMode = () => choice("DATA_MODE", ["memory", "firebase"] as const, mockMode() ? "memory" : "firebase");
 export const authMode = () => choice("AUTH_MODE", ["demo", "firebase"] as const, mockMode() ? "demo" : "firebase");
 export const editorMode = () => choice("EDITOR_MODE", ["mock", "boat"] as const, mockMode() ? "mock" : "boat");
+export const autoEditUploads = () =>
+  choice("AUTO_EDIT_UPLOADS", ["true", "false"] as const, editorMode() === "boat" ? "true" : "false") === "true";
 
 export const startingCredits = 40;
 

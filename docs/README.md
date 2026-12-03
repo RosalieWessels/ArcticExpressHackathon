@@ -25,5 +25,11 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | Date | Doc | Area |
 | --- | --- | --- |
 | 2026-12-03 | [Creem payments: credit packs and agent payments](2026-12-03-creem-payments.md) | Creem, billing, MCP |
+| 2026-12-03 | [Creem wallet and style marketplace with revenue splits](2026-12-03-creem-wallet-and-style-marketplace.md) | Creem credits, splits, licenses, MCP, dashboard |
 | 2026-12-03 | [Firebase backend: Auth, Firestore and per-creator Storage](2026-12-03-firebase-backend.md) | Firebase, storage, projects, jobs |
+| 2026-12-03 | [Agent architecture plan: from Instagram style to edited reel](2026-12-03-agent-architecture-plan.md) | MCP, worker, agent, Instagram |
+| 2026-12-03 | [Connector-mode MCP tools: analyze, learn a style, render an EditPlan](2026-12-03-agent-mcp-tools.md) | MCP, analysis, jobs, EditPlan |
+| 2026-12-03 | [Connect Claude: personal connector keys for the MCP endpoint](2026-12-03-mcp-connector-keys.md) | MCP auth, dashboard |
+| 2026-12-03 | [Boat editing and automatic upload dispatch](2026-12-03-boat-upload-dispatch.md) | Boat, portal uploads, jobs, editing |
+| 2026-12-03 | [Editing rules for Boat edits](2026-12-03-boat-editing-rules.md) | Worker, Claude prompts, captions |
 | 2026-12-03 | [Style library and reference links](2026-12-03-reference-links.md) | Library, storage, project page, MCP |

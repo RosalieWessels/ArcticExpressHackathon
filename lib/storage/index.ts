@@ -13,6 +13,7 @@ const lifetimeMs = 30 * 60 * 1000;
 // Demo mode keeps uploads in the server's memory; Firebase Storage takes much larger files.
 const memoryMaxBytes = 256 * 1024 * 1024;
 const storageMaxBytes = 2 * 1024 * 1024 * 1024;
+export const uploadLimitBytes = () => dataMode() === "firebase" ? storageMaxBytes : memoryMaxBytes;
 
 const folders = { footage: "raw", reference: "references", output: "outputs" } as const;
 const extensions: Record<string, string> = { "video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov" };

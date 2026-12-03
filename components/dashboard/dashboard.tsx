@@ -7,6 +7,9 @@ import { Film } from "lucide-react";
 import { api, json, message } from "@/components/api";
 import { Button } from "@/components/ui/button";
 import { BillingPanel, type Billing } from "./billing-panel";
+import { ConnectClaude } from "./connect-claude";
+import { StyleMarketplace, type StyleView } from "@/components/marketplace/style-marketplace";
+import { EarningsPanel } from "@/components/marketplace/earnings-panel";
 import type { CreativeProfile, Project } from "@/types";
 
 export function Dashboard() {
@@ -14,6 +17,7 @@ export function Dashboard() {
   const [projects, setProjects] = useState<Project[]>();
   const [profiles, setProfiles] = useState<CreativeProfile[]>([]);
   const [billing, setBilling] = useState<Billing>();
+  const [styles, setStyles] = useState<StyleView[]>([]);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
 
@@ -31,6 +35,9 @@ export function Dashboard() {
   const refreshBilling = useCallback(async () => {
     setBilling(await api<Billing>("/api/billing"));
   }, []);
+
+  // Styles the user does not own; their own listed styles already appear among their profiles.
+  const marketplaceStyles = styles.filter((style) => !profiles.some((profile) => profile.id === style.id));
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -70,7 +77,8 @@ export function Dashboard() {
               <li key={project.id}>
                 <Link className="project-link" href={`/projects/${project.id}`}>
                   <Film size={20} aria-hidden="true" /> <span>{project.title}</span>
-                  {project.creativeProfileId && <small>{profiles.find((profile) => profile.id === project.creativeProfileId)?.name}</small>}
+                  {project.creativeProfileId && <small>{profiles.find((profile) => profile.id === project.creativeProfileId)?.name
+                    ?? styles.find((style) => style.id === project.creativeProfileId)?.name}</small>}
                 </Link>
               </li>
             ))}
@@ -83,12 +91,23 @@ export function Dashboard() {
             <label>Creative profile<select name="profile">
               <option value="">Use project instructions only</option>
               {profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
+              {marketplaceStyles.length > 0 && <optgroup label="Marketplace styles">
+                {marketplaceStyles.map((style) => (
+                  <option key={style.id} value={style.id} disabled={!style.unlocked}>
+                    {style.name} by {style.authorName}{style.unlocked ? "" : " (locked)"}
+                  </option>
+                ))}
+              </optgroup>}
             </select></label>
+            {marketplaceStyles.some((style) => !style.unlocked) && <small>Locked styles can be unlocked in the style marketplace below.</small>}
             <Button disabled={pending}>Create project</Button>
           </form>
         </section>
       </div>
+      <ConnectClaude />
       {billing && <BillingPanel billing={billing} onRefresh={refreshBilling} />}
+      <StyleMarketplace onStylesChange={setStyles} />
+      <EarningsPanel />
     </>
   );
 }

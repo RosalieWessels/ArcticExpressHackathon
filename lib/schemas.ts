@@ -49,6 +49,84 @@ export const editInput = z.object({
   /** Add the creator's saved style references to this edit. Defaults to true. */
   useStyleLibrary: z.boolean().optional(),
 });
+const seconds = z.number().min(0).max(3600);
+const aspect = z.enum(["9:16", "1:1", "16:9"]);
+const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Use a hex colour such as #1a2b3c.");
+
+/** The timeline contract between Claude and the renderer. See `EditPlan` in types. */
+export const editPlan = z.object({
+  version: z.literal(1),
+  aspect,
+  targetSeconds: z.number().positive().max(600).optional(),
+  clips: z.array(z.object({
+    assetId: id,
+    in: seconds.describe("Start in the source video, in seconds"),
+    out: seconds.describe("End in the source video, in seconds"),
+    speed: z.number().min(0.5).max(2).optional(),
+    reframe: z.enum(["center", "face"]).optional(),
+  })).min(1).max(60).describe("Clips in timeline order"),
+  captions: z.object({
+    style: z.enum(["word-pop", "line", "none"]),
+    position: z.enum(["top", "center", "lower"]),
+    font: z.string().trim().max(60).optional(),
+    color: hexColor.optional(),
+  }).optional(),
+  overlays: z.array(z.object({
+    text: z.string().trim().min(1).max(120),
+    start: seconds.describe("Start on the output timeline, in seconds"),
+    end: seconds.describe("End on the output timeline, in seconds"),
+    style: z.enum(["hook", "label", "cta"]),
+  })).max(20).optional(),
+  transitions: z.array(z.object({
+    afterClip: z.number().int().min(0).describe("Index of the clip the transition follows"),
+    type: z.enum(["cut", "crossfade", "zoom", "whip"]),
+    seconds: z.number().min(0).max(2),
+  })).max(59).optional(),
+  audio: z.object({
+    musicAssetId: id.optional(),
+    musicGainDb: z.number().min(-40).max(6).optional(),
+    duckUnderSpeech: z.boolean().optional(),
+    loudnessLufs: z.number().min(-30).max(-6).optional(),
+  }).optional(),
+  look: z.object({ preset: z.string().trim().min(1).max(40) }).optional(),
+}).superRefine((plan, context) => {
+  plan.clips.forEach((clip, index) => {
+    if (clip.out <= clip.in) context.addIssue({ code: "custom", path: ["clips", index, "out"], message: "A clip must end after it starts." });
+  });
+  plan.overlays?.forEach((overlay, index) => {
+    if (overlay.end <= overlay.start) context.addIssue({ code: "custom", path: ["overlays", index, "end"], message: "An overlay must end after it starts." });
+  });
+  plan.transitions?.forEach((transition, index) => {
+    if (transition.afterClip >= plan.clips.length - 1) {
+      context.addIssue({ code: "custom", path: ["transitions", index, "afterClip"], message: "A transition must sit between two clips." });
+    }
+  });
+});
+
+export const styleFingerprint = z.object({
+  sourceAssetIds: z.array(id).max(20),
+  avgShotSeconds: z.number().positive().max(120),
+  cutsPerMinute: z.number().min(0).max(300),
+  hookSeconds: z.number().min(0).max(30),
+  typicalLengthSeconds: z.number().positive().max(600),
+  aspect,
+  captionStyle: z.string().trim().min(1).max(120),
+  textDensity: z.enum(["none", "light", "heavy"]),
+  musicEnergy: z.enum(["calm", "medium", "high"]),
+  palette: z.array(hexColor).max(8),
+  notes: z.string().trim().min(1).max(2000),
+});
+
+export const saveStyleInput = createProfileInput.extend({
+  style: styleFingerprint,
+  projectId: id.optional().describe("Also use this style for the project"),
+});
+
+export const analyzeInput = z.object({
+  projectId: id,
+  assetIds: z.array(id).min(1).max(10).describe("Ready footage or reference assets from get_project"),
+});
+
 export const jobEventInput = z.object({
   jobId: id,
   status: z.enum(jobStatuses),
@@ -68,3 +146,11 @@ export const checkoutInput = z.object({
     z.string().trim().regex(/^[A-Za-z0-9_-]{2,40}$/, "Discount codes use letters, numbers, dashes or underscores.").optional(),
   ),
 });
+const optionalText = (schema: z.ZodType<string>) =>
+  z.preprocess((value) => typeof value === "string" && !value.trim() ? undefined : value, schema.optional());
+export const publishStyleInput = z.object({
+  price: z.number().int().min(100).max(100000),
+  sharePercent: z.number().int().min(1).max(100),
+  payoutStoreId: optionalText(z.string().trim().regex(/^sto_[A-Za-z0-9]+$/, "Creem store IDs look like sto_…")),
+  payoutEmail: optionalText(z.email("Enter a valid payout email.")),
+}).refine((input) => !(input.payoutStoreId && input.payoutEmail), { message: "Choose a payout store ID or an email, not both." });

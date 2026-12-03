@@ -1,7 +1,181 @@
+import { randomUUID } from "node:crypto";
+import { link, lstat, mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { isIP } from "node:net";
+import { dirname, join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { BoatApi, Configuration, waitUntilReady, writeText } from "@boatdev/sdk";
 import type { EditJob } from "../../types";
+import type { RenderPreset } from "../../worker/baseline";
+import { downloadMedia, uploadMedia } from "../../worker/media";
 
-// Rosalie's integration point. Provision a Boat VM and launch its worker before
-// returning the execution ID. The worker receives only the EditJob envelope.
-export async function startBoatEditingJob(_job: EditJob): Promise<string> {
-  throw new Error("Boat dispatch is not wired in V0. Set MOCK_MODE=true.");
+const directory = "creator-studio";
+const workerFiles = ["baseline.ts", "boat-entry.ts", "callback.ts", "analysis.ts", "claude-preview.ts", "editing-rules.ts", "media.ts", "reference-preview.ts"] as const;
+const ttlSeconds = 1800;
+const nodeCommand = "node --experimental-strip-types boat-entry.ts";
+
+function boatClient() {
+  const accessToken = process.env.BOAT_API_KEY;
+  if (!accessToken) throw new Error("Set BOAT_API_KEY before running a Boat edit.");
+  return new BoatApi(new Configuration({
+    basePath: "https://boat.dev/api/v1",
+    accessToken,
+    fetchApi: (url, init) => fetch(url, { ...init, signal: init?.signal ?? AbortSignal.timeout(65_000) }),
+  }));
+}
+
+async function stopSandbox(api: BoatApi, sandboxId: string) {
+  try {
+    await api.stop({ sandboxId });
+  } catch {
+    console.error(`Boat sandbox ${sandboxId} could not be stopped. Check its status in Boat.`);
+  }
+}
+
+export async function stopBoatExecution(executionId: string) {
+  const match = /^boat:([^:]+):\d+$/.exec(executionId);
+  if (match) await stopSandbox(boatClient(), match[1]);
+}
+
+async function prepareSandbox(api: BoatApi) {
+  const files = await Promise.all(workerFiles.map((name) =>
+    readFile(join(process.cwd(), "worker", name), "utf8")));
+  const { sandbox } = await api.create({
+    idempotencyKey: randomUUID(), type: "small", ttlSeconds, noEnv: true,
+    snapshots: false, visibility: "private", labels: { app: "creator-studio" },
+    from: process.env.BOAT_WORKER_SNAPSHOT || undefined,
+  });
+  const sandboxId = sandbox.id;
+  try {
+    await waitUntilReady(api, sandboxId, { timeoutMs: 90_000 });
+    const setup = await api.command({
+      sandboxId,
+      command: [
+        "set -e",
+        "node --experimental-strip-types -e 'void 0'",
+        "if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then sudo -n apt-get update && sudo -n apt-get install -y ffmpeg; fi",
+        "command -v ffmpeg && command -v ffprobe && mkdir -m 700 creator-studio",
+      ].join("\n"),
+      timeoutSeconds: 180,
+    });
+    if (!("exitCode" in setup) || setup.exitCode !== 0) {
+      throw new Error("Boat worker setup requires Node.js with TypeScript stripping, FFmpeg and FFprobe.");
+    }
+    await Promise.all(workerFiles.map((name, index) =>
+      writeText(api, sandboxId, `${directory}/${name}`, files[index])));
+    return sandboxId;
+  } catch (error) {
+    await stopSandbox(api, sandboxId);
+    throw error;
+  }
+}
+
+async function launch(api: BoatApi, sandboxId: string, args: string) {
+  const started = await api.command({
+    sandboxId, command: `${nodeCommand} ${args}`, cwd: directory, detached: true,
+  });
+  if (!("processId" in started) || !started.processId) throw new Error("Boat did not return a worker process ID.");
+  return started.processId;
+}
+
+function requireRemoteUrl(rawUrl: string) {
+  const url = new URL(rawUrl);
+  const hostname = url.hostname.toLowerCase().replace(/\.$/, "");
+  if (url.protocol !== "https:" || url.username || url.password || hostname.endsWith(".localhost") ||
+      !hostname.includes(".") || isIP(hostname.replace(/^\[|\]$/g, ""))) {
+    throw new Error("Boat jobs require public HTTPS media and callback URLs.");
+  }
+}
+
+export async function startBoatEditingJob(job: EditJob): Promise<string> {
+  if (job.footageUrls.length !== 1) {
+    throw new Error("Boat edits accept one footage clip.");
+  }
+  // Reference videos are not used yet: every edit renders the ground-truth
+  // caption style. Their signed URLs stay out of the VM.
+  job = { ...job, referenceVideoUrls: [] };
+  for (const url of [...job.footageUrls, job.outputUploadUrl, job.callbackUrl]) requireRemoteUrl(url);
+  const api = boatClient();
+  const sandboxId = await prepareSandbox(api);
+  try {
+    await writeText(api, sandboxId, `${directory}/job.json`, JSON.stringify(job));
+    const processId = await launch(api, sandboxId, "job job.json");
+    return `boat:${sandboxId}:${processId}`;
+  } catch (error) {
+    await stopSandbox(api, sandboxId);
+    throw error;
+  }
+}
+
+export async function runBoatFile(source: { path: string } | { url: string; referenceUrl?: string }, outputPath: string, preset: RenderPreset | "claude" = "baseline") {
+  const output = resolve(outputPath);
+  const claudeKey = preset === "claude" ? process.env.ANTHROPIC_API_KEY : undefined;
+  if (preset === "claude" && (!claudeKey || !("url" in source))) {
+    throw new Error("A Claude preview requires ANTHROPIC_API_KEY and an HTTPS input URL.");
+  }
+  if ("path" in source) {
+    if (!(await stat(source.path)).isFile()) throw new Error("The input must be a video file.");
+  } else {
+    requireRemoteUrl(source.url);
+    if (source.referenceUrl) {
+      if (!claudeKey) throw new Error("A reference preview requires the Claude preset and ANTHROPIC_API_KEY.");
+      requireRemoteUrl(source.referenceUrl);
+    }
+  }
+  const existingOutput = await lstat(output).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return undefined;
+  });
+  if (existingOutput) throw new Error("Choose a new output path. The worker does not overwrite existing files.");
+  const api = boatClient();
+  const workspace = await mkdtemp(join(dirname(output), ".boat-edit-"));
+  try {
+    const sandboxId = await prepareSandbox(api);
+    try {
+      console.log(`Boat sandbox: ${sandboxId}`);
+      let args: string;
+      if ("path" in source) {
+        const upload = await api.createUploadUrl({ sandboxId, path: `${directory}/source.mp4` });
+        await uploadMedia(upload.url, source.path, upload.method);
+        args = "file source.mp4 result.mp4";
+      } else if (claudeKey) {
+        await writeText(api, sandboxId, `${directory}/preview.json`, JSON.stringify({ sourceUrl: source.url, apiKey: claudeKey, referenceUrl: source.referenceUrl }));
+        args = source.referenceUrl ? "reference-preview preview.json result.mp4" : "claude-preview preview.json result.mp4";
+      } else {
+        await writeText(api, sandboxId, `${directory}/source-url.txt`, source.url);
+        args = "fetch-file source-url.txt result.mp4";
+      }
+      const processId = await launch(api, sandboxId, `${args} ${preset}`);
+      const deadline = Date.now() + 12 * 60 * 1000;
+      const reported = new Set<string>();
+      while (Date.now() < deadline) {
+        const status = await api.commandStatus({ sandboxId, processId });
+        if ("url" in source && source.referenceUrl) {
+          for (const line of status.stdout?.split("\n") ?? []) {
+            if (line && !reported.has(line)) {
+              reported.add(line);
+              console.log(line);
+            }
+          }
+        }
+        if (!status.running) {
+          if (status.exitCode !== 0) {
+            const reason = status.stderr?.split("\n").find((line) => /^(Claude |FFmpeg could not|Media download failed|Could not sample|Reference preview failed|Face detection)/.test(line));
+            throw new Error(reason || "The Boat editing process did not complete successfully.");
+          }
+          const download = await api.createDownloadUrl({ sandboxId, path: `${directory}/result.mp4` });
+          const rendered = join(workspace, "result.mp4");
+          await downloadMedia(download.url, rendered);
+          await link(rendered, output);
+          if (preset === "claude" && !reported.size && status.stdout) console.log(status.stdout.trim());
+          return output;
+        }
+        await delay(1500);
+      }
+      throw new Error("Timed out waiting for the Boat edit.");
+    } finally {
+      await stopSandbox(api, sandboxId);
+    }
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
 }
