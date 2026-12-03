@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { creditPackIds } from "@/lib/creem/catalog";
 import { jobStatuses, roastHeats, trendIntervals, trendSources } from "@/types";
-import { captionColor, captionOptions, graphicLayerKinds, graphicLimits, graphicMotions, maxStyleReferences, openingMotions } from "@/worker/caption-plan";
+import { captionColor, captionOptions, graphicLayerKinds, graphicLimits, graphicMotions, maxPictures, maxStyleReferences, openingMotions } from "@/worker/caption-plan";
 
 export const id = z.string().trim().min(1).max(120);
 export const topic = z.string().trim().min(1).max(300);
@@ -221,7 +221,7 @@ export const jobEventInput = z.object({
         wordsPerLine: z.number().int().min(1).max(3),
         openingLabel: z.string().max(36),
         openingMotion: z.enum(openingMotions).optional(),
-        pictures: z.array(z.object({ word: z.string().max(60), query: z.string().max(100) })).max(4),
+        pictures: z.array(z.object({ word: z.string().max(60), query: z.string().max(100) })).max(maxPictures),
         graphics: z.array(graphicCue).max(graphicLimits.cues).optional(),
       }),
       referencesAnalyzed: z.number().int().min(0).max(maxStyleReferences),

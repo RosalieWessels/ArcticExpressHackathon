@@ -11,7 +11,7 @@ export const captionOptions = {
 export const graphicMotions = ["pop", "slide", "fade", "none"] as const;
 export const openingMotions = ["punch", "glide", "none"] as const;
 export const graphicLayerKinds = ["shape", "text", "logo"] as const;
-export const graphicLimits = { cues: 4, items: 3, steps: 7, word: 999, label: 30, badge: 8, logo: 24, layers: 12, poses: 4 };
+export const graphicLimits = { cues: 8, items: 3, steps: 7, word: 999, label: 30, badge: 8, logo: 24, layers: 12, poses: 4 };
 
 export interface GraphicLayer {
   kind: typeof graphicLayerKinds[number];
@@ -53,4 +53,6 @@ export type CaptionPlan = {
 };
 
 export const maxStyleReferences = 5;
+/** Photo pop-ups per edit. Shared with the callback validation in lib/schemas.ts. */
+export const maxPictures = 6;
 export const captionColor = /^#[\da-f]{6}$/i;
