@@ -7,6 +7,7 @@ import { Film } from "lucide-react";
 import { api, json, message } from "@/components/api";
 import { Button } from "@/components/ui/button";
 import { BillingPanel, type Billing } from "./billing-panel";
+import { ConnectClaude } from "./connect-claude";
 import { StyleMarketplace, type StyleView } from "@/components/marketplace/style-marketplace";
 import { EarningsPanel } from "@/components/marketplace/earnings-panel";
 import type { CreativeProfile, Project } from "@/types";
@@ -103,6 +104,7 @@ export function Dashboard() {
           </form>
         </section>
       </div>
+      <ConnectClaude />
       {billing && <BillingPanel billing={billing} onRefresh={refreshBilling} />}
       <StyleMarketplace onStylesChange={setStyles} />
       <EarningsPanel />
