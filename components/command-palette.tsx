@@ -22,7 +22,7 @@ const account = [
   { href: "/account#billing", label: "Buy credits", icon: CreditCard },
   { href: "/account", label: "Account", icon: UserRound },
   { href: "/account#connect-claude", label: "Connect Claude", icon: PlugZap },
-  { href: "/account#marketplace", label: "Style marketplace", icon: Store },
+  { href: "/marketplace", label: "Style marketplace", icon: Store },
 ];
 
 /** ⌘K / Ctrl+K: jump to any page or project. Navigation only; it never changes data. */
