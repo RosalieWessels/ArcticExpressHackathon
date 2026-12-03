@@ -13,13 +13,13 @@ const workerFiles = ["baseline.ts", "boat-entry.ts", "callback.ts", "analysis.ts
 const ttlSeconds = 1800;
 const nodeCommand = "node --experimental-strip-types boat-entry.ts";
 
-function boatClient() {
+function boatClient(timeoutMs = 65_000) {
   const accessToken = process.env.BOAT_API_KEY;
   if (!accessToken) throw new Error("Set BOAT_API_KEY before running a Boat edit.");
   return new BoatApi(new Configuration({
     basePath: "https://boat.dev/api/v1",
     accessToken,
-    fetchApi: (url, init) => fetch(url, { ...init, signal: init?.signal ?? AbortSignal.timeout(65_000) }),
+    fetchApi: (url, init) => fetch(url, { ...init, signal: init?.signal ?? AbortSignal.timeout(timeoutMs) }),
   }));
 }
 
@@ -34,6 +34,28 @@ async function stopSandbox(api: BoatApi, sandboxId: string) {
 export async function stopBoatExecution(executionId: string) {
   const match = /^boat:([^:]+):\d+$/.exec(executionId);
   if (match) await stopSandbox(boatClient(), match[1]);
+}
+
+export async function boatExitMessage(executionId: string) {
+  const match = /^boat:([^:]+):(\d+)$/.exec(executionId);
+  if (!match) return;
+  const [, sandboxId, processId] = match;
+  const api = boatClient(4000);
+  try {
+    const command = await api.commandStatus({ sandboxId, processId: Number(processId) });
+    if (command.running || command.status !== "exited") return;
+    if (command.oomKilled) return "The editing machine ran out of memory. Try a shorter clip.";
+    if (command.stderr?.includes("Editing progress callback was rejected or unavailable.")) {
+      return "The editing machine could not report progress. Your clip is still uploaded.";
+    }
+    return "The editing machine stopped before the video was ready. Your clip is still uploaded.";
+  } catch {
+    // The status call needs a live VM. Check whether the machine was stopped.
+    const { sandbox } = await api.get({ sandboxId });
+    if (["archived", "error", "cancelled"].includes(sandbox.state)) {
+      return "The editing machine stopped before the video was ready. Your clip is still uploaded.";
+    }
+  }
 }
 
 async function prepareSandbox(api: BoatApi) {

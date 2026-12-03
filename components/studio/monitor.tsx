@@ -155,7 +155,7 @@ function Progress({ job, version }: { job: JobRecord; version: number }) {
   return (
     <div className="w-full max-w-sm" aria-live="polite">
       <p className="flex items-baseline justify-between">
-        <span className="font-semibold">Editing version {version}</span>
+        <span className="font-semibold">{job.event.status === "queued" ? "Starting edit" : "Editing"} · Version {version}</span>
         <span className="text-sm tabular-nums text-lamp">{job.event.progress}%</span>
       </p>
       <span className="mt-3 block h-1 overflow-hidden rounded-full bg-white/10">
