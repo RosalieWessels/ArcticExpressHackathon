@@ -6,7 +6,6 @@ import { onAuthStateChanged } from "firebase/auth";
 import { AlertCircle, Check, Link2, Loader2 } from "lucide-react";
 import { api, json, message } from "@/components/api";
 import { IdeasPanel } from "@/components/ideas/ideas";
-import { NightSky } from "@/components/landing/night-sky";
 import { firebaseAuth, firebaseAuthEnabled } from "@/lib/firebase/client";
 import { cn } from "@/lib/utils";
 import { ProjectsGrid } from "./projects-grid";
@@ -23,13 +22,15 @@ export function Home() {
   return (
     <div className="mx-auto max-w-6xl">
       {/* The brand moment: a small live aurora behind the greeting, the same sky as the homepage. */}
-      <header className="on-night relative isolate overflow-hidden rounded-[28px] border border-white/10 px-7 pb-9 pt-16 text-white sm:px-10 sm:pt-24">
-        <NightSky variant="hero" />
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#081230]/80 to-transparent" aria-hidden="true" />
-        <h1 className="relative font-wide text-[clamp(2.2rem,4.6vw,3.6rem)] font-[780] leading-[1.02] tracking-[-0.02em] [text-shadow:0_2px_30px_rgb(4_10_29/0.5)]">
+      {/* The two hands, almost touching: the creator and the workshop. */}
+      <header className="relative isolate overflow-hidden rounded-[28px] border border-gilt/40 px-7 pb-9 pt-14 sm:px-10 sm:pt-20">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/art/creation-touch.webp" alt="" aria-hidden="true" className="absolute inset-0 -z-10 size-full object-cover object-[50%_70%]" />
+        <div className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-r from-snow/95 via-snow/70 to-snow/10" aria-hidden="true" />
+        <h1 className="relative font-display text-[clamp(2.2rem,4.6vw,3.6rem)] leading-[1.02] tracking-[-0.005em] ">
           Welcome back{name ? `, ${name}` : ""}
         </h1>
-        <p className="relative mt-3 max-w-[48ch] text-lg text-white/75">Find your next story, teach Atelier a style, or pick up a project.</p>
+        <p className="relative mt-3 max-w-[40ch] text-lg text-muted-foreground">Find your next story, teach Atelier a style, or pick up a project.</p>
       </header>
 
       <div className="mt-5 grid items-start gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
@@ -39,7 +40,7 @@ export function Home() {
 
       <section aria-labelledby="projects-title" className="mt-12">
         <div className="flex items-baseline justify-between">
-          <h2 id="projects-title" className="font-semiwide text-xl font-bold tracking-[-0.01em]">Projects</h2>
+          <h2 id="projects-title" className="font-display text-xl tracking-[-0.005em]">Projects</h2>
           {(projects?.length ?? 0) > 7 && <Link href="/projects" className="text-sm text-muted-foreground hover:text-foreground">All projects</Link>}
         </div>
         <div className="mt-4"><ProjectsGrid projects={projects} limit={7} /></div>
@@ -101,7 +102,7 @@ function StyleReference() {
 
   return (
     <section aria-labelledby="reference-title" className="flex flex-col rounded-[22px] border border-border bg-card p-6">
-      <h2 id="reference-title" className="font-semiwide text-xl font-bold tracking-[-0.01em]">Add a style reference</h2>
+      <h2 id="reference-title" className="font-display text-xl tracking-[-0.005em]">Add a style reference</h2>
       <p className="mt-1 text-muted-foreground">Paste a reel you love. Atelier learns its pacing, captions and look, and uses them in every edit.</p>
       <form onSubmit={add} className="mt-4 flex items-center gap-2 rounded-full border border-input bg-background/60 py-1 pl-4 pr-1 focus-within:border-foreground/60">
         <Link2 size={16} className="shrink-0 text-muted-foreground" aria-hidden="true" />

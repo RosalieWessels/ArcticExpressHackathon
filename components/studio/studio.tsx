@@ -217,13 +217,13 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
 
   return (
     <div>
-      <div className="overflow-hidden rounded-[20px] border border-white/10 bg-[#0c1530] text-white shadow-[0_40px_100px_-40px_rgb(6_14_36/0.7)]">
+      <div className="overflow-hidden rounded-[20px] border border-white/10 bg-night text-white shadow-[0_40px_100px_-50px_rgb(29_25_21/0.7)]">
         {/* Top bar */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-white/10 px-5 py-3.5">
           <Link href="/projects" className="flex items-center gap-1 text-sm text-white/55 hover:text-white">
             <ChevronLeft size={16} aria-hidden="true" />Projects
           </Link>
-          <h1 className="font-semiwide text-lg font-bold tracking-[-0.01em]">{data?.project.title ?? "Project"}</h1>
+          <h1 className="font-display text-lg tracking-[-0.005em]">{data?.project.title ?? "Project"}</h1>
           {styleName && <span className="text-sm text-white/45">{styleName} style</span>}
         </div>
 

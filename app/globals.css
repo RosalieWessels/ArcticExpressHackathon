@@ -1,45 +1,48 @@
 @import "tailwindcss";
 
 /*
-  Atelier — Arctic night over snow.
-  Brand palette: polar night + cobalt sky, aurora (sky only), snow page, ink text, lamp (the one warm light: live states).
+  Atelier: a Renaissance workshop. Plaster walls, fresco colours, gold leaf and ink.
+  Palette taken from the Sistine ceiling: plaster, warm ink, fresco blue (God's robe), fresco sage, gold leaf.
+  The studio is the one dark room (chiaroscuro), so footage glows like a lit painting.
   Semantic tokens follow shadcn/ui naming so `npx shadcn add` components pick them up.
 */
 :root {
   color-scheme: light;
 
-  --night: #0a1633;
-  --night-deep: #060e24;
-  --cobalt: #1d3e91;
-  --aurora: #52e3b0;
-  --aurora-blue: #6fa8ff;
-  --snow: #f3f6fa;
-  --ink: #17223f;
-  --lamp: #ffc062;
+  --night: #1b1611;        /* studio umber */
+  --night-deep: #120e0a;
+  --cobalt: #46637f;       /* fresco blue */
+  --aurora: #7d9d79;       /* fresco sage: ready, success, active */
+  --aurora-blue: #9db6cc;
+  --snow: #f1eadc;         /* plaster */
+  --ink: #1d1915;          /* warm ink */
+  --lamp: #c9a050;         /* gold leaf: live states */
+  --gilt: #b08a45;         /* gold hairlines and ornaments */
 
   --background: var(--snow);
   --foreground: var(--ink);
-  --card: #ffffff;
+  --card: #f8f3e9;
   --card-foreground: var(--ink);
-  --popover: #ffffff;
+  --popover: #f8f3e9;
   --popover-foreground: var(--ink);
   --primary: var(--ink);
-  --primary-foreground: #ffffff;
-  --secondary: #e6ecf5;
+  --primary-foreground: #f8f3e9;
+  --secondary: #e8dfcd;
   --secondary-foreground: var(--ink);
-  --muted: #e9eef5;
-  --muted-foreground: #56627c;
-  --accent: #e6ecf5;
+  --muted: #ebe3d3;
+  --muted-foreground: #6b5f50;
+  --accent: #e8dfcd;
   --accent-foreground: var(--ink);
-  --destructive: #b42318;
-  --border: #d8dfea;
-  --input: #d8dfea;
+  --destructive: #9f3a2a;
+  --border: #d9cdb6;
+  --input: #cbbca0;
   --ring: var(--cobalt);
   --radius: 0.75rem;
 }
 
 @theme inline {
   --font-sans: var(--font-archivo), system-ui, sans-serif;
+  --font-serif: var(--font-marcellus), "Times New Roman", serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
 
   --color-night: var(--night);
@@ -50,6 +53,7 @@
   --color-snow: var(--snow);
   --color-ink: var(--ink);
   --color-lamp: var(--lamp);
+  --color-gilt: var(--gilt);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -76,12 +80,12 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
-/* Archivo's width axis is the typographic signature: wide for display, normal for reading. */
-@utility font-wide {
-  font-variation-settings: "wdth" 125;
-}
-@utility font-semiwide {
-  font-variation-settings: "wdth" 112;
+/* Display type: Marcellus, a Roman inscriptional serif (one weight; never bold it). Body and UI: Archivo. */
+@utility font-display {
+  font-family: var(--font-marcellus), "Times New Roman", serif;
+  font-weight: 400;
+  font-variation-settings: normal;
+  letter-spacing: -0.005em;
 }
 
 html { scroll-behavior: smooth; scroll-padding-top: 5.5rem; }
@@ -101,77 +105,6 @@ a { text-underline-offset: 0.22em; }
 .on-night :focus-visible { outline-color: var(--lamp); }
 .skip-link { position: fixed; top: 0.6rem; left: 1rem; background: var(--card); color: var(--ink); padding: 0.5rem 0.8rem; border-radius: var(--radius); transform: translateY(-200%); z-index: 60; }
 .skip-link:focus { transform: none; }
-
-/* ---------- Sky: the one bold element ---------- */
-.sky {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  overflow: hidden;
-  pointer-events: none;
-  /* Zenith to horizon glow; the Horizon component paints the fells and snow below. */
-  background:
-    radial-gradient(120% 60% at 50% 100%, rgb(96 132 210 / 0.55), transparent 70%),
-    linear-gradient(180deg, #040a1d 0%, var(--night-deep) 18%, var(--night) 42%, #132c72 66%, #1f428f 82%, #4f73bd 100%);
-}
-.sky-closing {
-  background:
-    radial-gradient(120% 50% at 50% 0%, rgb(96 132 210 / 0.45), transparent 70%),
-    linear-gradient(180deg, var(--snow) 0%, #c3d2ec 9%, #4f73bd 22%, #1f428f 34%, var(--night) 62%, #040a1d 100%);
-}
-.sky-stars-canvas { width: 100%; animation: sky-in 1.6s var(--ease-out) both; }
-.aurora-canvas {
-  width: 100%;
-  mix-blend-mode: screen;
-  animation: sky-in 3.2s var(--ease-out) 0.2s both;
-}
-@keyframes sky-in { from { opacity: 0; } }
-.aurora-band {
-  position: absolute;
-  border-radius: 50%;
-  mix-blend-mode: screen;
-  filter: blur(30px);
-  opacity: 0.8;
-  /* Vertical rays turn soft glow into curtains (mask applies after the blur, so the rays stay crisp). */
-  mask-image: repeating-linear-gradient(90deg, #000 0 2px, rgb(0 0 0 / 0.45) 7px, #000 13px);
-  will-change: transform;
-  animation: aurora-drift 26s ease-in-out infinite alternate;
-}
-.aurora-band.a {
-  top: 4%; left: -12%; width: 85%; height: 26%;
-  background: radial-gradient(60% 50% at 50% 50%, rgb(82 227 176 / 0.85), rgb(82 227 176 / 0) 70%);
-  transform: rotate(-9deg) skewX(-18deg);
-}
-.aurora-band.b {
-  top: 12%; right: -18%; width: 80%; height: 22%;
-  background: radial-gradient(60% 50% at 50% 50%, rgb(111 168 255 / 0.7), rgb(111 168 255 / 0) 70%);
-  transform: rotate(7deg) skewX(14deg);
-  animation-duration: 32s;
-  animation-delay: -8s;
-}
-.aurora-band.c {
-  top: 22%; left: 18%; width: 60%; height: 14%;
-  background: radial-gradient(60% 50% at 50% 50%, rgb(82 227 176 / 0.55), rgb(82 227 176 / 0) 70%);
-  transform: rotate(-4deg);
-  animation-duration: 21s;
-  animation-delay: -14s;
-}
-@keyframes aurora-drift {
-  0% { translate: 0 0; scale: 1 1; }
-  50% { translate: 6% 1.5%; scale: 1.12 0.9; }
-  100% { translate: -4% -1%; scale: 0.95 1.15; }
-}
-/* Poster-style grain over the sky. */
-.sky-grain {
-  position: absolute;
-  inset: 0;
-  opacity: 0.12;
-  mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-@media (prefers-reduced-motion: reduce) {
-  .aurora-band { animation: none; }
-}
 
 /* ---------- Entrances: elements fall in like settling snow (see components/reveal.tsx) ---------- */
 :root { --ease-out: cubic-bezier(0.16, 1, 0.3, 1); }
@@ -196,13 +129,12 @@ a { text-underline-offset: 0.22em; }
 @media (prefers-reduced-motion: reduce) {
   .reveal-ready [data-reveal],
   .reveal-ready [data-reveal] > span { transform: none !important; filter: none !important; transition: opacity 0.5s linear !important; }
-  .aurora-canvas, .sky-stars-canvas { animation: none; }
 }
 
 /* ---------- App screens (scaffold styles, adapted to the snow theme) ---------- */
 .shell { max-width: 74.5rem; margin: 0 auto; padding: 7rem 1.25rem 4rem; }
 .page-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.45rem; }
-.page-head h1 { font-size: clamp(2.15rem, 4vw, 3.6rem); font-weight: 760; font-variation-settings: "wdth" 125; letter-spacing: -0.02em; line-height: 1.05; }
+.page-head h1 { font-size: clamp(2.15rem, 4vw, 3.6rem); line-height: 1.05; }
 .credit-summary, .actions { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
 .credit-summary span { font-weight: 600; font-variant-numeric: tabular-nums; }
 .studio-grid { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
@@ -243,7 +175,7 @@ small { font-size: 0.85rem; }
   transition: background-color 150ms, border-color 150ms, color 150ms;
 }
 .studio-button-primary { background: var(--primary); color: var(--primary-foreground); }
-.studio-button-primary:hover { background: #24325a; }
+
 .studio-button-outline { border-color: var(--border); background: var(--card); color: var(--foreground); }
 .studio-button-outline:hover { border-color: var(--ink); }
 .studio-button-snow { background: #fff; color: var(--ink); }
@@ -490,37 +422,13 @@ small { font-size: 0.85rem; }
 .check-row { display: flex !important; align-items: center; gap: 0.5rem; }
 .check-row input { width: auto !important; min-height: 0 !important; }
 
-/* ---------- App theme: Arctic night (app pages; see components/app-shell.tsx) ----------
-   Same semantic token names, night values, so every panel on an app page turns dark,
-   including the older .panel / billing / marketplace styles above. */
-.theme-night {
-  color-scheme: dark;
-  --background: #070f24;
-  --foreground: #eef2fb;
-  --card: #0d1834;
-  --card-foreground: #eef2fb;
-  --popover: #0d1834;
-  --popover-foreground: #eef2fb;
-  --primary: #ffffff;
-  --primary-foreground: #17223f;
-  --secondary: #16234a;
-  --secondary-foreground: #eef2fb;
-  --muted: #121f44;
-  --muted-foreground: #97a4c3;
-  --accent: #16234a;
-  --accent-foreground: #eef2fb;
-  --destructive: #ff9a8a;
-  --border: #1f2c52;
-  --input: #2a3a66;
-  --ring: var(--aurora);
+/* ---------- Paper details ---------- */
+/* A faint grain, like plaster or laid paper. */
+body {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.35 0 0 0 0 0.28 0 0 0 0 0.2 0 0 0 0.09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
-body:has(.theme-night) { background: #070f24; }
-.theme-night :focus-visible { outline-color: var(--aurora); }
-.theme-night .studio-button-primary:hover { background: #dfe6f5; }
-.theme-night .studio-button-outline:hover { border-color: var(--foreground); }
-.theme-night .error { background: rgb(255 154 138 / 0.08); border-color: rgb(255 154 138 / 0.35); color: #ffd6cc; }
-.theme-night .split-pending { border-color: rgb(255 192 98 / 0.5); color: var(--lamp); }
-.theme-night .project-link svg { color: var(--aurora); }
-.theme-night .status { color: var(--aurora); }
-.theme-night .form-stack select option { background: #0d1834; }
-.theme-night .form-stack input::file-selector-button { color: var(--foreground); background: var(--secondary); border: 0; border-radius: 999px; padding: 0.3rem 0.8rem; }
+::selection { background: rgb(176 138 69 / 0.3); }
+.page-head h1 { font-family: var(--font-marcellus), serif; font-weight: 400; font-variation-settings: normal; letter-spacing: -0.005em; }
+.form-stack input::file-selector-button { color: var(--foreground); background: var(--secondary); border: 0; border-radius: 999px; padding: 0.3rem 0.8rem; }
+.split-pending { border-color: rgb(201 160 80 / 0.6); color: #7a5a1c; }
+.studio-button-primary:hover { background: #3a3128; }

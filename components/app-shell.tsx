@@ -28,7 +28,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const inStudio = pathname.startsWith("/projects/");
 
   return (
-    <div className="theme-night min-h-screen bg-background text-foreground lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
+    <div className="min-h-screen bg-background text-foreground lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
       <aside className="sticky top-0 z-40 flex items-center gap-4 border-b border-border bg-background/85 px-4 py-3 backdrop-blur-md lg:h-screen lg:flex-col lg:items-stretch lg:gap-0 lg:border-b-0 lg:border-r lg:px-4 lg:py-6">
         <Link href="/" aria-label="Atelier home" className="shrink-0 px-2 text-lg lg:mb-8">
           <Logo height={22} />
