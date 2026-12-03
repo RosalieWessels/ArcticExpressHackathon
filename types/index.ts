@@ -1,3 +1,5 @@
+import type { CaptionPlan } from "../worker/caption-plan";
+
 export interface User {
   id: string;
   displayName: string;
@@ -200,6 +202,7 @@ export interface EditJob {
   mediaUrls?: Record<string, string>;
   footageUrls: string[];
   referenceVideoUrls: string[];
+  captionRevision?: { plan: CaptionPlan } | { videoUrl: string };
   instructions: string;
   script?: string;
   creativeProfile?: CreativeProfile;
@@ -217,6 +220,11 @@ export interface EditResult {
   outputObjectKey: string;
   durationSeconds: number;
   creativeProfile?: CreativeProfile;
+  captions?: {
+    plan: CaptionPlan;
+    referencesAnalyzed: number;
+    referencesRequested: number;
+  };
 }
 
 export const jobStatuses = [

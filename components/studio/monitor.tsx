@@ -2,7 +2,7 @@
 
 import { Check, Clapperboard, Download, RotateCcw, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api } from "@/components/api";
+import { api, mediaUrl, message } from "@/components/api";
 import { cn } from "@/lib/utils";
 import type { EditPreview, JobRecord, JobStatus } from "@/types";
 
@@ -18,17 +18,37 @@ const steps: { status: JobStatus; label: string }[] = [
 
 export const isActive = (job: JobRecord) => job.event.status !== "completed" && job.event.status !== "failed";
 
-export function Monitor({ jobs, selectedId, videoUrl, hasFootage, onSelect, onRevise }: {
+export function Monitor({ jobs, selectedId, hasFootage, onSelect, onRevise }: {
   /** Newest first. */
   jobs: JobRecord[];
   selectedId?: string;
-  videoUrl?: string;
   hasFootage: boolean;
   onSelect: (jobId: string) => void;
   onRevise: (jobId: string) => void;
 }) {
   const number = (job: JobRecord) => jobs.length - jobs.indexOf(job);
   const selected = jobs.find((job) => job.id === selectedId);
+  const previous = selected?.revisionOf ? jobs.find((job) => job.id === selected.revisionOf) : undefined;
+  const completedId = selected?.event.status === "completed" ? selected.id : undefined;
+  const captions = selected?.event.status === "completed" ? selected.event.result.captions : undefined;
+  const [playback, setPlayback] = useState<{ jobId: string; url?: string; error?: string }>();
+  const [retry, setRetry] = useState(0);
+  const currentPlayback = playback?.jobId === completedId ? playback : undefined;
+  const videoUrl = currentPlayback?.url;
+
+  useEffect(() => {
+    setPlayback(undefined);
+    if (!completedId) return;
+    const controller = new AbortController();
+    api<{ url: string }>(`/api/jobs/${completedId}/video`, { signal: controller.signal })
+      .then(({ url }) => {
+        if (!controller.signal.aborted) setPlayback({ jobId: completedId, url: mediaUrl(url) });
+      })
+      .catch((failure) => {
+        if (!controller.signal.aborted) setPlayback({ jobId: completedId, error: message(failure) });
+      });
+    return () => controller.abort();
+  }, [completedId, retry]);
 
   return (
     <div className="flex h-full flex-col">
@@ -43,7 +63,14 @@ export function Monitor({ jobs, selectedId, videoUrl, hasFootage, onSelect, onRe
           </div>
         )}
         {selected?.event.status === "completed" && (videoUrl ? (
-          <video key={videoUrl} src={videoUrl} controls playsInline className="max-h-[34rem] max-w-full rounded-xl bg-black shadow-[0_30px_70px_-35px_rgb(29_25_21/0.55)]" aria-label={`Version ${number(selected)}`} />
+          <video key={selected.id} src={videoUrl} controls playsInline
+            onError={() => setPlayback({ jobId: selected.id, error: "This preview couldn’t play." })}
+            className="max-h-[34rem] max-w-full rounded-xl bg-black shadow-[0_30px_70px_-35px_rgb(29_25_21/0.55)]" aria-label={`Version ${number(selected)}`} />
+        ) : currentPlayback?.error ? (
+          <div className="text-center text-sm text-muted-foreground">
+            <p role="alert">{currentPlayback.error}</p>
+            <button type="button" className="mt-2 underline" onClick={() => setRetry((current) => current + 1)}>Retry preview</button>
+          </div>
         ) : (
           <p className="text-sm text-muted-foreground">Loading version {number(selected)}…</p>
         ))}
@@ -51,9 +78,14 @@ export function Monitor({ jobs, selectedId, videoUrl, hasFootage, onSelect, onRe
 
       {selected?.event.status === "completed" && (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-ink/70">
-            Version {number(selected)}{selected.revisionOf ? `, a revision of version ${jobs.findIndex((job) => job.id === selected.revisionOf) >= 0 ? number(jobs.find((job) => job.id === selected.revisionOf)!) : "an earlier cut"}` : ""}
-          </p>
+          <div className="text-sm text-ink/70">
+            <p>Version {number(selected)}{selected.revisionOf ? `, revised from ${previous ? `version ${number(previous)}` : "an earlier cut"}` : ""}</p>
+            {captions && captions.referencesRequested > 0 && (
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Analyzed {captions.referencesAnalyzed} of {captions.referencesRequested} style {captions.referencesRequested === 1 ? "reference" : "references"}
+              </p>
+            )}
+          </div>
           <div className="flex gap-2">
             {videoUrl && (
               <a href={videoUrl} download className="flex items-center gap-1.5 rounded-full border border-input px-3.5 py-2 text-sm hover:bg-ink/[0.05]">

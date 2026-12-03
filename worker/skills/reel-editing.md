@@ -27,7 +27,7 @@ Guidance for any agent that plans or reviews a short vertical edit (Reels, TikTo
 
 ## Captions
 
-- Bold sans-serif (Poppins Bold or similar), white, large: about 100–120 px at 1080 wide.
+- Default to large, bold white sans-serif. Match the creator's references for size, weight, grouping, treatment and emphasis where the brief leaves those choices open.
 - At most 3 words or ~14 characters per line, one line, centered within the safe width.
 - At chest level, below the face (y ≈ 1430 of 1920), never at the top.
 - Highlight the active word in one accent color (yellow `#FFD300` by default). Soft shadow or thin outline, no box unless the creator's style uses one.
