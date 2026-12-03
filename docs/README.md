@@ -37,3 +37,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-03 | [Style library and reference links](2026-12-03-reference-links.md) | Library, storage, project page, MCP, analysis |
 | 2026-12-03 | [Use the style library in Boat edits](2026-12-03-boat-style-library.md) | Studio, library, Boat |
 | 2026-12-03 | [Keenable trend monitor: catch breaking stories in a creator's niche first](2026-12-03-keenable-trend-monitor.md) | Keenable monitors, trends, MCP, dashboard (spec) |
+| 2026-12-03 | [Send Studio edit direction to Claude on Boat](2026-12-03-studio-prompt-on-boat.md) | Studio, jobs, Boat |

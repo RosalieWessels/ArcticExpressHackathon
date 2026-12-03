@@ -7,14 +7,12 @@ import { cn } from "@/lib/utils";
 import type { ResearchContext } from "@/types";
 
 const editChips = [
-  "Hook in the first second",
   "Word-by-word captions",
-  "Cut the pauses",
-  "Cut to B-roll whenever I name a tool",
-  "Keep it under 40 seconds",
-  "Warm, punchy colour",
+  "Rounded white caption cards",
+  "Yellow emphasis on the active word",
+  "Fade in each caption",
 ];
-const revisionChips = ["Tighter pacing", "Bigger captions", "Longer hook", "More B-roll", "Calmer music"];
+const revisionChips = ["Bigger captions", "Use shorter caption phrases", "Remove the opening label"];
 
 export interface DirectionInput {
   prompt: string;
@@ -22,7 +20,7 @@ export interface DirectionInput {
   researchContext?: ResearchContext;
 }
 
-export function DirectionPanel({ revising, styleName, credits, editCost, blockedReason, submitting, onSubmit, onCancelRevision }: {
+export function DirectionPanel({ revising, styleName, credits, editCost, blockedReason, submitting, prompt, onPromptChange, onSubmit, onCancelRevision }: {
   /** Version number being revised, if any. */
   revising?: number;
   styleName?: string;
@@ -31,10 +29,11 @@ export function DirectionPanel({ revising, styleName, credits, editCost, blocked
   /** Why the edit can't start yet, shown instead of enabling the button. */
   blockedReason?: string;
   submitting: boolean;
+  prompt: string;
+  onPromptChange: (prompt: string) => void;
   onSubmit: (input: DirectionInput) => Promise<boolean>;
   onCancelRevision: () => void;
 }) {
-  const [prompt, setPrompt] = useState("");
   const [script, setScript] = useState("");
   const [showScript, setShowScript] = useState(false);
   const [topic, setTopic] = useState("");
@@ -43,7 +42,10 @@ export function DirectionPanel({ revising, styleName, credits, editCost, blocked
   const [searching, setSearching] = useState(false);
   const [researchError, setResearchError] = useState("");
 
-  const addChip = (chip: string) => setPrompt((current) => (current.trim() ? `${current.trim().replace(/[.]?$/, ".")} ${chip}.` : `${chip}.`));
+  const addChip = (chip: string) => {
+    const current = prompt.trim();
+    onPromptChange((current ? `${current.replace(/[.]?$/, ".")} ${chip}.` : `${chip}.`).slice(0, 3500));
+  };
   const short = credits !== undefined && editCost !== undefined && credits < editCost;
 
   async function search(event: FormEvent) {
@@ -70,7 +72,7 @@ export function DirectionPanel({ revising, styleName, credits, editCost, blocked
       script: script.trim() || undefined,
       researchContext: research && sources.length ? { ...research, sources } : undefined,
     });
-    if (done) setPrompt("");
+    if (done) onPromptChange("");
   }
 
   return (
@@ -87,13 +89,13 @@ export function DirectionPanel({ revising, styleName, credits, editCost, blocked
         <textarea
           id="studio-prompt"
           value={prompt}
-          onChange={(event) => setPrompt(event.target.value)}
+          onChange={(event) => onPromptChange(event.target.value)}
           rows={6}
           maxLength={3500}
           required
           placeholder={revising
-            ? "For example: make the hook captions bigger and hold the logos a beat longer."
-            : "For example: a 40-second reel about free tools for students. Open on the strongest line, cut every pause, and show each website as I mention it."}
+            ? "For example: make the captions bigger and use a soft fade."
+            : "For example: match my references, make the captions white, and highlight the spoken word in yellow."}
           className="mt-2 w-full resize-none rounded-xl border border-white/12 bg-white/[0.04] px-3.5 py-3 text-[0.95rem] leading-relaxed text-white placeholder:text-white/35 focus:border-white/30 focus:outline-none"
         />
         <ul className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Add to the description">
