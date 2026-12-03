@@ -2,14 +2,17 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { ChevronLeft, X } from "lucide-react";
+import { ChevronLeft, Link2, X } from "lucide-react";
+import { MotionConfig } from "motion/react";
 import { api, json, mediaUrl, message } from "@/components/api";
 import { ClipPicker } from "@/components/content/clip-picker";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { DirectionPanel, type DirectionInput } from "./direction-panel";
 import { captureThumbnail, loadClipMeta, putWithProgress, roleOf, saveClipMeta, videoContentType, type ClipMeta, type Role } from "./media";
 import { MediaBin, type PendingUpload } from "./media-bin";
 import { takePrefill, type StudioPrefill } from "./prefill";
-import { isActive, Monitor } from "./monitor";
+import { isActive, Monitor, PanelHeader } from "./monitor";
 import { RoastPanel } from "./roast-panel";
 import type { CreativeProfile, JobRecord, Project, Roast, VideoAsset } from "@/types";
 
@@ -255,31 +258,54 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
     : undefined;
 
   return (
-    <div>
-      <div className="overflow-hidden rounded-[20px] border border-border bg-card text-ink shadow-[0_40px_100px_-60px_rgb(29_25_21/0.45)]">
-        {/* Top bar */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-5 py-3.5">
-          <Link href="/projects" className="flex items-center gap-1 text-sm text-muted-foreground hover:text-ink">
-            <ChevronLeft size={16} aria-hidden="true" />Projects
+    <MotionConfig reducedMotion="user">
+    <div className="studio-root mx-auto flex max-w-[92rem] flex-col gap-3 text-ink">
+      {/* Header bar: breadcrumb and project status */}
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1 pt-1">
+        <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2">
+          <Link href="/projects" className="flex shrink-0 items-center gap-1 rounded-md py-1 pr-1 text-sm text-muted-foreground transition-colors hover:text-ink">
+            <ChevronLeft size={15} aria-hidden="true" className="sm:hidden" />Projects
           </Link>
-          <h1 className="font-display text-lg tracking-[-0.005em]">{data?.project.title ?? "Project"}</h1>
-          {styleName && <span className="text-sm text-muted-foreground">{styleName} style</span>}
+          <span aria-hidden="true" className="hidden text-input sm:inline">/</span>
+          <h1 className="truncate font-display text-[1.375rem] leading-tight">{data?.project.title ?? "Project"}</h1>
+        </nav>
+        <div className="flex items-center gap-2 text-[0.8125rem]">
+          {styleName && (
+            <span className="rounded-sm border border-border bg-card px-2 py-1 text-muted-foreground shadow-xs">{styleName} style</span>
+          )}
+          {billing && (
+            <span className="flex items-center gap-1.5 rounded-sm border border-border bg-card px-2 py-1 text-muted-foreground shadow-xs">
+              <span className="size-1.5 rounded-full bg-lamp" aria-hidden="true" />
+              <span className="font-medium tabular-nums text-ochre">{billing.credits}</span> credits
+            </span>
+          )}
         </div>
+      </header>
 
-        {error && (
-          <div role="alert" className="flex items-start justify-between gap-3 border-b border-destructive/25 bg-destructive/[0.06] px-5 py-3 text-sm text-destructive">
-            {error}
-            <button type="button" onClick={() => setError("")} aria-label="Dismiss" className="text-destructive/70 hover:text-destructive"><X size={16} /></button>
+      {error && (
+        <div role="alert" className="flex items-start justify-between gap-3 rounded-md border border-destructive/25 bg-[#fbf1ee] px-3.5 py-2.5 text-sm text-destructive">
+          {error}
+          <button type="button" onClick={() => setError("")} aria-label="Dismiss" className="grid size-6 shrink-0 place-items-center rounded-sm text-destructive/70 hover:bg-destructive/10 hover:text-destructive"><X size={15} /></button>
+        </div>
+      )}
+
+      {!data && !error && (
+        <div className="grid gap-3 lg:grid-cols-[18.5rem_minmax(0,1fr)_21.5rem]" aria-busy="true">
+          <Skeleton className="hidden h-[32rem] rounded-lg lg:block" />
+          <div className="surface grid h-[32rem] place-items-center">
+            <p className="text-sm text-muted-foreground">Loading the studio…</p>
           </div>
-        )}
+          <Skeleton className="hidden h-[32rem] rounded-lg lg:block" />
+        </div>
+      )}
 
-        {!data && !error && <p className="px-5 py-16 text-center text-muted-foreground">Loading the studio…</p>}
-
-        {data && (
-          <div className="grid lg:min-h-[46rem] lg:grid-cols-[19rem_minmax(0,1fr)_22rem]">
-            <aside aria-label="Media" className="border-b border-border p-5 lg:border-b-0 lg:border-r">
+      {data && (
+        <div className="grid items-stretch gap-3 lg:min-h-[calc(100dvh-7.5rem)] lg:grid-cols-[18.5rem_minmax(0,1fr)_21.5rem]">
+          <aside aria-label="Media" className="surface flex min-w-0 flex-col">
+            <PanelHeader title="Media" description="Footage, cutaways and style references." />
+            <div className="flex flex-1 flex-col p-4">
               {autoEditCredits !== undefined && (
-                <p className="mb-4 rounded-lg bg-lamp/15 px-3 py-2 text-xs leading-relaxed text-ochre">
+                <p className="mb-4 rounded-md border border-lamp/30 bg-lamp/10 px-3 py-2 text-[0.8125rem] leading-relaxed text-ochre">
                   Uploading a clip starts an edit ({autoEditCredits} credits). Add your references and direction before uploading the clip.
                 </p>
               )}
@@ -293,49 +319,55 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
                 onMove={moveClip}
                 onBrowseLibrary={() => setPicking(true)}
               />
-              <form className="mt-3 flex items-center gap-1.5 rounded-full border border-input bg-white/70 py-1 pl-3.5 pr-1 focus-within:border-ink/40" onSubmit={addReferenceLink}>
-                <input required type="url" name="url" aria-label="Reference video link" placeholder="Or paste a reel link"
-                  className="min-w-0 flex-1 bg-transparent py-1 text-sm text-ink placeholder:text-ink/40 focus:outline-none" />
-                <button type="submit" disabled={addingReference} className="rounded-full bg-ink/[0.08] px-3 py-1.5 text-xs font-semibold text-ink hover:bg-ink/15 disabled:opacity-50">Add</button>
+              <form className="mt-3 flex items-center gap-2" onSubmit={addReferenceLink}>
+                <div className="studio-field flex h-9 flex-1 items-center gap-2 pl-2.5 pr-1">
+                  <Link2 size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <input required type="url" name="url" aria-label="Reference video link" placeholder="Or paste a reel link"
+                    className="min-w-0 flex-1 bg-transparent py-1 text-sm text-ink focus:outline-none" />
+                </div>
+                <Button type="submit" variant="outline" disabled={addingReference} className="min-h-9 px-3">Add</Button>
               </form>
-            </aside>
+            </div>
+          </aside>
 
-            <section aria-label="Preview" className="border-b border-border p-5 lg:border-b-0">
-              <Monitor
-                jobs={data.jobs}
-                selectedId={selectedId}
-                hasFootage={hasFootage}
-                onSelect={(jobId) => {
-                  setSelectedId(jobId);
-                  setChosenClipId(undefined);
-                }}
-                onRevise={(jobId) => {
-                  setRevisionOf(jobId);
-                  setChosenClipId(undefined);
-                  document.getElementById("studio-prompt")?.focus();
-                }}
-                videoRef={videoRef}
-                roast={selected && (
-                  <RoastPanel
-                    jobId={selected.id}
-                    version={data.jobs.length - data.jobs.indexOf(selected)}
-                    editCost={billing?.editCost}
-                    roast={roasts[selected.id]}
-                    onRoast={(jobId, roast) => setRoasts((current) => ({ ...current, [jobId]: roast }))}
-                    onSeek={(seconds) => {
-                      const video = videoRef.current;
-                      if (!video) return;
-                      video.pause();
-                      video.currentTime = seconds;
-                    }}
-                    onFix={(instructions) => startEdit({ prompt: instructions }, selected.id)}
-                    onCharged={loadBilling}
-                  />
-                )}
-              />
-            </section>
+          <section aria-label="Preview" className="surface flex min-w-0 flex-col">
+            <Monitor
+              jobs={data.jobs}
+              selectedId={selectedId}
+              hasFootage={hasFootage}
+              onSelect={(jobId) => {
+                setSelectedId(jobId);
+                setChosenClipId(undefined);
+              }}
+              onRevise={(jobId) => {
+                setRevisionOf(jobId);
+                setChosenClipId(undefined);
+                document.getElementById("studio-prompt")?.focus();
+              }}
+              videoRef={videoRef}
+              roast={selected && (
+                <RoastPanel
+                  jobId={selected.id}
+                  version={data.jobs.length - data.jobs.indexOf(selected)}
+                  editCost={billing?.editCost}
+                  roast={roasts[selected.id]}
+                  onRoast={(jobId, roast) => setRoasts((current) => ({ ...current, [jobId]: roast }))}
+                  onSeek={(seconds) => {
+                    const video = videoRef.current;
+                    if (!video) return;
+                    video.pause();
+                    video.currentTime = seconds;
+                  }}
+                  onFix={(instructions) => startEdit({ prompt: instructions }, selected.id)}
+                  onCharged={loadBilling}
+                />
+              )}
+            />
+          </section>
 
-            <aside aria-label="Direction" className="p-5 lg:border-l lg:border-border">
+          <aside aria-label="Direction" className="surface flex min-w-0 flex-col">
+            <PanelHeader title="Direction" description="Describe the edit, then start it." />
+            <div className="flex flex-1 flex-col p-4">
               {singleClipEdits && footage.length > 1 && (
                 <label className="mb-4 grid gap-1.5 text-sm font-medium">
                   Clip to edit
@@ -343,7 +375,7 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
                     value={sourceClip?.id ?? ""}
                     onChange={(event) => setChosenClipId(event.target.value)}
                     disabled={submitting}
-                    className="min-w-0 rounded-xl border border-border bg-card px-3 py-2 text-sm"
+                    className="studio-field h-9 px-2.5 font-normal"
                   >
                     {footage.map((asset) => (
                       <option key={asset.id} value={asset.id}>
@@ -354,7 +386,7 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
                 </label>
               )}
               {retryClip && (!singleClipEdits || footage.length === 1) && (
-                <p className="mb-4 truncate text-sm text-muted-foreground">Retrying {retryClip.filename}</p>
+                <p className="mb-4 truncate rounded-md bg-muted px-3 py-2 text-[0.8125rem] text-muted-foreground">Retrying {retryClip.filename}</p>
               )}
               <DirectionPanel
                 revising={revisingNumber}
@@ -370,10 +402,10 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
                 onSubmit={startEdit}
                 onCancelRevision={() => setRevisionOf(undefined)}
               />
-            </aside>
-          </div>
-        )}
-      </div>
+            </div>
+          </aside>
+        </div>
+      )}
       {picking && data && (
         <ClipPicker
           excludeObjectKeys={new Set(data.assets.map((asset) => asset.objectKey))}
@@ -382,5 +414,7 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
         />
       )}
     </div>
+    </MotionConfig>
   );
 }
+

@@ -26,7 +26,7 @@ export function RoleFilterTabs({ items, value, onChange }: {
     { value: "broll", label: "B-roll", count: items.filter((item) => roleOf(item) === "broll").length },
   ];
   return (
-    <div role="tablist" aria-label="Filter by role" className="flex gap-1">
+    <div role="tablist" aria-label="Filter by role" className="inline-flex gap-0.5 rounded-md border border-border bg-muted p-0.5">
       {tabs.map((tab) => (
         <button
           key={tab.value}
@@ -35,11 +35,11 @@ export function RoleFilterTabs({ items, value, onChange }: {
           aria-selected={value === tab.value}
           onClick={() => onChange(tab.value)}
           className={cn(
-            "rounded-full px-3.5 py-1.5 text-sm transition-colors",
-            value === tab.value ? "bg-foreground text-background" : "text-muted-foreground hover:bg-secondary hover:text-foreground",
+            "inline-flex h-7 items-center gap-1.5 rounded-[6px] px-3 text-[0.8125rem] font-medium transition-colors",
+            value === tab.value ? "bg-card text-foreground shadow-xs ring-1 ring-border" : "text-muted-foreground hover:text-foreground",
           )}
         >
-          {tab.label} <span className="tabular-nums opacity-70">{tab.count}</span>
+          {tab.label} <span className="tabular-nums text-muted-foreground">{tab.count}</span>
         </button>
       ))}
     </div>
@@ -56,9 +56,9 @@ export function ClipGrid({ items, selected, onToggle, footer, compact }: {
   compact?: boolean;
 }) {
   return (
-    <ul className={cn("grid gap-3", compact
+    <ul className={cn("grid gap-x-3 gap-y-5", compact
       ? "grid-cols-2 sm:grid-cols-3 md:grid-cols-4"
-      : "grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]")}>
+      : "grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))] sm:gap-x-4")}>
       {items.map((item) => (
         <ClipTile key={item.asset.id} item={item} selected={selected.has(item.asset.id)} onToggle={onToggle} footer={footer?.(item)} />
       ))}
@@ -90,8 +90,8 @@ function ClipTile({ item, selected, onToggle, footer }: {
           if (video) { video.pause(); video.currentTime = 0.5; }
         }}
         className={cn(
-          "group relative block aspect-[4/5] overflow-hidden rounded-2xl border bg-muted text-left outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring",
-          selected ? "border-foreground ring-2 ring-foreground" : "border-border hover:border-foreground/40",
+          "group relative block aspect-[4/5] overflow-hidden rounded-lg border bg-[#ebe6dc] text-left transition-[border-color,box-shadow] duration-150",
+          selected ? "border-cobalt shadow-[0_0_0_2px_var(--cobalt)]" : "border-border shadow-xs hover:border-[#cfc6b5] hover:shadow-card",
         )}
       >
         {broken ? (
@@ -108,26 +108,26 @@ function ClipTile({ item, selected, onToggle, footer }: {
             className="size-full object-cover"
           />
         )}
-        <span className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/55 to-transparent" aria-hidden="true" />
+        <span className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/50 to-transparent" aria-hidden="true" />
         <span className={cn(
-          "absolute left-2 top-2 rounded-full px-2 py-0.5 text-[0.7rem] font-semibold",
-          role === "broll" ? "bg-aurora/90 text-white" : "bg-white/85 text-ink",
+          "absolute left-2 top-2 rounded-sm px-1.5 py-0.5 text-[0.6875rem] font-medium shadow-xs",
+          role === "broll" ? "bg-aurora text-white" : "bg-white/90 text-ink",
         )}>
           {role === "broll" ? "B-roll" : "Clip"}
         </span>
         <span className={cn(
-          "absolute right-2 top-2 grid size-6 place-items-center rounded-full border-2 transition-colors",
-          selected ? "border-foreground bg-foreground text-background" : "border-white/90 bg-black/20 text-transparent group-hover:bg-black/35",
+          "absolute right-2 top-2 grid size-5 place-items-center rounded-full border-[1.5px] transition-colors",
+          selected ? "border-cobalt bg-cobalt text-white" : "border-white/90 bg-black/15 text-transparent group-hover:bg-black/30",
         )} aria-hidden="true">
-          <Check size={13} strokeWidth={3} />
+          <Check size={12} strokeWidth={3} />
         </span>
         {duration !== undefined && (
-          <span className="absolute bottom-2 right-2 text-xs font-semibold tabular-nums text-white">{clock(duration)}</span>
+          <span className="absolute bottom-2 right-2 rounded-sm bg-black/45 px-1.5 py-0.5 text-[0.6875rem] font-medium tabular-nums text-white">{clock(duration)}</span>
         )}
       </button>
-      <p className="mt-2 truncate text-sm font-semibold" title={item.asset.filename}>{item.asset.filename}</p>
+      <p className="mt-2 truncate text-sm font-medium" title={item.asset.filename}>{item.asset.filename}</p>
       {first && (
-        <p className="truncate text-xs text-muted-foreground" title={item.projects.map((project) => project.title).join(", ")}>
+        <p className="truncate text-[0.8125rem] text-muted-foreground" title={item.projects.map((project) => project.title).join(", ")}>
           {first.title}{others.length ? ` +${others.length} more` : ""}
         </p>
       )}
