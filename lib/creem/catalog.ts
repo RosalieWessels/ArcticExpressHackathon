@@ -1,7 +1,14 @@
 import { AppError } from "@/lib/http";
 
-/** Credits one edit or revision costs. */
+/** Credits one autonomous edit or revision costs: worker compute plus our Claude tokens. */
 export const editCredits = 5;
+/** Credits to render an EditPlan the creator's own Claude wrote: worker compute only. */
+export const renderCredits = 2;
+/** Credits to analyze up to 10 videos in one batch. */
+export const analyzeCredits = 1;
+
+/** What each kind of job costs, for agents and the dashboard. */
+export const jobCosts = { autonomousEdit: editCredits, renderPlan: renderCredits, analyzeBatch: analyzeCredits } as const;
 
 /**
  * Production credit packs sold through Creem. The server owns this list, so a client can only pick a

@@ -4,7 +4,7 @@ import { dataMode, startingCredits } from "@/lib/config";
 import { firestore } from "@/lib/firebase/admin";
 import { AppError } from "@/lib/http";
 import type {
-  CreativeProfile, CreditCheckout, CreditTransaction, CreditTransactionKind, JobRecord, Project, StyleLicense, User, VideoAsset,
+  CreativeProfile, CreditCheckout, CreditTransaction, CreditTransactionKind, JobRecord, MediaAnalysis, Project, StyleLicense, User, VideoAsset,
 } from "@/types";
 
 export const sampleVideo = "/demo/sample.mp4";
@@ -69,6 +69,7 @@ function demoListedStyle(): CreativeProfile {
  *                         Entries mirrored from the Creem wallet use the Creem transaction ID as doc ID.
  *   users/{uid}.creemWallet Creem customer and credit account (Creem wallet mode)
  *   styleLicenses/{id}    StyleLicense (marketplace purchases)
+ *   analyses/{assetId}    MediaAnalysis (shots, pacing, transcript, contact sheet) for one asset
  *   jobs/{id}             JobRecord (+ ownerId, callbackHash, outputObjectKey)
  *   checkouts/{requestId} CreditCheckout (Creem credit-pack purchases)
  *   creemEvents/{id}      Creem webhook/refund IDs already handled
@@ -111,6 +112,8 @@ export interface Store {
   listStyleLicenses(match: { userId?: string; profileId?: string; checkoutRequestId?: string }): Promise<StyleLicense[]>;
   getWallet(userId: string): Promise<CreemWallet | undefined>;
   saveWallet(userId: string, wallet: CreemWallet): Promise<void>;
+  getAnalysis(assetId: string): Promise<MediaAnalysis | undefined>;
+  saveAnalysis(analysis: MediaAnalysis): Promise<void>;
 }
 
 const matches = (license: StyleLicense, match: Partial<Record<"userId" | "profileId" | "checkoutRequestId", string>>) =>
@@ -170,6 +173,7 @@ interface MemoryState {
   creemEvents: Set<string>;
   styleLicenses: Map<string, StyleLicense>;
   wallets: Map<string, CreemWallet>;
+  analyses: Map<string, MediaAnalysis>;
 }
 
 const processScope = globalThis as typeof globalThis & { creatorStudioV0?: MemoryState };
@@ -178,7 +182,7 @@ function memory(): MemoryState {
   const state = processScope.creatorStudioV0 ??= {
     users: new Set(), projects: new Map(), profiles: new Map(), assets: new Map(),
     jobs: new Map(), balances: new Map(), ledger: [], media: new Map(), checkouts: new Map(), creemEvents: new Set(),
-    styleLicenses: new Map(), wallets: new Map(),
+    styleLicenses: new Map(), wallets: new Map(), analyses: new Map(),
   };
   // Hot reload keeps state created by older code; add fields introduced since then.
   state.users ??= new Set();
@@ -186,6 +190,7 @@ function memory(): MemoryState {
   state.creemEvents ??= new Set();
   state.styleLicenses ??= new Map();
   state.wallets ??= new Map();
+  state.analyses ??= new Map();
   if (!state.profiles.has(demoStyleId)) state.profiles.set(demoStyleId, demoListedStyle());
   return state;
 }
@@ -277,6 +282,11 @@ const memoryStore: Store = {
   },
   async getWallet(userId) { return memory().wallets.get(userId); },
   async saveWallet(userId, wallet) { memory().wallets.set(userId, wallet); },
+  async getAnalysis(assetId) {
+    const analysis = memory().analyses.get(assetId);
+    return analysis && structuredClone(analysis);
+  },
+  async saveAnalysis(analysis) { memory().analyses.set(analysis.assetId, structuredClone(analysis)); },
 };
 
 // ---------------------------------------------------------------- firestore
@@ -423,6 +433,8 @@ const firestoreStore: Store = {
   },
   async getWallet(userId) { return (await read<{ creemWallet?: CreemWallet }>("users", userId))?.creemWallet; },
   async saveWallet(userId, wallet) { await db().collection("users").doc(userId).set({ creemWallet: wallet }, { merge: true }); },
+  getAnalysis: (assetId) => read<MediaAnalysis>("analyses", assetId),
+  async saveAnalysis(analysis) { await db().collection("analyses").doc(analysis.assetId).set(analysis); },
 };
 
 let demoStyleSeeded: Promise<void> | undefined;
