@@ -24,7 +24,7 @@ const hints: Record<Role, string> = {
   reference: "Reels whose editing style you want",
 };
 
-export function MediaBin({ assets, meta, uploads, maxUploadBytes, onFiles, onRetry, onMove, onBrowseLibrary, uploadEditCredits, referenceLink }: {
+export function MediaBin({ assets, meta, uploads, maxUploadBytes, onFiles, onRetry, onMove, onBrowseLibrary, referenceLink }: {
   assets: VideoAsset[];
   meta: Record<string, ClipMeta>;
   uploads: PendingUpload[];
@@ -34,8 +34,6 @@ export function MediaBin({ assets, meta, uploads, maxUploadBytes, onFiles, onRet
   onMove: (assetId: string, role: "clip" | "broll") => void;
   /** Opens the content library picker to reuse clips from other projects. */
   onBrowseLibrary: () => void;
-  /** Credits an edit costs when uploading a clip starts one automatically. */
-  uploadEditCredits?: number;
   /** The paste-a-link form, shown under the style references. */
   referenceLink?: ReactNode;
 }) {
@@ -55,7 +53,7 @@ export function MediaBin({ assets, meta, uploads, maxUploadBytes, onFiles, onRet
           onMove={onMove}
           onBrowseLibrary={role === "clip" ? onBrowseLibrary : undefined}
           note={role === "clip" ? (
-            <>MP4, MOV or WebM, up to {limit}.{uploadEditCredits !== undefined && <> Uploading starts an edit ({uploadEditCredits} credits), so set your direction first.</>}</>
+            <>MP4, MOV or WebM, up to {limit}.</>
           ) : undefined}
           footer={role === "reference" ? referenceLink : undefined}
         />

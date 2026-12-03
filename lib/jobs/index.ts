@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { z } from "zod";
-import { appUrl, autoEditUploads, dataMode, editorMode } from "@/lib/config";
+import { appUrl, dataMode, editorMode } from "@/lib/config";
 import { estimateCost, restoreCredits, spendCredits } from "@/lib/creem/credits";
 import { assertStyleAccess } from "@/lib/creem/styles";
 import { startEditingJob } from "@/lib/editing";
@@ -15,7 +15,7 @@ import {
   jobStatuses, type CreativeProfile, type EditJob, type EditMode, type EditPlan, type JobEvent, type JobRecord, type User, type VideoAsset,
 } from "@/types";
 import { jobEventInput } from "@/lib/schemas";
-import type { editInput, uploadCompletionInput } from "@/lib/schemas";
+import type { editInput } from "@/lib/schemas";
 
 function hash(token: string) {
   return createHash("sha256").update(token).digest();
@@ -49,23 +49,6 @@ export async function getVideo(user: User, jobId: string) {
 }
 
 const tolerance = 0.05;
-type DispatchScheduler = (dispatch: () => Promise<void>) => void;
-
-export async function completeUpload(user: User, assetId: string, scheduleDispatch: DispatchScheduler,
-  input?: z.infer<typeof uploadCompletionInput>,
-) {
-  const asset = await store().getAsset(assetId);
-  if (!asset || asset.kind === "output") throw new AppError(404, "Upload not found.");
-  await requireProject(user, asset.projectId);
-  const ready = await confirmUploaded(asset, user.id);
-  if (!ready.ready) throw new AppError(409, "The upload has not reached storage yet.");
-  const job = ready.kind === "footage" && autoEditUploads()
-    ? await submitEdit(user, { projectId: ready.projectId, instructions: input?.instructions ?? "", useStyleLibrary: input?.useStyleLibrary }, {
-        asset: ready, scheduleDispatch,
-      })
-    : undefined;
-  return { asset: ready, job };
-}
 
 /** Every asset a plan uses must be a ready video in the project, and clips must fit inside it. */
 async function planMedia(plan: EditPlan, assets: VideoAsset[]) {
@@ -95,18 +78,11 @@ async function planMedia(plan: EditPlan, assets: VideoAsset[]) {
 export async function submitEdit(
   user: User,
   input: z.infer<typeof editInput> & { plan?: EditPlan },
-  automatic?: { asset: VideoAsset; scheduleDispatch: DispatchScheduler },
 ) {
   const state = store();
-  const jobId = automatic ? `upload-${automatic.asset.id}` : randomUUID();
-  if (automatic) {
-    const existing = await state.getJob(jobId);
-    if (existing) return existing.record;
-  }
-  const { project, assets } = automatic
-    ? { project: await requireProject(user, input.projectId), assets: [automatic.asset] }
-    : await getProject(user, input.projectId);
-  const creativeProfile = !automatic && project.creativeProfileId ? await state.getProfile(project.creativeProfileId) : undefined;
+  const jobId = randomUUID();
+  const { project, assets } = await getProject(user, input.projectId);
+  const creativeProfile = project.creativeProfileId ? await state.getProfile(project.creativeProfileId) : undefined;
   await assertStyleAccess(user, creativeProfile);
   const mode: EditMode = input.plan ? "render" : "autonomous";
   let previous: Awaited<ReturnType<typeof getVideo>> | undefined;
@@ -114,22 +90,18 @@ export async function submitEdit(
     previous = await getVideo(user, input.revisionOf);
     if (previous.asset.projectId !== project.id) throw new AppError(404, "Prior video version not found.");
   }
-  const requestedSource = automatic?.asset.id ?? input.sourceAssetId ?? previous?.sourceAssetId;
+  const requestedSource = input.sourceAssetId ?? previous?.sourceAssetId;
   const allFootage = assets.filter((asset) => asset.ready && asset.kind === "footage");
   // B-roll is a clip saved with that role or one the studio shows as B-roll. It is cut in over the main clip,
   // so it never counts as the clip being edited unless it was chosen.
   const isBroll = (asset: VideoAsset) => asset.role === "broll" || Boolean(input.brollAssetIds?.includes(asset.id));
   const mainFootage = allFootage.some((asset) => !isBroll(asset)) ? allFootage.filter((asset) => !isBroll(asset)) : allFootage;
   const footage = requestedSource ? allFootage.filter((asset) => asset.id === requestedSource) : mainFootage;
-  const broll = input.plan || automatic ? [] : allFootage
+  const broll = input.plan ? [] : allFootage
     .filter((asset) => isBroll(asset) && !footage.some((main) => main.id === asset.id))
     .slice(0, maxBrollClips);
   const sourceAssetId = requestedSource ?? (footage.length === 1 ? footage[0].id : undefined);
   const references = assets.filter((asset) => asset.ready && asset.kind === "reference");
-  if (automatic) {
-    const projectAssets = await state.listAssets(project.id);
-    references.push(...projectAssets.filter((asset) => asset.ready && asset.kind === "reference"));
-  }
   const planAssets = input.plan ? await planMedia(input.plan, assets) : [];
   if (!input.plan && !footage.length) {
     throw new AppError(409, requestedSource ? "This clip is no longer available in the project." : "Upload footage before starting an edit.");
@@ -137,8 +109,8 @@ export async function submitEdit(
   if (!input.plan && editorMode() === "boat" && footage.length > 1) {
     throw new AppError(409, "Choose one clip to edit.");
   }
-  // The creator's saved style library applies to every autonomous edit (including automatic upload
-  // edits) unless they turn it off. Plan renders use only the clips their plan names.
+  // The creator's saved style library applies to autonomous edits unless they turn it off.
+  // Plan renders use only the clips their plan names.
   if (!input.plan && input.useStyleLibrary !== false) {
     const library = await libraryReferencesForEdit(user);
     references.push(...library);
@@ -186,25 +158,14 @@ export async function submitEdit(
     event: { jobId, status: "queued", progress: 0 }, createdAt: timestamp, updatedAt: timestamp,
   };
   const stored = { record, ownerId: user.id, callbackHash: hash(callbackToken).toString("hex"), outputObjectKey: output.objectKey };
-  if (automatic && !await state.createJob({ ...stored, record: { ...record, credits: 0 } })) {
-    return (await scopedJob(user, jobId)).record;
-  }
-
   let charged = false;
   try {
     record.creditTransactionId = await spendCredits(user, credits, input.maxCredits === undefined ? undefined : { maxCredits: input.maxCredits },
-      jobId, automatic ? "Edit from uploaded footage" : mode === "render" ? "Render of an edit plan" : "Edit or revision");
+      jobId, mode === "render" ? "Render of an edit plan" : "Edit or revision");
     charged = true;
     await state.saveAsset(output, user.id);
-    if (automatic) await state.updateJob(jobId, () => record);
-    else await state.saveJob(stored);
+    await state.saveJob(stored);
   } catch (error) {
-    if (automatic) {
-      const message = error instanceof AppError ? error.message : "Could not prepare the editing job.";
-      await state.updateJob(jobId, ({ record: current }) => ({
-        ...current, credits: 0, event: { jobId, status: "failed", progress: 0, message }, updatedAt: new Date().toISOString(),
-      }));
-    }
     if (charged) await restoreCredits(user.id, credits, jobId, record.creditTransactionId);
     throw error;
   }
@@ -231,13 +192,6 @@ export async function submitEdit(
     return executionId;
   }
 
-  if (automatic) {
-    automatic.scheduleDispatch(async () => {
-      try { await dispatch(); }
-      catch (error) { console.error("Automatic edit dispatch failed", jobId, error instanceof Error ? error.name : "Unknown error"); }
-    });
-    return record;
-  }
   record.executionId = await dispatch();
   return record;
 }

@@ -109,7 +109,6 @@ export interface Store {
   listJobs(projectId: string): Promise<JobRecord[]>;
   saveJob(job: StoredJob): Promise<void>;
   /** Claims a job ID once. Returns false when another caller already claimed it. */
-  createJob(job: StoredJob): Promise<boolean>;
   /** Atomically replace a job's record. `change` returns undefined to leave it untouched. */
   updateJob(id: string, change: (job: StoredJob) => JobRecord | undefined): Promise<{ before: StoredJob; after?: JobRecord }>;
   getBalance(userId: string): Promise<number>;
@@ -286,12 +285,6 @@ const memoryStore: Store = {
     return newestFirst([...memory().jobs.values()].map((job) => structuredClone(job.record)).filter((r) => r.projectId === projectId));
   },
   async saveJob(job) { memory().jobs.set(job.record.id, structuredClone(job)); },
-  async createJob(job) {
-    const jobs = memory().jobs;
-    if (jobs.has(job.record.id)) return false;
-    jobs.set(job.record.id, structuredClone(job));
-    return true;
-  },
   async updateJob(id, change) {
     const job = memory().jobs.get(id);
     if (!job) throw new AppError(404, "Job not found.");
@@ -480,15 +473,6 @@ const firestoreStore: Store = {
     return newestFirst((await query<JobRecord & Partial<StoredJob>>("jobs", "projectId", projectId)).map(toRecord));
   },
   async saveJob({ record, ...secrets }) { await db().collection("jobs").doc(record.id).set({ ...record, ...secrets }); },
-  async createJob({ record, ...secrets }) {
-    try {
-      await db().collection("jobs").doc(record.id).create({ ...record, ...secrets });
-      return true;
-    } catch (error) {
-      if ((error as { code?: number }).code === 6) return false; // gRPC ALREADY_EXISTS
-      throw error;
-    }
-  },
   async updateJob(id, change) {
     const ref = db().collection("jobs").doc(id);
     return db().runTransaction(async (tx) => {

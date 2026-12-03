@@ -22,10 +22,8 @@ type ProjectData = { project: Project; assets: VideoAsset[]; jobs: JobRecord[] }
  * The editing studio: upload clips, B-roll and style references, describe the video, and review versions.
  * It talks only to the app's API, so it works the same with the mock editor and with Firebase + Boat.
  */
-export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadBytes }: {
+export function Studio({ projectId, singleClipEdits, maxUploadBytes }: {
   projectId: string;
-  /** Set when this server starts an edit automatically after a footage upload. */
-  autoEditCredits?: number;
   singleClipEdits: boolean;
   maxUploadBytes: number;
 }) {
@@ -150,21 +148,13 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
       }));
       await putWithProgress(mediaUrl(ticket.uploadUrl), ticket.headers, file, (progress) => patchUpload(key, { progress }));
       patchUpload(key, { status: "processing", progress: 1 });
-      const { asset, job } = await api<{ asset: VideoAsset; job?: JobRecord }>(`/api/uploads/${ticket.asset.id}/complete`,
-        role !== "reference" && autoEditCredits !== undefined
-          ? json({ instructions: revisionOf ? undefined : prompt.trim(), useStyleLibrary })
-          : { method: "POST" });
+      const { asset } = await api<{ asset: VideoAsset }>(`/api/uploads/${ticket.asset.id}/complete`, { method: "POST" });
       rememberMeta(asset.id, { role });
       setUploads((current) => current.filter((upload) => upload.key !== key));
       setData((current) => current && {
         ...current,
         assets: [...current.assets.filter((entry) => entry.id !== asset.id), asset],
-        jobs: job ? [job, ...current.jobs.filter((entry) => entry.id !== job.id)] : current.jobs,
       });
-      if (job) {
-        setSelectedId(job.id);
-        setChosenClipId(undefined);
-      }
       refreshProject();
       void preview.then((frame) => {
         const current = metaRef.current[asset.id];
@@ -317,7 +307,6 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
                 onRetry={(upload) => void uploadOne(upload.file, upload.role, upload.key)}
                 onMove={moveClip}
                 onBrowseLibrary={() => setPicking(true)}
-                uploadEditCredits={autoEditCredits}
                 referenceLink={(
                   <form className="mt-2 flex items-center gap-2" onSubmit={addReferenceLink}>
                     <div className="studio-field flex h-9 flex-1 items-center gap-2 pl-2.5 pr-1">
