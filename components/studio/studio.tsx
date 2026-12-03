@@ -7,6 +7,7 @@ import { api, json, mediaUrl, message } from "@/components/api";
 import { DirectionPanel, type DirectionInput } from "./direction-panel";
 import { captureThumbnail, loadClipMeta, putWithProgress, saveClipMeta, videoContentType, type ClipMeta, type Role } from "./media";
 import { MediaBin, type PendingUpload } from "./media-bin";
+import { takePrefill, type StudioPrefill } from "./prefill";
 import { isActive, Monitor } from "./monitor";
 import type { CreativeProfile, JobRecord, Project, VideoAsset } from "@/types";
 
@@ -35,6 +36,7 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
   const [libraryCount, setLibraryCount] = useState(0);
   const [useStyleLibrary, setUseStyleLibrary] = useState(true);
   const [addingReference, setAddingReference] = useState(false);
+  const [prefill, setPrefill] = useState<StudioPrefill>();
   const projectPath = `/api/projects/${encodeURIComponent(projectId)}`;
   const hasActive = data?.jobs.some(isActive) ?? false;
   const hasImports = data?.assets.some((asset) => asset.sourceUrl && !asset.ready && !asset.error) ?? false;
@@ -54,6 +56,9 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
   useEffect(() => {
     metaRef.current = loadClipMeta(projectId);
     setMeta(metaRef.current);
+    // Only set when found: React's dev double-mount reads again after the brief was consumed.
+    const found = takePrefill(projectId);
+    if (found) setPrefill(found);
     loadBilling();
     api<VideoAsset[]>("/api/library").then((assets) => setLibraryCount(assets.filter((asset) => asset.ready).length)).catch(() => undefined);
   }, [projectId, loadBilling]);
@@ -195,16 +200,15 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
   const blockedReason = !hasFootage ? "Add at least one clip first." : busyUploads ? "Wait for the uploads to finish." : undefined;
 
   return (
-    <div className="relative left-1/2 w-[min(calc(100vw-2rem),92rem)] -translate-x-1/2">
+    <div>
       <div className="overflow-hidden rounded-[20px] border border-white/10 bg-[#0c1530] text-white shadow-[0_40px_100px_-40px_rgb(6_14_36/0.7)]">
         {/* Top bar */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-white/10 px-5 py-3.5">
-          <Link href="/dashboard" className="flex items-center gap-1 text-sm text-white/55 hover:text-white">
+          <Link href="/projects" className="flex items-center gap-1 text-sm text-white/55 hover:text-white">
             <ChevronLeft size={16} aria-hidden="true" />Projects
           </Link>
           <h1 className="font-semiwide text-lg font-bold tracking-[-0.01em]">{data?.project.title ?? "Project"}</h1>
           {styleName && <span className="text-sm text-white/45">{styleName} style</span>}
-          <span className="ml-auto text-sm tabular-nums text-white/60">{billing ? `${billing.credits} credits` : ""}</span>
         </div>
 
         {error && (
@@ -233,11 +237,10 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
                 onRetry={(upload) => void uploadOne(upload.file, upload.role, upload.key)}
                 onMove={(assetId, role) => rememberMeta(assetId, { role })}
               />
-              <form className="mt-4 grid gap-2" onSubmit={addReferenceLink}>
-                <label className="grid gap-1 text-sm text-white/75">Project reference link
-                  <input required type="url" name="url" placeholder="https://…" className="min-w-0 rounded-lg border border-white/15 bg-white/5 px-2 py-1.5 text-sm text-white" />
-                </label>
-                <button type="submit" disabled={addingReference} className="justify-self-start rounded-lg border border-white/15 px-2 py-1.5 text-sm text-white disabled:opacity-50">Add reference link</button>
+              <form className="mt-3 flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.04] py-1 pl-3.5 pr-1 focus-within:border-white/30" onSubmit={addReferenceLink}>
+                <input required type="url" name="url" aria-label="Reference video link" placeholder="Or paste a reel link"
+                  className="min-w-0 flex-1 bg-transparent py-1 text-sm text-white placeholder:text-white/35 focus:outline-none" />
+                <button type="submit" disabled={addingReference} className="rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/15 disabled:opacity-50">Add</button>
               </form>
             </aside>
 
@@ -256,10 +259,6 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
             </section>
 
             <aside aria-label="Direction" className="p-5 lg:border-l lg:border-white/10">
-              {libraryCount > 0 ? <label className="mb-4 flex items-center gap-2 text-sm text-white/75">
-                <input type="checkbox" checked={useStyleLibrary} onChange={(event) => setUseStyleLibrary(event.target.checked)} />
-                Match my style library ({libraryCount})
-              </label> : <Link href="/library" className="mb-4 inline-block text-sm text-white/75 underline">Add a style reference to your library</Link>}
               <DirectionPanel
                 revising={revisingNumber}
                 styleName={styleName}
@@ -267,6 +266,8 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
                 editCost={billing?.editCost}
                 blockedReason={blockedReason}
                 submitting={submitting}
+                initial={prefill}
+                styleLibrary={{ count: libraryCount, enabled: useStyleLibrary, onToggle: setUseStyleLibrary }}
                 onSubmit={startEdit}
                 onCancelRevision={() => setRevisionOf(undefined)}
               />

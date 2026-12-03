@@ -13,11 +13,6 @@ const homeLinks = [
   { href: "#features", label: "Features" },
   { href: "#pricing", label: "Pricing" },
 ];
-const studioLinks = [
-  { href: "/dashboard", label: "Projects" },
-  { href: "/library", label: "Style library" },
-  { href: "/onboarding", label: "Creative profiles" },
-];
 
 export function SiteHeader() {
   const pathname = usePathname();
@@ -47,7 +42,8 @@ export function SiteHeader() {
     };
   }, [isHome]);
 
-  const links = isHome ? homeLinks : studioLinks;
+  // App pages have their own sidebar (components/app-shell.tsx).
+  if (!isHome) return null;
 
   return (
     <header
@@ -69,17 +65,14 @@ export function SiteHeader() {
             overSky ? "border-white/15 bg-white/[0.07] backdrop-blur-md" : "border-border bg-card",
           )}
         >
-          {links.map((link) => {
-            const active = !isHome && pathname.startsWith(link.href);
+          {homeLinks.map((link) => {
             return (
               <Link
                 key={link.href}
                 href={link.href}
-                aria-current={active ? "page" : undefined}
                 className={cn(
                   "rounded-full px-4 py-1.5 transition-colors",
                   overSky ? "text-white/80 hover:bg-white/10 hover:text-white" : "text-muted-foreground hover:bg-secondary hover:text-ink",
-                  active && "bg-secondary text-ink",
                 )}
               >
                 {link.label}
@@ -87,11 +80,7 @@ export function SiteHeader() {
             );
           })}
         </nav>
-        {isHome ? (
-          <Link href="/dashboard" className={buttonVariants({ variant: overSky ? "snow" : "default" })}>Open studio</Link>
-        ) : (
-          <Link href="/" className="text-[0.94rem] text-muted-foreground hover:text-ink">Home</Link>
-        )}
+        <Link href="/dashboard" className={buttonVariants({ variant: overSky ? "snow" : "default" })}>Open studio</Link>
       </Reveal>
     </header>
   );

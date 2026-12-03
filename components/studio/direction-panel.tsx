@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Check, ChevronDown, Loader2, Search, X } from "lucide-react";
 import { api, json, message } from "@/components/api";
 import { cn } from "@/lib/utils";
 import type { ResearchContext } from "@/types";
+import type { StudioPrefill } from "./prefill";
 
 const editChips = [
   "Hook in the first second",
@@ -22,7 +23,7 @@ export interface DirectionInput {
   researchContext?: ResearchContext;
 }
 
-export function DirectionPanel({ revising, styleName, credits, editCost, blockedReason, submitting, onSubmit, onCancelRevision }: {
+export function DirectionPanel({ revising, styleName, credits, editCost, blockedReason, submitting, initial, styleLibrary, onSubmit, onCancelRevision }: {
   /** Version number being revised, if any. */
   revising?: number;
   styleName?: string;
@@ -31,6 +32,10 @@ export function DirectionPanel({ revising, styleName, credits, editCost, blocked
   /** Why the edit can't start yet, shown instead of enabling the button. */
   blockedReason?: string;
   submitting: boolean;
+  /** A starting brief, e.g. from a headline on the Ideas page. */
+  initial?: StudioPrefill;
+  /** The creator's style library: how many references, and whether this edit matches them. */
+  styleLibrary?: { count: number; enabled: boolean; onToggle: (enabled: boolean) => void };
   onSubmit: (input: DirectionInput) => Promise<boolean>;
   onCancelRevision: () => void;
 }) {
@@ -42,6 +47,17 @@ export function DirectionPanel({ revising, styleName, credits, editCost, blocked
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [searching, setSearching] = useState(false);
   const [researchError, setResearchError] = useState("");
+
+  // Fill the brief once when the studio opens with a prefill.
+  useEffect(() => {
+    if (!initial) return;
+    if (initial.prompt) setPrompt(initial.prompt);
+    if (initial.researchContext?.sources.length) {
+      setResearch(initial.researchContext);
+      setTopic(initial.researchContext.topic);
+      setPicked(new Set(initial.researchContext.sources.map((source) => source.url)));
+    }
+  }, [initial]);
 
   const addChip = (chip: string) => setPrompt((current) => (current.trim() ? `${current.trim().replace(/[.]?$/, ".")} ${chip}.` : `${chip}.`));
   const short = credits !== undefined && editCost !== undefined && credits < editCost;
@@ -179,6 +195,29 @@ export function DirectionPanel({ revising, styleName, credits, editCost, blocked
       <div className="mt-auto border-t border-white/[0.08] pt-4">
         <dl className="flex flex-col gap-1.5 text-sm">
           <div className="flex justify-between"><dt className="text-white/50">Style</dt><dd className="truncate text-right">{styleName ?? "From your description"}</dd></div>
+          {styleLibrary && (
+            <div className="flex items-center justify-between gap-3">
+              <dt className="text-white/50">Style library</dt>
+              <dd>
+                {styleLibrary.count > 0 ? (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={styleLibrary.enabled}
+                    onClick={() => styleLibrary.onToggle(!styleLibrary.enabled)}
+                    className="flex items-center gap-2 text-sm"
+                  >
+                    <span className="tabular-nums text-white/70">Match {styleLibrary.count}</span>
+                    <span className={cn("relative h-5 w-9 rounded-full transition-colors", styleLibrary.enabled ? "bg-aurora" : "bg-white/20")}>
+                      <span className={cn("absolute top-0.5 size-4 rounded-full bg-white transition-[left]", styleLibrary.enabled ? "left-[18px]" : "left-0.5")} />
+                    </span>
+                  </button>
+                ) : (
+                  <a href="/library" className="text-sm text-white/70 underline underline-offset-4 hover:text-white">Add references</a>
+                )}
+              </dd>
+            </div>
+          )}
           <div className="flex justify-between"><dt className="text-white/50">Cost</dt><dd className="tabular-nums">{editCost ?? "…"} credits</dd></div>
           <div className="flex justify-between"><dt className="text-white/50">Balance</dt><dd className={cn("tabular-nums", short && "text-lamp")}>{credits ?? "…"} credits</dd></div>
         </dl>

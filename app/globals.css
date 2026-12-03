@@ -477,3 +477,38 @@ small { font-size: 0.85rem; }
 .library-note { margin-top: 0.4rem; }
 .check-row { display: flex !important; align-items: center; gap: 0.5rem; }
 .check-row input { width: auto !important; min-height: 0 !important; }
+
+/* ---------- App theme: Arctic night (app pages; see components/app-shell.tsx) ----------
+   Same semantic token names, night values, so every panel on an app page turns dark,
+   including the older .panel / billing / marketplace styles above. */
+.theme-night {
+  color-scheme: dark;
+  --background: #070f24;
+  --foreground: #eef2fb;
+  --card: #0d1834;
+  --card-foreground: #eef2fb;
+  --popover: #0d1834;
+  --popover-foreground: #eef2fb;
+  --primary: #ffffff;
+  --primary-foreground: #17223f;
+  --secondary: #16234a;
+  --secondary-foreground: #eef2fb;
+  --muted: #121f44;
+  --muted-foreground: #97a4c3;
+  --accent: #16234a;
+  --accent-foreground: #eef2fb;
+  --destructive: #ff9a8a;
+  --border: #1f2c52;
+  --input: #2a3a66;
+  --ring: var(--aurora);
+}
+body:has(.theme-night) { background: #070f24; }
+.theme-night :focus-visible { outline-color: var(--aurora); }
+.theme-night .studio-button-primary:hover { background: #dfe6f5; }
+.theme-night .studio-button-outline:hover { border-color: var(--foreground); }
+.theme-night .error { background: rgb(255 154 138 / 0.08); border-color: rgb(255 154 138 / 0.35); color: #ffd6cc; }
+.theme-night .split-pending { border-color: rgb(255 192 98 / 0.5); color: var(--lamp); }
+.theme-night .project-link svg { color: var(--aurora); }
+.theme-night .status { color: var(--aurora); }
+.theme-night .form-stack select option { background: #0d1834; }
+.theme-night .form-stack input::file-selector-button { color: var(--foreground); background: var(--secondary); border: 0; border-radius: 999px; padding: 0.3rem 0.8rem; }
