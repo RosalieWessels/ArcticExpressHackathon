@@ -22,6 +22,8 @@ function SellStyle({ profile, view, onPublished }: {
 }) {
   const id = useId();
   const listing = profile.listing;
+  // The latest publish result wins over the profile as first loaded, so the form keeps the saved payout.
+  const savedPayout = view?.payout ?? listing?.payout;
   const [payout, setPayout] = useState<PayoutChoice>(listing?.payout?.type ?? "none");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -83,11 +85,11 @@ function SellStyle({ profile, view, onPublished }: {
           </fieldset>
           {payout === "store" && <label>Creem store ID (sto_…)
             <input key="store" name="payoutReference" required pattern="sto_[A-Za-z0-9]+" placeholder="sto_…" autoComplete="off"
-              defaultValue={listing?.payout?.type === "store" ? listing.payout.reference : ""} />
+              defaultValue={savedPayout?.type === "store" ? savedPayout.reference : ""} />
           </label>}
           {payout === "email" && <label>Invite by email
             <input key="email" name="payoutReference" type="email" required placeholder="you@example.com" autoComplete="email"
-              defaultValue={listing?.payout?.type === "email" ? listing.payout.reference : ""} />
+              defaultValue={savedPayout?.type === "email" ? savedPayout.reference : ""} />
           </label>}
           <small>Creem sells each license once and pays your share through a product split, minus Creem&apos;s fees, tax and a 2% split fee.</small>
           {error && <p role="alert" className="error">{error}</p>}

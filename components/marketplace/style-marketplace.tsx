@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Check, Copy, LockOpen, Store } from "lucide-react";
 import { api, message } from "@/components/api";
 import { Button } from "@/components/ui/button";
+import type { StylePayout } from "@/types";
 
 export type SplitStatus = "active" | "pending" | "not_configured";
 
@@ -22,6 +23,8 @@ export interface StyleView {
   isAuthor: boolean;
   licenseKey?: string;
   splitStatus: SplitStatus;
+  /** Only sent to the style's author. */
+  payout?: StylePayout | null;
 }
 
 interface StylesResponse {

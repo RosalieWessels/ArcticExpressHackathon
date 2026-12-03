@@ -80,7 +80,12 @@ Judges should see Creem as the billing engine, not just a checkout button. Movin
   - The dashboard showed "Style unlocked." with the Creem license key, `GET /api/styles` reports the style as unlocked, and the credit balance did not change.
   - SplitsHub shows the split active, with $7.05 split revenue and **$4.93 paid to the author store** (70%).
 - **Earnings estimate:** it now gives €4.59 for that sale, against $4.93 paid by Creem (an implied rate of about 1.07 USD per EUR; the rate Creem used isn't exposed). The old formula gave €5.10.
-- **Not verified yet:** publishing a new style live through "Sell this style".
+- **Publishing a new style live, through "Sell this style" in Chrome:** the "Field journal" profile listed at €6.00 with a 70% share, paid to the demo author store.
+  - Creem now has product `prod_1g3C7JnbHLOUC5reAQduwe` ("Style license: Field journal", €6.00, one-time, license key) and split `split_5SUFbv6cVDRc4UC0P03G2F` (enabled, 70% to `sto_IGGG2le27AweAijVBeMfU`).
+  - The profile shows "Listed for €6.00 · 70% to you" and "Split live in Creem"; `GET /api/styles` reports it active, with the demo user as author.
+  - Saving again with no changes kept one product and one split with the same IDs.
+  - Fixed: after a save, the form's payout field came back empty, so the next "Update listing" was blocked until the store ID was retyped. The form now fills it from the publish result, and the client `StyleView` type includes `payout`.
+- **Not verified yet:** a second user buying a newly published style. Only one dev user exists until Firebase Auth is wired up.
 
 ## Setup outside the repo
 
