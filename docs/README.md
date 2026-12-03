@@ -44,3 +44,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-03 | [Welcome credits: 500 instead of 40](2026-12-03-welcome-credits-500.md) | Config, Creem wallet, landing pricing |
 | 2026-12-03 | [Rename to Atelier, with the doorway logo](2026-12-03-atelier-brand.md) | Brand, logo, header, titles |
 | 2026-12-03 | [App home, sidebar shell, unified Ideas and the night theme](2026-12-03-app-home-and-ideas.md) | App shell, home, ideas, account, studio |
+| 2026-12-03 | [Roast mode: a funny, honest review of a video, with a fix for every line](2026-12-03-roast-mode.md) | `lib/roast`, MCP, roast route, credits |

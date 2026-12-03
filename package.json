@@ -19,6 +19,7 @@
     "prepare": "git config core.hooksPath .githooks || true"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
     "@boatdev/sdk": "^1.15.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@tailwindcss/postcss": "^4.3.5",

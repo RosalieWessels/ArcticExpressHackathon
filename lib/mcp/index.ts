@@ -14,8 +14,9 @@ import {
 } from "@/lib/keenable/trends";
 import { createCreatorProfile, createProject, getProject, listCreatorProfiles, requireProject } from "@/lib/projects";
 import { store } from "@/lib/projects/store";
+import { roastVideo } from "@/lib/roast";
 import {
-  analyzeInput, checkoutInput, createProjectInput, editInput, editPlan, id, libraryLinkInput, niche, referenceLinkInput, saveStyleInput, topic,
+  analyzeInput, checkoutInput, createProjectInput, editInput, editPlan, id, libraryLinkInput, niche, referenceLinkInput, roastInput, saveStyleInput, topic,
   trendInterval, trendSourceList, uploadInput,
 } from "@/lib/schemas";
 import { createUpload } from "@/lib/storage";
@@ -176,8 +177,8 @@ export function createMcpServer(user: User) {
   }, tool(({ itemId }) => startProjectFromTrend(user, itemId)));
   server.registerTool("estimate_cost", {
     description: "Credits for one job: \"autonomous\" (edit_video, our agent plans the cut), \"render\" (render_edit_plan, "
-      + "you planned it) or \"analyze\" (analyze_media, one batch of up to 10 videos).",
-    inputSchema: z.object({ kind: z.enum(["autonomous", "render", "analyze"]).optional() }),
+      + "you planned it), \"analyze\" (analyze_media, one batch of up to 10 videos) or \"roast\" (roast_video).",
+    inputSchema: z.object({ kind: z.enum(["autonomous", "render", "analyze", "roast"]).optional() }),
   }, tool(({ kind }) => estimateCost(kind)));
   server.registerTool("analyze_media", {
     description: "Measure videos for style learning and planning: shots, pacing, transcript, loudness and a contact sheet. "
@@ -273,6 +274,16 @@ export function createMcpServer(user: User) {
       jpeg: await contactSheetImage({ contactSheet: demoContactSheet }),
     };
   }));
+  server.registerTool("roast_video", {
+    description: "Roast a video: a funny, honest review grounded in its measurements (hook, pacing, framing, loudness, length, "
+      + "opening line), with a timestamp, evidence and a fix for every line, a 1–10 score and one genuine compliment. "
+      + "heat is mild, medium or extra-crispy. It roasts the edit, never the person. Pass a completed job ID to roast that "
+      + "version, or a footage or reference asset ID. Analyzes the video first if needed (one analyze credit); a roast Claude "
+      + "writes costs 1 credit (source \"mock\": a free template roast). Read the lines to the user in the roast's voice; "
+      + "voiceover is the same roast as a script for text-to-speech. To fix it, ask the user, then call revise_video with "
+      + "revisionOf set to the job ID and instructions set to fixInstructions.",
+    inputSchema: roastInput,
+  }, tool((input) => roastVideo(user, input)));
   server.registerTool("get_job_status", { description: "Read an editing job's progress.", inputSchema: jobIdInput },
     tool(({ jobId }) => getJobStatus(user, jobId)));
   server.registerTool("get_video", { description: "Get a signed download URL for a completed video.", inputSchema: jobIdInput },

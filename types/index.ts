@@ -89,6 +89,47 @@ export interface MediaAnalysis {
   updatedAt: string;
 }
 
+/** How hard a roast goes: a supportive coach, an honest friend, or a comedy roast. */
+export const roastHeats = ["mild", "medium", "extra-crispy"] as const;
+export type RoastHeat = typeof roastHeats[number];
+export const roastTargets = ["hook", "pacing", "captions", "audio", "framing", "story", "length"] as const;
+
+/** One roast line, tied to a measurement and a moment in the video, with the fix. */
+export interface RoastLine {
+  /** Seconds into the video the line is about, or null when it is about the whole video. */
+  at: number | null;
+  target: typeof roastTargets[number];
+  /** The measurement the line is based on, for example "first shot lasts 4.2 s". */
+  evidence: string;
+  line: string;
+  fix: string;
+}
+
+/**
+ * A funny, honest review of a video, grounded in its MediaAnalysis. It roasts the edit, never the
+ * person. `fixInstructions` can be passed to a revision as its instructions, and `voiceover` is a
+ * script to read aloud with text-to-speech.
+ */
+export interface Roast {
+  assetId: string;
+  heat: RoastHeat;
+  /** "claude" when Claude wrote it; "mock" when it came from templates (no ANTHROPIC_API_KEY). */
+  source: "claude" | "mock";
+  /** Where the measurements came from; "mock" means demo numbers. */
+  analysisSource: MediaAnalysis["source"];
+  headline: string;
+  /** 1 (start over) to 10 (post it now). */
+  score: number;
+  roasts: RoastLine[];
+  /** One thing that genuinely works, so the creator knows what to keep. */
+  compliment: string;
+  fixInstructions: string;
+  voiceover: string;
+  /** Credits this roast cost, not counting an analysis it had to start. */
+  credits: number;
+  createdAt: string;
+}
+
 export type EditMode = "autonomous" | "render";
 
 /**
