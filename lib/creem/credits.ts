@@ -1,7 +1,7 @@
 import { AppError } from "@/lib/http";
 import { store } from "@/lib/projects/store";
 import type { CreditTransactionKind, ProductionBudget, User } from "@/types";
-import { editCredits } from "./catalog";
+import { analyzeCredits, editCredits, jobCosts, renderCredits } from "./catalog";
 import { walletBalance, walletCredit, walletDebit, walletEnabled, walletReverse } from "./wallet";
 
 /*
@@ -10,8 +10,10 @@ import { walletBalance, walletCredit, walletDebit, walletEnabled, walletReverse 
  * Without a key, the store's transactional balance and ledger are the source of truth.
  */
 
-export function estimateCost() {
-  return { credits: editCredits };
+/** Credits for one job: an autonomous edit by default, a plan render, or an analysis batch. */
+export function estimateCost(kind: "autonomous" | "render" | "analyze" = "autonomous") {
+  const credits = kind === "render" ? renderCredits : kind === "analyze" ? analyzeCredits : editCredits;
+  return { credits, costs: jobCosts };
 }
 
 /** Mirrors a Creem wallet change in the stored ledger, once per Creem transaction. */
@@ -35,18 +37,21 @@ export async function grantCredits(userId: string, kind: "purchase" | "restore",
   return mirror(userId, kind, credits, description, reference, transactionId);
 }
 
-/** Spends credits for an edit. Returns the Creem transaction ID in wallet mode. */
-export async function spendCredits(user: User, credits: number, budget: ProductionBudget | undefined, jobId: string) {
+/**
+ * Spends credits for a job (`jobId` is also the idempotency reference). Returns the Creem
+ * transaction ID in wallet mode.
+ */
+export async function spendCredits(user: User, credits: number, budget: ProductionBudget | undefined, jobId: string, description = "Edit or revision") {
   if (budget && credits > budget.maxCredits) throw new AppError(402, "This edit exceeds the authorized budget.");
   if (!walletEnabled()) {
     // The balance check and the deduction happen in one transaction.
     await store().recordCredits({
-      userId: user.id, kind: "edit", credits: -credits, description: "Edit or revision", reference: jobId, requireFunds: true,
+      userId: user.id, kind: "edit", credits: -credits, description, reference: jobId, requireFunds: true,
     });
     return undefined;
   }
   const transactionId = await walletDebit(user.id, credits, `job:${jobId}`, `edit:${jobId}`);
-  await mirror(user.id, "edit", -credits, "Edit or revision", jobId, transactionId);
+  await mirror(user.id, "edit", -credits, description, jobId, transactionId);
   return transactionId;
 }
 

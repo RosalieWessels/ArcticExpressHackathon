@@ -28,3 +28,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-03 | [Creem wallet and style marketplace with revenue splits](2026-12-03-creem-wallet-and-style-marketplace.md) | Creem credits, splits, licenses, MCP, dashboard |
 | 2026-12-03 | [Firebase backend: Auth, Firestore and per-creator Storage](2026-12-03-firebase-backend.md) | Firebase, storage, projects, jobs |
 | 2026-12-03 | [Agent architecture plan: from Instagram style to edited reel](2026-12-03-agent-architecture-plan.md) | MCP, worker, agent, Instagram |
+| 2026-12-03 | [Connector-mode MCP tools: analyze, learn a style, render an EditPlan](2026-12-03-agent-mcp-tools.md) | MCP, analysis, jobs, EditPlan |
