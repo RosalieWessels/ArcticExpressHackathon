@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Clapperboard, Film, House, Library, Lightbulb, UserRound } from "lucide-react";
+import { Clapperboard, Film, House, Library, Lightbulb, Network, UserRound } from "lucide-react";
 import { api } from "@/components/api";
 import { Logo } from "@/components/brand/logo";
 import { cn } from "@/lib/utils";
@@ -13,6 +13,7 @@ const nav = [
   { href: "/projects", label: "Projects", icon: Clapperboard },
   { href: "/content", label: "Content library", icon: Film },
   { href: "/ideas", label: "Ideas", icon: Lightbulb },
+  { href: "/gaps", label: "Content gaps", icon: Network },
   { href: "/library", label: "Style library", icon: Library },
 ];
 

@@ -12,6 +12,11 @@ export const trendSourceList = z.array(trendSource).min(1, "Choose at least one 
   .transform((sources) => [...new Set(sources)]);
 export const trendSettingsInput = z.object({ sources: trendSourceList });
 export const createTrendWatchInput = z.object({ niche, interval: trendInterval.default("1h"), sources: trendSourceList.optional() });
+/** An Instagram handle, "@handle", or profile URL; normalized to the bare handle. */
+export const instagramHandle = z.string().trim().min(1, "Enter an Instagram handle.").max(200)
+  .transform((value) => value.replace(/^https?:\/\/(www\.)?instagram\.com\//i, "").replace(/^@/, "").split(/[/?#]/)[0].toLowerCase())
+  .refine((value) => /^[a-z0-9._]{1,30}$/.test(value), "Enter a valid Instagram handle, like @chrispathway.");
+export const createGapAnalysisInput = z.object({ handle: instagramHandle });
 export const updateTrendWatchInput = z.object({ status: z.enum(["active", "paused"]) });
 export const footageRole = z.enum(["clip", "broll"]);
 export const maxClipsPerImport = 20;
