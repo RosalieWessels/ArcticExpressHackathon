@@ -1,0 +1,238 @@
+"use client";
+
+import { Flame, Loader2, Play, Square, Wrench } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { api, json, message } from "@/components/api";
+import { Laurel } from "@/components/brand/ornaments";
+import { cn } from "@/lib/utils";
+import { roastHeats, type Roast, type RoastHeat, type RoastLine } from "@/types";
+
+const heatLabels: Record<RoastHeat, string> = { "mild": "Mild", "medium": "Medium", "extra-crispy": "Extra crispy" };
+const targetLabels: Record<RoastLine["target"], string> = {
+  hook: "Hook", pacing: "Pacing", captions: "Captions", audio: "Sound", framing: "Framing", story: "Story", length: "Length",
+};
+// Shown one after another while the roast is written: measuring can take a few seconds.
+const waitingLines = ["Watching your video", "Counting the cuts", "Measuring the sound", "Writing the jokes"];
+
+const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+
+/**
+ * Roast mode for one finished version: pick a heat, get a funny, honest review with a fix for every line,
+ * hear it read aloud while the video jumps to each moment, and start a revision that applies the fixes.
+ */
+export function RoastPanel({ jobId, version, editCost, roast, onRoast, onSeek, onFix, onCharged }: {
+  jobId: string;
+  version: number;
+  editCost?: number;
+  /** This version's last roast. The studio keeps it, so it survives switching versions. */
+  roast?: Roast;
+  onRoast: (jobId: string, roast: Roast) => void;
+  /** Shows the video at this second, paused, so the roast can be heard over it. */
+  onSeek: (seconds: number) => void;
+  /** Starts a revision of this version with the roast's fixes; resolves false when it could not start. */
+  onFix: (instructions: string) => Promise<boolean>;
+  /** Called after a roast, which may have spent credits. */
+  onCharged: () => void;
+}) {
+  const [heat, setHeat] = useState<RoastHeat>("medium");
+  const [loading, setLoading] = useState(false);
+  const [waiting, setWaiting] = useState(0);
+  const [error, setError] = useState("");
+  const [fixing, setFixing] = useState(false);
+  /** Index of the line being read: -1 the headline, roasts.length the compliment, null when silent. */
+  const [reading, setReading] = useState<number | null>(null);
+  const [canSpeak, setCanSpeak] = useState(false);
+  const request = useRef<AbortController | null>(null);
+
+  useEffect(() => setCanSpeak(typeof window !== "undefined" && "speechSynthesis" in window), []);
+
+  // A different version: stop talking and forget a half-finished request.
+  useEffect(() => {
+    setError("");
+    return () => {
+      request.current?.abort();
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+      setReading(null);
+      setLoading(false);
+    };
+  }, [jobId]);
+
+  useEffect(() => {
+    if (!loading) return;
+    setWaiting(0);
+    const timer = setInterval(() => setWaiting((index) => Math.min(index + 1, waitingLines.length - 1)), 1600);
+    return () => clearInterval(timer);
+  }, [loading]);
+
+  async function roastIt() {
+    stopReading();
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setLoading(true);
+    setError("");
+    try {
+      const result = await api<Roast>("/api/roast", { ...json({ assetId: jobId, heat }), signal: controller.signal });
+      if (controller.signal.aborted) return;
+      onRoast(jobId, result);
+    } catch (failure) {
+      if (!controller.signal.aborted) setError(message(failure));
+    } finally {
+      if (!controller.signal.aborted) {
+        setLoading(false);
+        onCharged();
+      }
+    }
+  }
+
+  function stopReading() {
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    setReading(null);
+  }
+
+  function readAloud(current: Roast) {
+    const synth = window.speechSynthesis;
+    synth.cancel();
+    const parts = [
+      { index: -1, text: current.headline, at: null as number | null },
+      ...current.roasts.map((line, index) => ({ index, text: line.line, at: line.at })),
+      { index: current.roasts.length, text: `But honestly: ${current.compliment}`, at: null },
+    ];
+    parts.forEach((part, position) => {
+      const utterance = new SpeechSynthesisUtterance(part.text);
+      utterance.rate = current.heat === "extra-crispy" ? 1.08 : 1;
+      utterance.onstart = () => {
+        setReading(part.index);
+        if (part.at !== null) onSeek(part.at);
+      };
+      if (position === parts.length - 1) {
+        utterance.onend = () => setReading(null);
+        utterance.onerror = () => setReading(null);
+      }
+      synth.speak(utterance);
+    });
+  }
+
+  async function fixIt(current: Roast) {
+    stopReading();
+    setFixing(true);
+    const started = await onFix(current.fixInstructions);
+    if (!started) setFixing(false);
+  }
+
+  return (
+    <section aria-labelledby="roast-title" className="mt-5 border-t border-white/10 pt-5">
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+        <div>
+          <h2 id="roast-title" className="flex items-center gap-2 font-semibold">
+            <Flame size={16} className="text-lamp" aria-hidden="true" />Roast version {version}
+          </h2>
+          <p className="mt-0.5 text-sm text-white/50">A brutally honest review of the edit, with a fix for every line.</p>
+        </div>
+        <fieldset className="flex rounded-full border border-white/12 p-0.5">
+          <legend className="sr-only">Heat</legend>
+          {roastHeats.map((level, index) => (
+            <label key={level} className={cn(
+              "flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs transition-colors has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-lamp",
+              heat === level ? "bg-lamp/15 text-lamp" : "text-white/55 hover:text-white",
+            )}>
+              <input type="radio" name="roast-heat" value={level} checked={heat === level} onChange={() => setHeat(level)} className="sr-only" />
+              <span className="flex" aria-hidden="true">
+                {Array.from({ length: index + 1 }, (_, flame) => <Flame key={flame} size={11} className="-mx-px" />)}
+              </span>
+              {heatLabels[level]}
+            </label>
+          ))}
+        </fieldset>
+      </div>
+
+      {!roast && !loading && (
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <button type="button" onClick={roastIt} className="flex items-center gap-1.5 rounded-full bg-lamp px-4 py-2 text-sm font-semibold text-ink hover:bg-[#d8b468]">
+            <Flame size={14} aria-hidden="true" />Roast it
+          </button>
+          <span className="text-xs text-white/40" title="Measuring a video for the first time costs 1 credit, and a roast written by Claude costs 1.">Up to 2 credits</span>
+        </div>
+      )}
+
+      {loading && (
+        <p className="mt-4 flex items-center gap-2 text-sm text-lamp" aria-live="polite">
+          <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />{waitingLines[waiting]}…
+        </p>
+      )}
+
+      {error && !loading && (
+        <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 text-sm text-[#ffd6cc]">
+          {error}
+          <button type="button" onClick={roastIt} className="rounded-full border border-[#ffb4a6]/40 px-3 py-1 text-xs font-semibold hover:bg-[#ffb4a6]/10">Try again</button>
+        </div>
+      )}
+
+      {roast && !loading && (
+        <div className="mt-5">
+          <p className={cn(
+            "font-display text-[1.6rem] leading-[1.15] text-balance transition-colors",
+            reading === -1 && "text-lamp",
+          )}>
+            {roast.headline}
+          </p>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-white/50">{heatLabels[roast.heat]} heat, {roast.score} out of 10</p>
+            <div className="flex flex-wrap gap-2">
+              {canSpeak && (reading === null ? (
+                <button type="button" onClick={() => readAloud(roast)} className="flex items-center gap-1.5 rounded-full border border-white/15 px-3.5 py-2 text-sm hover:bg-white/[0.06]">
+                  <Play size={14} aria-hidden="true" />Play roast
+                </button>
+              ) : (
+                <button type="button" onClick={stopReading} className="flex items-center gap-1.5 rounded-full border border-lamp/50 px-3.5 py-2 text-sm text-lamp hover:bg-lamp/10">
+                  <Square size={12} fill="currentColor" aria-hidden="true" />Stop
+                </button>
+              ))}
+              <button type="button" onClick={() => fixIt(roast)} disabled={fixing} className="flex items-center gap-1.5 rounded-full bg-white px-3.5 py-2 text-sm font-semibold text-ink hover:bg-snow disabled:opacity-60">
+                {fixing ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Wrench size={14} aria-hidden="true" />}
+                Fix it{editCost !== undefined && <span className="font-normal text-ink/55">{editCost} credits</span>}
+              </button>
+            </div>
+          </div>
+
+          <ol className="mt-4" aria-label="Roast lines">
+            {roast.roasts.map((line, index) => (
+              <li key={index} className={cn(
+                "grid grid-cols-[4.25rem_minmax(0,1fr)] gap-x-3 border-t border-white/[0.07] py-3 transition-colors",
+                reading === index && "bg-lamp/[0.06]",
+              )}>
+                {line.at === null ? (
+                  <span className="pt-0.5 text-xs text-white/40">Whole video</span>
+                ) : (
+                  <button type="button" onClick={() => onSeek(line.at!)} aria-label={`Show ${clock(line.at)} in the video`}
+                    className="h-fit w-fit rounded-md bg-white/[0.06] px-1.5 py-0.5 text-xs tabular-nums text-white/70 hover:bg-white/[0.12] hover:text-white">
+                    {clock(line.at)}
+                  </button>
+                )}
+                <div>
+                  <p className={cn("leading-snug transition-colors", reading === index ? "text-lamp" : "text-white")}>
+                    <span className="sr-only">{targetLabels[line.target]}: </span>{line.line}
+                  </p>
+                  <p className="mt-1 text-xs text-white/40">{targetLabels[line.target]}: {line.evidence}</p>
+                  <p className="mt-1.5 text-sm text-white/65"><span className="text-white/40">Fix:</span> {line.fix}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+
+          <p className={cn("flex items-start gap-2.5 border-t border-white/[0.07] pt-3 text-sm transition-colors", reading === roast.roasts.length ? "text-lamp" : "text-white/65")}>
+            <Laurel className="mt-0.5 h-3.5 w-9 shrink-0" />
+            <span><span className="text-white/40">Keep:</span> {roast.compliment}</span>
+          </p>
+
+          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-white/40">
+            <button type="button" onClick={roastIt} className="font-semibold text-white/60 hover:text-white">
+              Roast again at {heatLabels[heat].toLowerCase()} heat
+            </button>
+            {roast.analysisSource === "mock" && <span>Demo measurements, not taken from this video.</span>}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

@@ -3,12 +3,12 @@
 - **Date:** 2026-12-03
 - **Author:** Sangeeths
 - **Written with:** Claude Code
-- **Branch / PR:** `feature/roast-mode`
-- **Area:** `lib/roast` (new), `lib/mcp`, `lib/creem` (cost), `lib/schemas`, `types`, `app/api/roast`, `lib/analysis` (one export)
+- **Branch / PR:** `feature/roast-mode` (API, PR #17); `feature/roast-ui` (studio UI)
+- **Area:** `lib/roast` (new), `lib/mcp`, `lib/creem` (cost), `lib/schemas`, `types`, `app/api/roast`, `lib/analysis` (one export), studio UI (`components/studio`, Christian's area)
 
 ## Summary
 
-Creators can ask for a roast of any video they own: a finished version, raw footage or a style reference. The roast is grounded in the video's measurements (hook, pacing, framing, loudness, length, opening line). Every line has a timestamp, the evidence it rests on and a fix, plus a 1–10 score, one genuine compliment, `fixInstructions` ready to pass to a revision, and a `voiceover` script for text-to-speech. It is available as the MCP tool `roast_video` and as `POST /api/roast`. The dashboard UI is not built yet.
+Creators can ask for a roast of any video they own: a finished version, raw footage or a style reference. The roast is grounded in the video's measurements (hook, pacing, framing, loudness, length, opening line). Every line has a timestamp, the evidence it rests on and a fix, plus a 1–10 score, one genuine compliment, `fixInstructions` ready to pass to a revision, and a `voiceover` script for text-to-speech. It is available as the MCP tool `roast_video`, as `POST /api/roast`, and in the studio under each finished version: pick a heat, roast, hear it read aloud while the video jumps to each moment, and press **Fix it** to start a revision that applies the fixes.
 
 ## Why
 
@@ -30,6 +30,29 @@ Creators love being roasted, and a roast that ends in **Fix it** is a reason to 
 - `lib/analysis/index.ts`: `ownedAsset` is now exported so the roast reuses the same ownership check.
 - `package.json`: adds `@anthropic-ai/sdk`.
 
+### Studio UI (`feature/roast-ui`)
+
+This is Christian's area (`components/studio`); tell him before he changes the studio next.
+
+- `components/studio/roast-panel.tsx` (new): the roast panel for one finished version.
+  - A heat picker (Mild, Medium, Extra crispy) and **Roast it**, with "Up to 2 credits" beside it (the tooltip explains: 1 to measure a video the first time, 1 for a roast Claude writes).
+  - While waiting it cycles through short status lines. Errors show the API's message with **Try again**.
+  - The result: the headline set large, the heat and score, then each line with its time (a button that shows that moment in the video), the measurement it rests on and the fix, then the compliment.
+  - **Play roast** reads the headline, the lines and the compliment with the browser's `speechSynthesis`. The line being read lights up in `lamp` and the video jumps to that line's moment, paused. **Stop** cancels. The button is hidden when the browser has no speech.
+  - **Fix it** starts a revision of this version with `fixInstructions` as the instructions (5 credits).
+  - "Roast again" re-roasts at the selected heat. A note says when the measurements are demo numbers.
+- **Style:** follows Christian's Renaissance redesign (`docs/2026-12-03-renaissance-redesign.md`).
+  - The headline uses `font-display` (Marcellus, never bold).
+  - The heat, the **Roast it** button and the line being read use `lamp`, which is now gold leaf and still means "live".
+  - A small gilt `Laurel` sits beside the compliment. It is the only ornament.
+  - Everything else uses the studio's umber room and white text at different opacities, like the panels around it.
+- `components/studio/monitor.tsx`: takes a `videoRef` for the player and a `roast` slot rendered under a finished version's actions.
+- `components/studio/studio.tsx`:
+  - Keeps each version's roast, so it survives switching versions and the version-in-progress view.
+  - Seeks the player when a roast asks to.
+  - `startEdit` takes an optional version to revise, so **Fix it** revises the roasted version without touching the direction panel's revision state.
+- `lib/roast/index.ts`: the quoted opening line drops its trailing punctuation (no more `"Okay, we're rolling.".`).
+
 ## How to run and test
 
 Run `npm run typecheck`: it passes.
@@ -49,6 +72,25 @@ The route was also called over HTTP on a local dev server (demo auth, in-memory 
 - The first roast of the demo footage started its analysis and charged exactly 1 credit through the Creem test wallet (balance 29 → 28, ledger entry "Analysis of 1 video"). Template roasts charged nothing.
 - The first call took 4.3 s (route compile plus analysis). Repeat calls took milliseconds.
 
+The studio UI was tested in Chrome against a separate dev server (demo mode, no Creem or Anthropic key):
+
+- Roasting version 1 at extra crispy shows the full roast.
+- **Play roast**, run with the speech muted:
+  - the headline, the four lines and the compliment light up in order
+  - **Stop** appears while it reads, and **Play roast** comes back at the end
+  - every seek it asks for is right (0.3 s and 0 s) and pauses the video
+- **Fix it** started version 2 as a revision of version 1 and charged 5 credits.
+- Version 1 keeps its roast after visiting and roasting version 2. This was broken at first: the panel was unmounted while version 2 rendered, and the fix keeps the roasts in the studio.
+- A failed roast (a simulated 409) shows the message and **Try again**, which recovers.
+- At the narrowest Chrome window (606 px) the panel wraps without sideways scrolling.
+- There were no console errors.
+- After merging `main` (the Renaissance redesign), it was checked again in the new style:
+  - the headline computes as Marcellus at weight 400
+  - the studio is umber and `lamp` is `#c9a050`
+  - read-aloud lights the headline, the lines and the compliment in gold, in order, then **Play roast** comes back
+  - there were no console errors
+- Chrome refuses speech (`not-allowed`) until the page has had a real click. Clicks made by a script in a fresh tab do not count, but a creator's click always does. When it is refused, the panel quietly goes back to **Play roast**.
+
 To try it locally:
 
 - **Over HTTP:** `curl -X POST localhost:3000/api/roast -H 'content-type: application/json' -d '{"assetId":"<completed job ID>","heat":"extra-crispy"}'`
@@ -58,6 +100,8 @@ To try it locally:
 
 - **The Claude path.** No `ANTHROPIC_API_KEY` was available, so the Claude prompt, structured output, refusal fallback and the 1-credit charge and refund have not run against the API. Run one real roast with a key before the demo.
 - **`roast_video` over HTTP MCP.** The dev server requires a connector key, and creating one revokes the creator's existing key, so the tool was tested only through the in-memory MCP client.
+- **Seeking in the demo.** The in-memory media route (`/api/uploads/:assetId`) ignores HTTP range requests, so Chrome cannot seek videos served from it. The roast's seeks were checked with a spy. Firebase Storage URLs support range requests, so seeking should work with `DATA_MODE=firebase`. Adding range support to the demo route would make it work locally too (storage is Oljen's area).
+- **Speech out loud.** The speech test ran with the volume muted. The voices and their quality depend on the browser and operating system.
 - **Roasting a rendered version over HTTP.** That server had no finished versions, so the HTTP test roasted the demo footage. A version is the same kind of video asset, and roasting one passed in the service test.
 
 ## Setup outside the repo

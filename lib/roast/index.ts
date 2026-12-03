@@ -197,7 +197,7 @@ function templateRoast(analysis: MediaAnalysis, heat: RoastHeat, style: StyleFin
 
   const opening = m.transcript[0];
   if (opening && opening.start < 3 && filler.test(opening.text.trim())) {
-    const said = opening.text.trim();
+    const said = opening.text.trim().replace(/[.!?,;:]+$/, "");
     add({
       at: opening.start, target: "story", evidence: `First words at ${opening.start} s: "${said}"`,
       fix: "Cut the warm-up and start on the first line that says what the video is about.",

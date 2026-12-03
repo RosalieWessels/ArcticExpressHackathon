@@ -9,7 +9,8 @@ import { captureThumbnail, loadClipMeta, putWithProgress, saveClipMeta, videoCon
 import { MediaBin, type PendingUpload } from "./media-bin";
 import { takePrefill, type StudioPrefill } from "./prefill";
 import { isActive, Monitor } from "./monitor";
-import type { CreativeProfile, JobRecord, Project, VideoAsset } from "@/types";
+import { RoastPanel } from "./roast-panel";
+import type { CreativeProfile, JobRecord, Project, Roast, VideoAsset } from "@/types";
 
 type ProjectData = { project: Project; assets: VideoAsset[]; jobs: JobRecord[] };
 
@@ -42,6 +43,8 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
   const hasActive = data?.jobs.some(isActive) ?? false;
   const hasImports = data?.assets.some((asset) => asset.sourceUrl && !asset.ready && !asset.error) ?? false;
   const metaRef = useRef(meta);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [roasts, setRoasts] = useState<Record<string, Roast>>({});
 
   const rememberMeta = useCallback((assetId: string, entry: ClipMeta) => {
     const next = { ...metaRef.current, [assetId]: { ...metaRef.current[assetId], ...entry } };
@@ -167,7 +170,8 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
     }
   }
 
-  async function startEdit(input: DirectionInput) {
+  /** Starts an edit, or a revision of `revisionOf` (the panel's choice, or a version the roast is fixing). */
+  async function startEdit(input: DirectionInput, revise = revisionOf) {
     if (!data) return false;
     setSubmitting(true);
     setError("");
@@ -184,7 +188,7 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
         instructions: `${input.prompt.trim()}${roles}`.slice(0, 4000),
         script: input.script,
         researchContext: input.researchContext,
-        revisionOf,
+        revisionOf: revise,
         useStyleLibrary,
       }));
       setData((current) => current && { ...current, jobs: [job, ...current.jobs.filter((entry) => entry.id !== job.id)] });
@@ -262,6 +266,24 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
                   setRevisionOf(jobId);
                   document.getElementById("studio-prompt")?.focus();
                 }}
+                videoRef={videoRef}
+                roast={selected && (
+                  <RoastPanel
+                    jobId={selected.id}
+                    version={data.jobs.length - data.jobs.indexOf(selected)}
+                    editCost={billing?.editCost}
+                    roast={roasts[selected.id]}
+                    onRoast={(jobId, roast) => setRoasts((current) => ({ ...current, [jobId]: roast }))}
+                    onSeek={(seconds) => {
+                      const video = videoRef.current;
+                      if (!video) return;
+                      video.pause();
+                      video.currentTime = seconds;
+                    }}
+                    onFix={(instructions) => startEdit({ prompt: instructions }, selected.id)}
+                    onCharged={loadBilling}
+                  />
+                )}
               />
             </section>
 
