@@ -8,3 +8,7 @@ out/
 worker/.venv/
 worker/renders/
 next-env.d.ts
+
+# Firebase service account keys
+service-account*.json
+*-firebase-adminsdk-*.json

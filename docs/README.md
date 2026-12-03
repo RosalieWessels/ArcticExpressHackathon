@@ -25,3 +25,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | Date | Doc | Area |
 | --- | --- | --- |
 | 2026-12-03 | [Creem payments: credit packs and agent payments](2026-12-03-creem-payments.md) | Creem, billing, MCP |
+| 2026-12-03 | [Firebase backend: Auth, Firestore and per-creator Storage](2026-12-03-firebase-backend.md) | Firebase, storage, projects, jobs |

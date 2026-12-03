@@ -40,7 +40,7 @@ export function createMcpServer(user: User) {
   server.registerTool("get_credit_balance", { description: "Get your available production credits." }, tool(() => getCreditBalance(user)));
   server.registerTool("list_credit_packs", {
     description: "List the production credit packs you can ask the user to buy, with prices in minor currency units, plus the current balance and edit cost.",
-  }, tool(() => ({ ...getCreditBalance(user), editCost: estimateCost().credits, packs: creditPacks.map(describePack) })));
+  }, tool(async () => ({ ...(await getCreditBalance(user)), editCost: estimateCost().credits, packs: creditPacks.map(describePack) })));
   server.registerTool("request_credits", {
     description: "Create a Creem checkout for a credit pack. You cannot pay yourself: give the returned checkoutUrl to the user, "
       + "ask them to complete payment, then call get_checkout_status with the requestId until the status is paid.",
@@ -57,7 +57,7 @@ export function createMcpServer(user: User) {
   }, tool(({ requestId }) => getCheckoutStatus(user, requestId)));
   server.registerTool("get_billing_history", {
     description: "List recent credit purchases, edits, restored credits and refunds with the running balance.",
-  }, tool(() => ({ mode: getBilling(user).mode, ...getCreditBalance(user), transactions: listCreditTransactions(user) })));
+  }, tool(async () => ({ mode: (await getBilling(user)).mode, ...(await getCreditBalance(user)), transactions: await listCreditTransactions(user) })));
   server.registerTool("edit_video", { description: "Queue an edit within the authorized credit limit.", inputSchema: agentEdit },
     tool((input) => submitEdit(user, input)));
   server.registerTool("get_job_status", { description: "Read an editing job's progress.", inputSchema: jobIdInput },

@@ -130,6 +130,10 @@ small { font-size: 0.85rem; }
 @media (max-width: 420px) {
   .site-header { align-items: flex-start; flex-direction: column; gap: 0.55rem; }
 }
+.auth-panel { max-width: 28rem; margin: 2rem auto; }
+.auth-panel .back-link { margin: 1rem 0 0; background: none; border: 0; cursor: pointer; }
+.auth-bar { text-align: right; font-size: 0.85rem; margin-bottom: 1rem; }
+.auth-bar .back-link { margin: 0 0 0 0.4rem; background: none; border: 0; cursor: pointer; }
 .billing-panel { margin-top: 1rem; display: grid; gap: 1rem; }
 .billing-panel h2 { margin-bottom: 0.3rem; }
 .billing-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; }
