@@ -144,7 +144,7 @@ function DropSection({ role, limit, assets, uploads, meta, onFiles, onRetry, onM
               <Thumb src={meta[asset.id]?.thumb} />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm">{asset.filename}</p>
-                <p className="text-xs text-white/45">{clock(meta[asset.id]?.duration ?? asset.durationSeconds) || "Ready"}</p>
+                <p className="text-xs text-white/65">{asset.error ?? (asset.ready ? clock(meta[asset.id]?.duration ?? asset.durationSeconds) || "Ready" : "Downloading…")}</p>
               </div>
               {role !== "reference" && (
                 <button

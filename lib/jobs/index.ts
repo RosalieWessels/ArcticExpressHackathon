@@ -6,6 +6,7 @@ import { assertStyleAccess } from "@/lib/creem/styles";
 import { startEditingJob } from "@/lib/editing";
 import { stopBoatExecution } from "@/lib/editing/boat";
 import { AppError } from "@/lib/http";
+import { libraryReferencesForEdit } from "@/lib/library";
 import { getProject, requireProject } from "@/lib/projects";
 import { store } from "@/lib/projects/store";
 import { confirmUploaded, objectKeyFor, signedMediaUrl } from "@/lib/storage";
@@ -97,6 +98,10 @@ export async function submitEdit(
   const mode: EditMode = input.plan ? "render" : "autonomous";
   const footage = assets.filter((asset) => asset.ready && asset.kind === "footage");
   const references = assets.filter((asset) => asset.ready && asset.kind === "reference");
+  if (automatic) {
+    const projectAssets = await state.listAssets(project.id);
+    references.push(...projectAssets.filter((asset) => asset.ready && asset.kind === "reference"));
+  }
   if (input.revisionOf) {
     const previous = await getVideo(user, input.revisionOf);
     if (previous.asset.projectId !== project.id) throw new AppError(404, "Prior video version not found.");
@@ -104,6 +109,13 @@ export async function submitEdit(
   }
   const planAssets = input.plan ? await planMedia(input.plan, assets) : [];
   if (!input.plan && !footage.length) throw new AppError(409, "Upload footage before starting an edit.");
+  // The creator's saved style library applies to every autonomous edit (including automatic upload
+  // edits) unless they turn it off. Plan renders use only the clips their plan names.
+  if (!input.plan && input.useStyleLibrary !== false) {
+    const library = await libraryReferencesForEdit(user);
+    // Preserve a project override while leaving room for the creator's saved style.
+    if (library.length) references.splice(2, references.length, ...library.slice(0, 5 - Math.min(2, references.length)));
+  }
 
   const callbackToken = randomBytes(32).toString("hex");
   const output: VideoAsset = {
