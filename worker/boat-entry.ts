@@ -24,14 +24,14 @@ async function runJob(jobPath: string) {
     await downloadMedia(job.footageUrls[0], input);
     const stages = {
       transcribing: [25, "Transcribing speech and tracking the face."],
-      editing: [50, "Matching caption style to the saved references."],
+      editing: [50, "Planning the edit with Claude."],
       rendering: [65, "Rendering captions with HyperFrames."],
     } as const;
     const durationSeconds = await renderCaptionedEdit(input, output, (stage) => {
       const [percent, message] = stages[stage];
       return report(stage, percent, message);
     }, {
-      apiKey: styleApiKey, referenceUrls: job.referenceVideoUrls, fingerprint: job.creativeProfile?.style,
+      apiKey: styleApiKey, instructions: job.instructions, referenceUrls: job.referenceVideoUrls, fingerprint: job.creativeProfile?.style,
     });
     await report("uploading", 90, "Uploading the rendered preview.");
     await uploadMedia(job.outputUploadUrl, output, "PUT", "video/mp4");

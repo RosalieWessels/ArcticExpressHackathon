@@ -48,6 +48,10 @@ export const referenceLinkInput = z.object({
 });
 export const libraryLinkInput = referenceLinkInput.omit({ projectId: true });
 export const libraryUploadInput = uploadInput.pick({ filename: true, contentType: true });
+export const uploadCompletionInput = z.object({
+  instructions: z.string().trim().max(4000).optional(),
+  useStyleLibrary: z.boolean().optional(),
+});
 export const editInput = z.object({
   projectId: id,
   instructions: z.string().trim().min(1).max(4000),

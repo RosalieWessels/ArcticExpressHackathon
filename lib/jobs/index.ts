@@ -13,7 +13,7 @@ import { confirmUploaded, objectKeyFor, signedMediaUrl } from "@/lib/storage";
 import {
   jobStatuses, type CreativeProfile, type EditJob, type EditMode, type EditPlan, type JobEvent, type JobRecord, type User, type VideoAsset,
 } from "@/types";
-import type { editInput, jobEventInput } from "@/lib/schemas";
+import type { editInput, jobEventInput, uploadCompletionInput } from "@/lib/schemas";
 
 function hash(token: string) {
   return createHash("sha256").update(token).digest();
@@ -40,14 +40,16 @@ export async function getVideo(user: User, jobId: string) {
 const tolerance = 0.05;
 type DispatchScheduler = (dispatch: () => Promise<void>) => void;
 
-export async function completeUpload(user: User, assetId: string, scheduleDispatch: DispatchScheduler) {
+export async function completeUpload(user: User, assetId: string, scheduleDispatch: DispatchScheduler,
+  input?: z.infer<typeof uploadCompletionInput>,
+) {
   const asset = await store().getAsset(assetId);
   if (!asset || asset.kind === "output") throw new AppError(404, "Upload not found.");
   await requireProject(user, asset.projectId);
   const ready = await confirmUploaded(asset, user.id);
   if (!ready.ready) throw new AppError(409, "The upload has not reached storage yet.");
   const job = ready.kind === "footage" && autoEditUploads()
-    ? await submitEdit(user, { projectId: ready.projectId, instructions: "Prepare a first video version from this upload." }, {
+    ? await submitEdit(user, { projectId: ready.projectId, instructions: input?.instructions ?? "", useStyleLibrary: input?.useStyleLibrary }, {
         asset: ready, scheduleDispatch,
       })
     : undefined;
