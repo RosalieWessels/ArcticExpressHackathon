@@ -9,10 +9,13 @@ import { createStyleCheckout, listStyles, refreshStyleSplits } from "@/lib/creem
 import { AppError, errorMessage } from "@/lib/http";
 import { getJobStatus, getVideo, submitEdit } from "@/lib/jobs";
 import { researchTopic } from "@/lib/keenable";
+import {
+  createTrendWatch, deleteTrendWatch, findBreakingNews, getTrendItems, listTrendWatches, maxWatchesPerCreator, startProjectFromTrend,
+} from "@/lib/keenable/trends";
 import { createCreatorProfile, createProject, getProject, listCreatorProfiles, requireProject } from "@/lib/projects";
 import { store } from "@/lib/projects/store";
 import {
-  analyzeInput, checkoutInput, createProjectInput, editInput, editPlan, id, saveStyleInput, topic, uploadInput,
+  analyzeInput, checkoutInput, createProjectInput, editInput, editPlan, id, niche, saveStyleInput, topic, trendInterval, uploadInput,
 } from "@/lib/schemas";
 import { createUpload } from "@/lib/storage";
 import type { User } from "@/types";
@@ -107,6 +110,42 @@ export function createMcpServer(user: User) {
     tool((input) => createUpload(user, input)));
   server.registerTool("research_topic", { description: "Find supporting sources for a story topic.", inputSchema: z.object({ topic }) },
     tool((input) => researchTopic(input.topic)));
+  server.registerTool("find_breaking_news", {
+    description: "Search fresh headlines for a niche (for example \"AI\") from the last 24 hours, newest first, with source and URL. "
+      + "Each item's id can be passed to start_project_from_trend. provider \"mock\" means demo headlines, not real news.",
+    inputSchema: z.object({ niche }),
+  }, tool(({ niche }) => findBreakingNews(user, niche)));
+  server.registerTool("watch_niche", {
+    description: "Create a standing Keenable monitor that checks a niche for new stories on a schedule (interval 30m, 1h, 6h or 1d; default 1h). "
+      + `At most ${maxWatchesPerCreator} watches per creator, and the first results can take a few minutes; read them with get_trends. `
+      + "Each watch costs the team Keenable credits, so only call this when the user asks to keep watching a niche; for a one-off look, use find_breaking_news.",
+    inputSchema: z.object({ niche, interval: trendInterval.default("1h") }),
+  }, tool((input) => createTrendWatch(user, input)));
+  server.registerTool("list_trend_watches", {
+    description: "List the creator's trend watches (watch id, niche, interval, status, next run, and why a monitor was disabled, if it was).",
+  }, tool(() => listTrendWatches(user)));
+  server.registerTool("get_trends", {
+    description: "Read the newest headlines found by the creator's watches, newest first, with Keenable's importance (1 to 5) and sameStory "
+      + "(how many other outlets cover it). Pass a watchId from list_trend_watches for one watch, and minImportance to keep only bigger "
+      + "stories (default 3). Each item's id can be passed to start_project_from_trend.",
+    inputSchema: z.object({
+      watchId: id.optional(),
+      minImportance: z.number().int().min(1).max(5).optional(),
+    }),
+  }, tool(({ watchId, minImportance }) => getTrendItems(user, { watchId, minImportance })));
+  server.registerTool("stop_watching_niche", {
+    description: "Delete a trend watch and its stored headlines, and stop its Keenable monitor. Use the watchId from list_trend_watches or watch_niche.",
+    inputSchema: z.object({ watchId: id }),
+  }, tool(async ({ watchId }) => {
+    await deleteTrendWatch(user, watchId);
+    return { deleted: true };
+  }));
+  server.registerTool("start_project_from_trend", {
+    description: "Create a project from a headline (an item id from find_breaking_news or get_trends), with the story's sources attached "
+      + "as researchContext and a starterPrompt for the edit. Next, call get_upload_link so the user can add footage; then pass the "
+      + "starterPrompt as instructions and the researchContext to edit_video (or use them to plan render_edit_plan), citing only facts the sources support.",
+    inputSchema: z.object({ itemId: id }),
+  }, tool(({ itemId }) => startProjectFromTrend(user, itemId)));
   server.registerTool("estimate_cost", {
     description: "Credits for one job: \"autonomous\" (edit_video, our agent plans the cut), \"render\" (render_edit_plan, "
       + "you planned it) or \"analyze\" (analyze_media, one batch of up to 10 videos).",

@@ -35,3 +35,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-03 | [Homepage: Arctic night hero, real creator reels and the snow theme](2026-12-03-homepage.md) | Landing page, theme, header, media |
 | 2026-12-03 | [Editing studio: drag-and-drop media, prompt, live progress, versions](2026-12-03-editing-studio.md) | Project page, uploads, jobs UI |
 | 2026-12-03 | [Keenable trend monitor: catch breaking stories in a creator's niche first](2026-12-03-keenable-trend-monitor.md) | Keenable monitors, trends, MCP, dashboard (spec) |
+| 2026-12-03 | [Keenable trend radar: built (instant search, watches, Make a video, MCP tools)](2026-12-03-keenable-trend-radar.md) | `lib/keenable`, trend routes, Keenable webhook, MCP, store, dashboard |
