@@ -109,7 +109,7 @@ async function main() {
 
 main().catch((error: unknown) => {
   const message = error instanceof Error ? error.message : "";
-  const safeError = /^(Claude |FFmpeg could not|Media download failed|Could not sample|Face detection)/.test(message);
+  const safeError = /^(Claude |FFmpeg could not|Media download failed|Could not sample|Face detection|Editing progress callback)/.test(message);
   console.error(safeError ? message : "Editing failed. Check the input and confirm Node.js, FFmpeg, and FFprobe are available.");
   process.exitCode = 1;
 });

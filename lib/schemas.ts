@@ -59,6 +59,7 @@ export const editInput = z.object({
   researchContext: researchContext.optional(),
   maxCredits: z.number().int().positive().optional(),
   revisionOf: id.optional(),
+  sourceAssetId: id.optional(),
   /** Add the creator's saved style references to this edit. Defaults to true. */
   useStyleLibrary: z.boolean().optional(),
 });

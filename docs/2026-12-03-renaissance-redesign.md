@@ -4,11 +4,11 @@
 - **Author:** Christian
 - **Written with:** Claude Code
 - **Branch / PR:** pushed to `main`
-- **Area:** UI only: `app/globals.css`, `app/layout.tsx`, `app/icon.svg`, `components/brand/*`, `components/landing/*`, `components/home/*`, `components/app-shell.tsx`, `components/site-header.tsx`, `components/studio/studio.tsx` (colour only), `public/art/*`. No backend, API or data changes.
+- **Area:** UI only: `app/globals.css`, `app/layout.tsx`, `app/icon.svg`, `components/brand/*`, `components/landing/*`, `components/home/*`, `components/app-shell.tsx`, `components/site-header.tsx`, `components/studio/*.tsx` (colour only), `public/art/*`. No backend, API or data changes.
 
 ## Summary
 
-The whole site moves from the Arctic night look to a Renaissance workshop: plaster walls, warm ink type, fresco colours and gold-leaf details. The homepage opens on Michelangelo's two hands (the creator reaching out, the workshop reaching back), labelled "You: the idea" and "Atelier: the craft". The app uses the same palette; the studio stays the one dark room, now warm umber, so footage glows like a lit painting.
+The whole site moves from the Arctic night look to a Renaissance workshop: plaster walls, warm ink type, fresco colours and gold-leaf details. The homepage opens on Michelangelo's two hands (the creator reaching out, the workshop reaching back), labelled "You: the idea" and "Atelier: the craft". The app uses the same palette, including the studio, which is now light like the rest of the app.
 
 ## Why
 
@@ -21,7 +21,8 @@ Atelier is an artist's workshop, and the Creation of Adam is a direct picture of
 - **Logo** (`components/brand/logo.tsx`, `app/icon.svg`): the doorway arch in ink with the creator dot in gold.
 - **Ornaments** (`components/brand/ornaments.tsx`): `Meander` (Greek key band), `Column` (Ionic column) and `Laurel` (sprig), thin gold line SVGs using `currentColor`.
 - **Homepage:** `hero.tsx` is the painting itself: a full-screen crop of the Creation of Adam (`public/art/creation-hero.webp`) with the headline and buttons set in ink on the plaster sky, a light plaster wash behind the text, and a museum caption. The image and its hand labels ("You: the idea", "Atelier: the craft") share one wrapper that covers the screen and is shifted so the touch point (41.5% across, 73% down the image) stays centred; labels are positioned in image percentages so they stay on the hands at every width. Phones get a separate inset row of labels so nothing is clipped. `StudioShowcase` follows with a Greek key band and `StudioShowcase` (the studio window in a gilded frame). How it works uses Roman numerals on a gold track over a faint sheet of Leonardo's studies. `closing.tsx` is the School of Athens fading into the wall, with a plaque between two columns and a credits line for the paintings. `night-sky.tsx` and `horizon.tsx` were removed.
-- **App:** the shell drops the night theme; Home's banner is the near-touching fingers on plaster; the Projects page hangs Vermeer's *The Art of Painting*; the studio window and its landing copy use `bg-night` (umber) instead of hard-coded navy.
+- **Studio (light):** `studio.tsx`, `media-bin.tsx`, `monitor.tsx` and `direction-panel.tsx` moved from white-on-umber to the light palette: card surface, ink text, `border-border`/`border-input` lines, ink primary buttons, the empty preview stage in `bg-muted`, and only the rendered video on black. Errors use `text-destructive`. A new token, `--ochre` (`#85631f`, `text-ochre`), is the darker gold for progress percentages and low-balance text, because gold leaf is too faint on plaster.
+- **App:** the shell drops the night theme; Home's banner is the near-touching fingers on plaster; the Projects page hangs Vermeer's *The Art of Painting*; the homepage studio mock (`components/landing/studio-window.tsx`) is light like the real studio (card surface, ink text). It stands out through the gilded frame, a soft lifted shadow, a `bg-muted` stage behind the reels with a faint blur of the footage, and a gold ring on the edited reel. `ComparePlayer` takes `tone="light"` for this; the default is still dark. A dark umber and a walnut brown were tried and rejected as too heavy.
 - **Spacing:** landing sections use `py-14 sm:py-20`; gaps between headings, copy and demos were tightened across the studio, how-it-works, features (shorter sticky demo frame), before-after, pricing and closing sections.
 - **Images** (`public/art/`, WebP, about 1 MB in total): crops of the Creation of Adam, the School of Athens, Vermeer's *The Art of Painting* and a Leonardo study sheet. The 2.1 MB original upload was replaced by these crops.
 
@@ -48,6 +49,7 @@ None.
 
 ## Notes for the next agent
 
+- On light surfaces use `text-ochre` for gold text; keep `bg-lamp` for dots and progress bars.
 - Use `font-display` for headings and never add `font-bold` or `font-semibold` to it.
 - Use `Meander`, `Column` and `Laurel` sparingly; they're decoration (`aria-hidden`).
 - New paintings: check the licence on Commons first, crop away nudity, and compress to WebP into `public/art/`.
