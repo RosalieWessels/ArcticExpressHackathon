@@ -52,3 +52,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-03 | [Content gaps: what similar creators post that you don't, and what to post next](2026-12-03-content-gaps.md) | `lib/keenable/gaps.ts`, gaps routes and page, MCP, store |
 | 2026-12-03 | [Reference-driven captions and revision playback](2026-12-03-caption-reference-revisions.md) | Boat, jobs, Studio |
 | 2026-12-03 | [Roast panel: readable in the light studio](2026-12-03-roast-panel-light.md) | Studio roast panel |
+| 2026-12-03 | [Content gaps: the creator's own photo, and fewer missing photos](2026-12-03-gaps-creator-photo.md) | `lib/keenable/gaps.ts`, gaps page |

@@ -6,6 +6,7 @@ import { Check, Clapperboard, ExternalLink, Film, Heart, Link2, Search, X } from
 import { api, json, message } from "@/components/api";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { savePrefill } from "@/components/studio/prefill";
+import { imagesWanted } from "@/lib/keenable/gap-images";
 import type { GapAnalysis, GapIdea, GapPeer, GapPost, GapTopic, ResearchContext } from "@/types";
 import { GapGraph, peerKey, topicLinks, type GraphFocus } from "./gap-graph";
 import { displayHandle, engagement, formatCount, formatWhole, initials, shortDate, truncate } from "./format";
@@ -494,10 +495,10 @@ export function ContentGaps({ initialId }: { initialId?: string }) {
     return () => { cancelled = true; };
   }, [initialId]);
 
-  // Creator photos and reel thumbnails are looked up once per analysis, after it is on screen. Nothing waits on it,
-  // and if it fails the map keeps its initials.
+  // Creator photos and reel thumbnails are looked up after the analysis is on screen, and again on a later visit if
+  // some are still missing. Nothing waits on it, and if it fails the map keeps its initials.
   useEffect(() => {
-    if (!analysis || analysis.provider !== "keenable" || analysis.imagesAddedAt) return;
+    if (!analysis || !imagesWanted(analysis)) return;
     const id = analysis.id;
     if (photosRequested.current.has(id)) return;
     photosRequested.current.add(id);

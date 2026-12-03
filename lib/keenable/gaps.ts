@@ -4,6 +4,7 @@ import {
   type Page, type SearchResult,
 } from "keenable";
 import { AppError } from "@/lib/http";
+import { imagesWanted } from "@/lib/keenable/gap-images";
 import { cleanExcerpt } from "@/lib/keenable/trends";
 import { createProject } from "@/lib/projects";
 import { store } from "@/lib/projects/store";
@@ -585,6 +586,10 @@ async function runPipeline(keenable: Keenable, user: User, handle: string): Prom
   if (!profile || !profile.posts.length) {
     throw new AppError(404, `We couldn't read @${handle} on Instagram. Check the handle and that the profile is public.`);
   }
+  // Keenable returns the profile photo on some reads and not others; any of the three reads will do.
+  profile.image ??= [topicsRun, suggestRun]
+    .map((run) => (run.status === "fulfilled" ? run.value.results[0]?.image : undefined))
+    .find((image): image is string => Boolean(image && /^https:\/\//.test(image)));
   let vocabulary = nicheVocabulary(profile);
   const coined = coinedWords(profile);
   let raw = topicsRun.status === "fulfilled" ? readTopics(topicsRun.value.results[0]).filter((topic) => topic.name.split(/\s+/).length <= 8) : [];
@@ -907,38 +912,49 @@ const urlKey = (url: string) => url.replace(/^https?:\/\/(www\.)?/i, "").replace
 const isPostUrl = (url: string) => /instagram\.com\/(reel|reels|p)\//i.test(url);
 
 /**
- * Fills in similar creators' profile photos and reel thumbnails after the analysis, so the map appears first and the
- * pictures follow. Keenable returns a page's main image when it reads an Instagram profile (the photo) or a reel (its
- * thumbnail). Runs once per analysis (imagesAddedAt); missing pictures stay missing and the page shows initials.
+ * Fills in the creator's and similar creators' profile photos and reel thumbnails after the analysis, so the map appears
+ * first and the pictures follow. Keenable returns a page's main image when it reads an Instagram profile (the photo) or
+ * a reel (its thumbnail), but only on some reads: one batch of 8 profiles came back with 5 or 6 photos, a different set
+ * each time. So whatever is still missing after the first pass is asked for once more, and an analysis with a missing
+ * photo is looked up again on a later visit (imagesWanted). Pictures that stay missing show as initials.
  */
 export async function addGapImages(user: User, analysisId: string): Promise<GapAnalysis> {
   const analysis = await getGapAnalysis(user, analysisId);
-  if (analysis.imagesAddedAt) return analysis;
-  const keenable = analysis.provider === "keenable" ? client() : undefined;
+  if (!imagesWanted(analysis)) return analysis;
+  const keenable = client();
   const images = new Map<string, string>();
   if (keenable) {
+    const started = Date.now();
     const urls: string[] = [];
     const want = (url: string) => { if (urls.length < 32 && !urls.some((other) => urlKey(other) === urlKey(url))) urls.push(url); };
+    if (!analysis.profile.image) want(profileUrl(analysis.handle));
     for (const peer of analysis.peers) if (!peer.image) want(peer.url);
     // Reels shown first: ideas' proof, then each creator's best reels.
     for (const idea of analysis.ideas) for (const post of idea.proof) if (!post.image && isPostUrl(post.url)) want(post.url);
     for (const peer of analysis.peers) for (const post of peer.posts.slice(0, 3)) if (!post.image && isPostUrl(post.url)) want(post.url);
-    const chunks = Array.from({ length: Math.ceil(urls.length / 8) }, (_, index) => urls.slice(index * 8, index * 8 + 8));
-    const runs = await settle(chunks.map((chunk) => keenable.fetch(chunk, { maxChars: 500, maxAgeHours: 168 })), 25_000);
-    for (const page of fulfilled(runs).flatMap((response) => response.results)) {
-      if (!page.error && page.image && /^https:\/\//.test(page.image)) images.set(urlKey(page.url), page.image);
-    }
+    const pass = async (batch: string[], ms: number) => {
+      const chunks = Array.from({ length: Math.ceil(batch.length / 8) }, (_, index) => batch.slice(index * 8, index * 8 + 8));
+      const runs = await settle(chunks.map((chunk) => keenable.fetch(chunk, { maxChars: 500, maxAgeHours: 168 })), ms);
+      for (const page of fulfilled(runs).flatMap((response) => response.results)) {
+        if (!page.error && page.image && /^https:\/\//.test(page.image)) images.set(urlKey(page.url), page.image);
+      }
+    };
+    await pass(urls, 25_000);
+    const missing = urls.filter((url) => !images.has(urlKey(url)));
+    const left = 45_000 - (Date.now() - started);
+    if (missing.length && left > 5_000) await pass(missing, left);
+    debug("images", images.size, "of", urls.length, "in", Date.now() - started, "ms");
   }
   const withImage = (post: GapPost): GapPost => post.image || !images.has(urlKey(post.url)) ? post : { ...post, image: images.get(urlKey(post.url)) };
   const updated: GapAnalysis = {
     ...analysis,
+    profile: { ...analysis.profile, image: analysis.profile.image ?? images.get(urlKey(profileUrl(analysis.handle))) },
     peers: analysis.peers.map((peer) => ({ ...peer, image: peer.image ?? images.get(urlKey(peer.url)), posts: peer.posts.map(withImage) })),
     ideas: analysis.ideas.map((idea) => ({ ...idea, proof: idea.proof.map(withImage) })),
     topics: analysis.topics.map((topic) => ({ ...topic, posts: topic.posts.map(withImage) })),
     imagesAddedAt: new Date().toISOString(),
   };
   await store().saveGapAnalysis(updated);
-  debug("images", images.size, "of", analysis.peers.length, "peers and their reels");
   return updated;
 }
 
