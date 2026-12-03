@@ -24,7 +24,7 @@ import type { MediaAnalysis, User, VideoAsset } from "@/types";
 export const demoContactSheet = "/demo/contact-sheet.jpg";
 const mockDelayMs = 1500;
 
-async function ownedAsset(user: User, assetId: string) {
+export async function ownedAsset(user: User, assetId: string) {
   const asset = await store().getAsset(assetId);
   if (!asset) throw new AppError(404, "Asset not found.");
   // Style library videos belong to the creator's account rather than a project.

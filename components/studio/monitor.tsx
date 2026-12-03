@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Clapperboard, Download, RotateCcw, TriangleAlert } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode, type Ref } from "react";
 import { api, mediaUrl, message } from "@/components/api";
 import { cn } from "@/lib/utils";
 import type { EditPreview, JobRecord, JobStatus } from "@/types";
@@ -18,13 +18,17 @@ const steps: { status: JobStatus; label: string }[] = [
 
 export const isActive = (job: JobRecord) => job.event.status !== "completed" && job.event.status !== "failed";
 
-export function Monitor({ jobs, selectedId, hasFootage, onSelect, onRevise }: {
+export function Monitor({ jobs, selectedId, hasFootage, onSelect, onRevise, videoRef, roast }: {
   /** Newest first. */
   jobs: JobRecord[];
   selectedId?: string;
   hasFootage: boolean;
   onSelect: (jobId: string) => void;
   onRevise: (jobId: string) => void;
+  /** The player of a finished version, so other panels can show a moment in it. */
+  videoRef?: Ref<HTMLVideoElement>;
+  /** Shown under a finished version's actions: the roast panel. */
+  roast?: ReactNode;
 }) {
   const number = (job: JobRecord) => jobs.length - jobs.indexOf(job);
   const selected = jobs.find((job) => job.id === selectedId);
@@ -63,7 +67,7 @@ export function Monitor({ jobs, selectedId, hasFootage, onSelect, onRevise }: {
           </div>
         )}
         {selected?.event.status === "completed" && (videoUrl ? (
-          <video key={selected.id} src={videoUrl} controls playsInline
+          <video ref={videoRef} key={selected.id} src={videoUrl} controls playsInline
             onError={() => setPlayback({ jobId: selected.id, error: "This preview couldn’t play." })}
             className="max-h-[34rem] max-w-full rounded-xl bg-black shadow-[0_30px_70px_-35px_rgb(29_25_21/0.55)]" aria-label={`Version ${number(selected)}`} />
         ) : currentPlayback?.error ? (
@@ -98,6 +102,8 @@ export function Monitor({ jobs, selectedId, hasFootage, onSelect, onRevise }: {
           </div>
         </div>
       )}
+
+      {selected?.event.status === "completed" && roast}
 
       {jobs.length > 0 && (
         <div className="mt-5">

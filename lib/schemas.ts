@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { creditPackIds } from "@/lib/creem/catalog";
-import { jobStatuses, trendIntervals, trendSources } from "@/types";
+import { jobStatuses, roastHeats, trendIntervals, trendSources } from "@/types";
 import { captionColor, captionOptions, maxStyleReferences } from "@/worker/caption-plan";
 
 export const id = z.string().trim().min(1).max(120);
@@ -155,6 +155,13 @@ export const analyzeInput = z.object({
   projectId: id.optional().describe("The project whose videos to analyze. Omit to analyze only style library videos"),
   assetIds: z.array(id).min(1).max(10)
     .describe("Ready footage or reference assets from get_project, and saved style references from list_style_library"),
+});
+
+export const roastInput = z.object({
+  assetId: id.describe("The video to roast: a completed job ID (a version's video has its job's ID), or a footage, "
+    + "reference or style library asset ID"),
+  heat: z.enum(roastHeats).default("medium")
+    .describe("mild: supportive coach. medium: honest friend. extra-crispy: comedy roast"),
 });
 
 export const jobEventInput = z.object({
