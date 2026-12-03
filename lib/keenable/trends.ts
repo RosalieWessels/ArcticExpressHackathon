@@ -7,7 +7,7 @@ import { appUrl } from "@/lib/config";
 import { AppError } from "@/lib/http";
 import { createProject } from "@/lib/projects";
 import { store } from "@/lib/projects/store";
-import type { Project, ResearchContext, TrendInterval, TrendItem, TrendWatch, User } from "@/types";
+import { trendSources, type Project, type ResearchContext, type TrendInterval, type TrendItem, type TrendSettings, type TrendSource, type TrendWatch, type User } from "@/types";
 
 /** Watches one creator may keep at once. Keenable allows 100 active monitors per organization. */
 export const maxWatchesPerCreator = 3;
@@ -88,12 +88,16 @@ function sameStory(a: { words: Set<string>; names: Set<string> }, b: { words: Se
 
 const englishWords = new Set(["the", "and", "of", "to", "in", "is", "for", "with", "on", "that", "its", "it", "by", "as", "at", "an", "are", "from", "this"]);
 
-/** Rough check that a result is in English: Latin script and some common English words. */
-function looksEnglish(text: string) {
+/**
+ * Rough check that a result is in English: Latin script and some common English words. Social posts are
+ * short, so for them (`scriptOnly`) only the script is checked.
+ */
+function looksEnglish(text: string, scriptOnly = false) {
   const letters = text.match(/\p{L}/gu) ?? [];
   if (!letters.length) return false;
   const latin = letters.filter((letter) => /[A-Za-z]/.test(letter)).length;
   if (latin / letters.length < 0.9) return false;
+  if (scriptOnly) return true;
   const words = text.toLowerCase().split(/[^a-z]+/);
   return words.filter((word) => englishWords.has(word)).length >= 3;
 }
@@ -143,45 +147,145 @@ function keenableError(error: unknown): never {
  * Fresh headlines for a niche from the last 24 hours, newest first. No monitor needed, so the
  * creator sees stories the moment they enter a niche. Items are stored so a project can start from one.
  */
-export async function findBreakingNews(user: User, niche: string): Promise<TrendItem[]> {
+export async function getTrendSettings(user: User): Promise<TrendSettings> {
+  return (await store().getTrendSettings(user.id)) ?? { sources: [...trendSources] };
+}
+
+export async function saveTrendSettings(user: User, settings: TrendSettings): Promise<TrendSettings> {
+  await store().saveTrendSettings(user.id, settings);
+  return settings;
+}
+
+/**
+ * Fresh headlines for a niche from the creator's sources (web news, research, social platforms), newest
+ * first and grouped by story. No monitor needed, so the creator sees stories the moment they enter a niche.
+ * Items are stored so a project can start from one.
+ */
+export async function findBreakingNews(user: User, niche: string, sources?: TrendSource[]): Promise<TrendItem[]> {
   const keenable = client();
-  const items = keenable ? await searchKeenable(keenable, user, niche) : mockItems(user, niche);
+  const chosen = sources ?? (await getTrendSettings(user)).sources;
+  const items = keenable ? await searchKeenable(keenable, user, niche, chosen) : mockItems(user, niche);
   await store().saveTrendItems(items);
   return items;
 }
 
-/** `watchId` stores the results as that watch's items (used to fill a new watch's feed). */
-async function searchKeenable(keenable: Keenable, user: User, niche: string, watchId?: string): Promise<TrendItem[]> {
-  // `publishedAfter` takes a date, so "yesterday" covers at least the last 24 hours.
-  const since = new Date(Date.now() - 24 * 3600_000).toISOString().slice(0, 10);
-  try {
-    const response = await keenable.search(nicheQuery(niche), {
-      publishedAfter: since, maxResults: 20, snippetMaxLength: 800, objective: objective(niche),
-    });
-    const foundAt = new Date().toISOString();
-    const cutoff = new Date(Date.now() - 24 * 3600_000).toISOString();
-    const items = response.results
-      .filter(({ url, publishedAt, title, snippet }) => /^https?:\/\//i.test(url) && (!publishedAt || publishedAt >= cutoff)
-        && looksEnglish(`${title} ${snippet?.slice(0, 400) ?? ""}`))
-      .map((result): TrendItem => ({
-        id: itemId(user.id, watchId ?? "search", result.url),
-        ownerId: user.id,
-        watchId,
-        fromSearch: watchId ? true : undefined,
-        niche,
-        title: (result.title || result.url).slice(0, 300),
-        url: result.url,
-        source: hostname(result.url),
-        publishedAt: pastOnly(result.publishedAt),
-        excerpt: cleanExcerpt(result.snippet, result.title),
-        foundAt,
-        provider: "keenable",
-      }))
-      .sort((a, b) => (b.publishedAt ?? "").localeCompare(a.publishedAt ?? ""));
-    return groupStories(items).slice(0, 10);
-  } catch (error) {
-    keenableError(error);
+const socialSites: Record<Exclude<TrendSource, "news" | "research">, string> = {
+  instagram: "instagram.com", tiktok: "tiktok.com", x: "x.com", youtube: "youtube.com",
+};
+const researchSites = ["arxiv.org", "huggingface.co"];
+/** Kept out of "Web news", so news stays news; each platform has its own source. */
+const socialPlatforms = [...Object.values(socialSites), "twitter.com", "facebook.com", "pinterest.com", "threads.net"];
+
+/** Which source a URL belongs to, for monitor results. */
+function sourceOf(url: string, fallback?: TrendSource): TrendSource | undefined {
+  const host = hostname(url);
+  const matches = (site: string) => host === site || host.endsWith(`.${site}`);
+  for (const [source, site] of Object.entries(socialSites)) if (matches(site)) return source as TrendSource;
+  if (matches("twitter.com")) return "x";
+  if (researchSites.some(matches)) return "research";
+  return fallback;
+}
+
+interface SourcePlan {
+  source: TrendSource;
+  query: string;
+  site?: string;
+  excludeDomains?: string[];
+  /** How far back to look. Social and research posts are dated less precisely than news. */
+  hours: number;
+  maxResults: number;
+  /** Items kept from this plan before merging, so one source can't crowd out the others. */
+  keep: number;
+}
+
+function sourcePlans(niche: string, sources: TrendSource[]): SourcePlan[] {
+  return sources.flatMap((source): SourcePlan[] => {
+    if (source === "news") return [{ source, query: nicheQuery(niche), excludeDomains: socialPlatforms, hours: 24, maxResults: 20, keep: 10 }];
+    if (source === "research") return researchSites.map((site) => ({ source, query: niche, site, hours: 72, maxResults: 6, keep: 3 }));
+    return [{ source, query: source === "youtube" ? `${niche} shorts` : niche, site: socialSites[source], hours: 48, maxResults: 8, keep: 4 }];
+  });
+}
+
+const isSocial = (source: TrendSource) => source !== "news" && source !== "research";
+
+/** A headline from a post's text: the first sentence, without the "likes, comments - user on date:" prefix. */
+function headlineFromText(text: string | null | undefined) {
+  const clean = cleanExcerpt(text, "", 400)?.replace(/^…/, "")
+    .replace(/^[\d.,]+[KkMm]? likes?,.*?\bon [A-Z][a-z]+ \d{1,2}, \d{4}:\s*"?/, "")
+    .replace(/^.{1,80}? on X: ["“]?/, "").trim();
+  if (!clean) return undefined;
+  const sentence = clean.match(/^.{20,}?[.!?](?=\s|$)/)?.[0] ?? clean;
+  return sentence.length > 140 ? `${sentence.slice(0, 140).replace(/\s+\S*$/, "")}…` : sentence;
+}
+
+/** Social page titles name the account, not the story: use the post's text as the headline and keep the account as author. */
+function socialTitle(rawTitle: string, text: string | null | undefined) {
+  // X: 'Name on X: "post text"'
+  const onX = rawTitle.match(/^(.{1,80}?) on X: ["“]?(.+?)["”]?$/);
+  if (onX) return { title: onX[2].length > 140 ? `${onX[2].slice(0, 140).replace(/\s+\S*$/, "")}…` : onX[2], author: onX[1] };
+  // Instagram posts: 'Name | caption'
+  const piped = rawTitle.match(/^([^|]{2,60}) \| (.{10,})$/);
+  if (piped && !/TikTok|YouTube|Instagram/i.test(piped[2])) {
+    return { title: piped[2].length > 140 ? `${piped[2].slice(0, 140).replace(/\s+\S*$/, "")}…` : piped[2], author: piped[1].trim() };
   }
+  const accountTitle = /@\w|•\s*(Instagram|TikTok)|\son X$/i.test(rawTitle);
+  if (accountTitle) {
+    const author = rawTitle.replace(/\s*[•|]\s*(Instagram|TikTok).*$/i, "").replace(/\s+on X$/i, "").trim() || undefined;
+    return { title: headlineFromText(text) ?? rawTitle, author };
+  }
+  const title = rawTitle.replace(/\s*[|•-]\s*(TikTok|Instagram|YouTube)(\s.*)?$/i, "").trim();
+  return { title: title || headlineFromText(text) || rawTitle, author: undefined };
+}
+
+interface PageLike { url: string; title?: string | null; text?: string | null; publishedAt?: string | null }
+
+/** The parts of a `TrendItem` that come from one Keenable page, shaped for its source. */
+function pageFields(page: PageLike, source: TrendSource | undefined) {
+  const raw = (page.title || page.url).trim();
+  const { title, author } = source && isSocial(source) ? socialTitle(raw, page.text) : { title: raw, author: undefined };
+  return {
+    title: title.slice(0, 300),
+    author,
+    url: page.url,
+    source: hostname(page.url),
+    sourceType: source,
+    publishedAt: pastOnly(page.publishedAt),
+    // X post text starts with 'Name on X: "', which repeats the author and the headline.
+    excerpt: cleanExcerpt(source === "x" ? page.text?.replace(/^.{1,80}? on X: ["“]?/, "") : page.text, title),
+  };
+}
+
+/** One search per source plan, in parallel. `watchId` stores the results as that watch's items. */
+async function searchKeenable(keenable: Keenable, user: User, niche: string, sources: TrendSource[], watchId?: string): Promise<TrendItem[]> {
+  const foundAt = new Date().toISOString();
+  const runs = await Promise.allSettled(sourcePlans(niche, sources).map(async (plan) => {
+    // `publishedAfter` takes a date; the exact window is applied to the returned timestamps.
+    const cutoff = new Date(Date.now() - plan.hours * 3600_000).toISOString();
+    const response = await keenable.search(plan.query, {
+      publishedAfter: cutoff.slice(0, 10), maxResults: plan.maxResults, snippetMaxLength: 800, objective: objective(niche),
+      ...(plan.site ? { site: plan.site } : {}), ...(plan.excludeDomains ? { excludeDomains: plan.excludeDomains } : {}),
+    });
+    let results = response.results.filter(({ url, publishedAt, title, snippet }) => /^https?:\/\//i.test(url)
+      && (!publishedAt || publishedAt >= cutoff) && looksEnglish(`${title} ${snippet?.slice(0, 400) ?? ""}`, isSocial(plan.source)));
+    // YouTube Shorts: prefer shorts when the search found any.
+    if (plan.source === "youtube" && results.some(({ url }) => url.includes("/shorts/"))) results = results.filter(({ url }) => url.includes("/shorts/"));
+    return results.map((result): TrendItem => ({
+      id: itemId(user.id, watchId ?? "search", result.url),
+      ownerId: user.id,
+      watchId,
+      fromSearch: watchId ? true : undefined,
+      niche,
+      ...pageFields({ ...result, text: result.snippet }, plan.source),
+      foundAt,
+      provider: "keenable",
+    })).slice(0, plan.keep);
+  }));
+  const failed = runs.find((run): run is PromiseRejectedResult => run.status === "rejected");
+  if (failed && runs.every((run) => run.status === "rejected")) keenableError(failed.reason);
+  const items = runs.flatMap((run) => run.status === "fulfilled" ? run.value : [])
+    .sort((a, b) => (b.publishedAt ?? "").localeCompare(a.publishedAt ?? ""));
+  const unique = items.filter((item, index) => items.findIndex((other) => other.url === item.url) === index);
+  return groupStories(unique).slice(0, 24);
 }
 
 function mockItems(user: User, niche: string, watchId?: string): TrendItem[] {
@@ -206,6 +310,7 @@ function mockItems(user: User, niche: string, watchId?: string): TrendItem[] {
       importance: story.importance,
       sameStory: story.sameStory,
       foundAt: new Date(now - index * 1000).toISOString(),
+      sourceType: "news" as const,
       provider: "mock" as const,
     };
   });
@@ -261,13 +366,28 @@ export async function listTrendWatches(user: User): Promise<TrendWatch[]> {
 }
 
 /** Creates a Keenable search monitor for the niche, starts its first run now and saves the watch. */
-export async function createTrendWatch(user: User, input: { niche: string; interval: TrendInterval }): Promise<TrendWatch> {
+/**
+ * What a watch's Keenable monitor searches. With web news it searches the whole web; otherwise only the
+ * chosen platforms and research sites.
+ */
+function monitorSearch(niche: string, sources: TrendSource[]) {
+  if (sources.includes("news")) {
+    const social = sources.filter(isSocial);
+    return { query: nicheQuery(niche), excludeDomains: socialPlatforms.filter((site) => !social.some((source) => socialSites[source as keyof typeof socialSites] === site)) };
+  }
+  const includeDomains = sources.flatMap((source) => source === "research" ? researchSites : [socialSites[source as keyof typeof socialSites]]);
+  return { query: niche, includeDomains };
+}
+
+export async function createTrendWatch(user: User, input: { niche: string; interval: TrendInterval; sources?: TrendSource[] }): Promise<TrendWatch> {
   const existing = await store().listTrendWatches(user.id);
   if (existing.length >= maxWatchesPerCreator) {
     throw new AppError(409, `You can watch up to ${maxWatchesPerCreator} niches. Delete one to add another.`);
   }
   const id = randomUUID();
-  const base = { id, ownerId: user.id, niche: input.niche, query: nicheQuery(input.niche), interval: input.interval, createdAt: new Date().toISOString() };
+  const sources = input.sources ?? (await getTrendSettings(user)).sources;
+  const search = monitorSearch(input.niche, sources);
+  const base = { id, ownerId: user.id, niche: input.niche, query: search.query, interval: input.interval, sources, createdAt: new Date().toISOString() };
   const keenable = client();
   if (!keenable) {
     const watch: TrendWatch = { ...base, keenableMonitorId: `mock-${id}`, status: "active", provider: "mock" };
@@ -280,7 +400,7 @@ export async function createTrendWatch(user: User, input: { niche: string; inter
   try {
     monitor = await keenable.monitors.create({
       name: `Creator Studio: ${input.niche}`.slice(0, 200),
-      search: { query: base.query, maxResults: 20 },
+      search: { ...search, maxResults: 20 },
       schedule: { type: "interval", value: input.interval },
       ...(hook ? { webhook: { url: hook } } : {}),
       metadata: { app: appTag, userId: user.id, watchId: id },
@@ -303,7 +423,7 @@ export async function createTrendWatch(user: User, input: { niche: string; inter
   // no results. Fill the feed with the last 24 hours now, so the creator sees stories right away.
   await keenable.monitors.trigger(monitor.id).catch(() => undefined);
   try {
-    await store().saveTrendItems(await searchKeenable(keenable, user, input.niche, id));
+    await store().saveTrendItems(await searchKeenable(keenable, user, input.niche, sources, id));
   } catch {
     // The watch works without the head start; its monitor brings new stories on the next runs.
   }
@@ -346,20 +466,17 @@ export async function deleteTrendWatch(user: User, watchId: string) {
 const lastPolled = new Map<string, number>();
 
 function monitorItem(watch: TrendWatch, result: MonitorResult): TrendItem {
+  const source = sourceOf(result.url, watch.sources?.includes("news") ? "news" : undefined);
   return {
     id: itemId(watch.ownerId, watch.id, result.url),
     ownerId: watch.ownerId,
     watchId: watch.id,
     niche: watch.niche,
-    title: (result.title || result.url).slice(0, 300),
-    url: result.url,
+    ...pageFields({ url: result.url, title: result.title, text: result.text ?? result.summary, publishedAt: result.publishedAt }, source),
     summary: result.summary ?? undefined,
-    source: hostname(result.url),
     image: result.image ?? undefined,
-    publishedAt: pastOnly(result.publishedAt),
     importance: result.importance ?? undefined,
     sameStory: result.sameStory,
-    excerpt: cleanExcerpt(result.text, result.title ?? ""),
     foundAt: result.matchedAt ?? new Date().toISOString(),
     provider: "keenable",
   };

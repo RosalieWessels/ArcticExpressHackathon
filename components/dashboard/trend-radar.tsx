@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Clapperboard, ExternalLink, Pause, Play, Radar, RefreshCw, Search, Trash2 } from "lucide-react";
 import { api, json, message } from "@/components/api";
 import { Button } from "@/components/ui/button";
-import { trendIntervals, type TrendInterval, type TrendItem, type TrendWatch } from "@/types";
+import {
+  trendIntervals, trendSources, type TrendInterval, type TrendItem, type TrendSettings, type TrendSource, type TrendWatch,
+} from "@/types";
 
 const exampleNiches = ["Tech", "AI", "Machine learning", "Startups", "Science"];
 
@@ -15,6 +17,37 @@ const intervalLabels: Record<TrendInterval, string> = {
   "6h": "Every 6 hours",
   "1d": "Daily",
 };
+
+/** Names for the Sources setting and the watches list. */
+const sourceLabels: Record<TrendSource, string> = {
+  news: "Web news",
+  research: "Research",
+  instagram: "Instagram",
+  tiktok: "TikTok",
+  x: "X",
+  youtube: "YouTube Shorts",
+};
+
+/** Short platform badges on a headline. */
+const sourceBadges: Record<TrendSource, string> = {
+  news: "News",
+  research: "Research",
+  instagram: "Instagram",
+  tiktok: "TikTok",
+  x: "X",
+  youtube: "YouTube",
+};
+
+const sourceHints: Partial<Record<TrendSource, string>> = {
+  research: "papers and model releases",
+};
+
+const sourceGroups: { label: string; sources: TrendSource[] }[] = [
+  { label: "Web", sources: ["news", "research"] },
+  { label: "Social", sources: ["instagram", "tiktok", "x", "youtube"] },
+];
+
+const socialSources = new Set<TrendSource>(["instagram", "tiktok", "x", "youtube"]);
 
 /** How often watched items are refreshed while the page is visible. */
 const refreshMs = 60_000;
@@ -66,6 +99,9 @@ function Headline({ item, now, pending, onMakeVideo }: {
   const blurb = item.summary || (item.excerpt ? truncate(item.excerpt) : "");
   const importance = importanceLabel(item.importance);
   const when = timeAgo(item.publishedAt ?? item.foundAt, now);
+  const host = item.source.replace(/^www\./, "");
+  // A social post's host (instagram.com, x.com) repeats the platform badge, so the author replaces it.
+  const showHost = !item.author || !item.sourceType || !socialSources.has(item.sourceType);
   return (
     <li className="trend-headline">
       <div className="trend-headline-body">
@@ -75,13 +111,17 @@ function Headline({ item, now, pending, onMakeVideo }: {
         </a>
         {blurb && <p className="trend-summary">{blurb}</p>}
         <div className="trend-meta">
-          <span>{item.source.replace(/^www\./, "")}</span>
+          {item.sourceType && <span className={`trend-badge trend-platform trend-platform-${item.sourceType}`}>
+            <span className="sr-only">Source: </span>{sourceBadges[item.sourceType]}
+          </span>}
+          {showHost && <span>{host}</span>}
+          {item.author && <span className="trend-author">by {item.author}</span>}
           {when && <span>{item.publishedAt ? when : `found ${when}`}</span>}
           {importance && <span className={`trend-badge trend-importance-${importance.toLowerCase()}`}>
             <span className="sr-only">Importance: </span>{importance}
           </span>}
           {(item.sameStory ?? 0) > 0 && <span>+{item.sameStory} outlet{item.sameStory === 1 ? "" : "s"}</span>}
-          {item.fromSearch && <span className="trend-badge" title="Found when you started this watch; new stories get an importance score">Last 24 h</span>}
+          {item.fromSearch && <span className="trend-badge" title="Found when you started this watch. New stories get an importance score.">Recent</span>}
           {item.provider === "mock" && <span className="trend-badge" title="Sample data: no Keenable key is set">Demo</span>}
         </div>
       </div>
@@ -95,7 +135,7 @@ function Headline({ item, now, pending, onMakeVideo }: {
 }
 
 /**
- * Trend radar: instant search over the last 24 hours plus standing Keenable watches per niche.
+ * Trend radar: instant search over the creator's chosen sources plus standing Keenable watches per niche.
  * Functional first version; Christian owns the final design.
  */
 export function TrendRadar() {
@@ -120,6 +160,57 @@ export function TrendRadar() {
 
   const [makingId, setMakingId] = useState("");
   const [makeError, setMakeError] = useState("");
+
+  const [sources, setSources] = useState<TrendSource[]>();
+  const [sourcesError, setSourcesError] = useState("");
+  /** Last sources the server confirmed, to revert to when a save fails. */
+  const savedSources = useRef<TrendSource[]>([]);
+  /** Counts saves so only the latest one updates or reverts the checkboxes. */
+  const saveCount = useRef(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    api<TrendSettings>("/api/trends/settings")
+      .then((settings) => {
+        if (cancelled) return;
+        savedSources.current = settings.sources;
+        setSources(settings.sources);
+      })
+      .catch((failure) => {
+        if (cancelled) return;
+        setSourcesError(`Could not load your sources: ${message(failure)}`);
+        setSources((current) => current ?? []);
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  async function toggleSource(source: TrendSource, checked: boolean) {
+    const current = sources ?? [];
+    const next = checked
+      ? trendSources.filter((value) => value === source || current.includes(value))
+      : current.filter((value) => value !== source);
+    if (next.length === 0) {
+      setSourcesError("Choose at least one source.");
+      return;
+    }
+    const attempt = ++saveCount.current;
+    setSources(next);
+    setSourcesError("");
+    try {
+      const saved = await api<TrendSettings | undefined>("/api/trends/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sources: next }),
+      });
+      const confirmed = saved?.sources?.length ? saved.sources : next;
+      savedSources.current = confirmed;
+      if (attempt === saveCount.current) setSources(confirmed);
+    } catch (failure) {
+      if (attempt !== saveCount.current) return;
+      setSources(savedSources.current);
+      setSourcesError(`Could not save your sources: ${message(failure)}`);
+    }
+  }
 
   const loadWatched = useCallback(async () => {
     setRefreshing(true);
@@ -195,7 +286,9 @@ export function TrendRadar() {
     try {
       const created = await api<TrendWatch>("/api/trends/watches", json({ niche: value, interval: watchInterval }));
       setWatches((current) => [created, ...(current ?? []).filter((item) => item.id !== created.id)]);
-      setWatchNotice(`Watching "${created.niche}". The first results can take a few minutes.`);
+      setWatchNotice(`Watching "${created.niche}". New stories show up below as they break.`);
+      // The server seeds a new watch with current headlines, so show them right away.
+      await Promise.all([loadWatched(), loadWatches()]);
     } catch (failure) {
       setWatchError(message(failure));
     } finally {
@@ -248,6 +341,8 @@ export function TrendRadar() {
     }
   }
 
+  const onlyOneSource = sources?.length === 1;
+
   const headline = (item: TrendItem) => (
     <Headline key={item.id} item={item} now={now} pending={makingId === item.id}
       onMakeVideo={(target) => void makeVideo(target)} />
@@ -271,6 +366,30 @@ export function TrendRadar() {
               onClick={() => setNiche(example)}>{example}</button>
           ))}
         </div>
+        <fieldset className="trend-sources" aria-describedby={onlyOneSource ? "trend-sources-hint" : undefined}>
+          <legend>Sources</legend>
+          {sourceGroups.map((group) => (
+            <div key={group.label} className="trend-source-group" role="group" aria-label={group.label}>
+              <span className="trend-source-group-label" aria-hidden="true">{group.label}</span>
+              {group.sources.map((source) => {
+                const checked = sources?.includes(source) ?? false;
+                const last = checked && onlyOneSource;
+                return (
+                  <label key={source} className="trend-source" title={last ? "Choose at least one source." : undefined}>
+                    <input type="checkbox" checked={checked} disabled={!sources || last}
+                      onChange={(event) => void toggleSource(source, event.target.checked)} />
+                    <span>{sourceLabels[source]}
+                      {sourceHints[source] && <small className="trend-source-hint"> ({sourceHints[source]})</small>}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          ))}
+          {!sources && <small className="muted">Loading sources…</small>}
+          {onlyOneSource && <small id="trend-sources-hint" className="muted trend-source-note">Choose at least one source.</small>}
+        </fieldset>
+        {sourcesError && <p role="alert" className="error">{sourcesError}</p>}
         <div className="trend-actions">
           <Button disabled={searching}><Search size={16} aria-hidden="true" />{searching ? "Searching…" : "Find stories"}</Button>
           <label className="trend-interval">
@@ -290,10 +409,10 @@ export function TrendRadar() {
 
       <div aria-live="polite" aria-busy={searching}>
         {searchError && <p role="alert" className="error">{searchError}</p>}
-        {searching && <p className="muted">Searching the last 24 hours…</p>}
+        {searching && <p className="muted">Searching your sources…</p>}
         {!searching && results && (
           <>
-            <h3>Last 24 hours in &ldquo;{results.niche}&rdquo;</h3>
+            <h3>Fresh in &ldquo;{results.niche}&rdquo;</h3>
             {results.items.length === 0
               ? <p className="muted">No fresh stories found for this niche. Try a broader term.</p>
               : <ul className="item-list trend-list">{results.items.map(headline)}</ul>}
@@ -314,8 +433,13 @@ export function TrendRadar() {
                   <div>
                     <strong>{item.niche}</strong>
                     <small className="trend-meta">
-                      <span className={`trend-badge trend-status-${item.status}`}>{item.status}</span>
+                      <span className={`trend-badge trend-status trend-status-${item.status}`}>{item.status}</span>
                       <span>{intervalLabels[item.interval]}</span>
+                      {item.sources && item.sources.length > 0 && (
+                        <span className="trend-watch-sources">
+                          <span className="sr-only">Sources: </span>{item.sources.map((source) => sourceLabels[source]).join(", ")}
+                        </span>
+                      )}
                       {item.status === "active" && item.nextRunAt && <span>Next check {timeUntil(item.nextRunAt, now)}</span>}
                       {item.provider === "mock" && <span className="trend-badge">Demo</span>}
                     </small>

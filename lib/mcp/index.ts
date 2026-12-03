@@ -16,7 +16,7 @@ import { createCreatorProfile, createProject, getProject, listCreatorProfiles, r
 import { store } from "@/lib/projects/store";
 import {
   analyzeInput, checkoutInput, createProjectInput, editInput, editPlan, id, libraryLinkInput, niche, referenceLinkInput, saveStyleInput, topic,
-  trendInterval, uploadInput,
+  trendInterval, trendSourceList, uploadInput,
 } from "@/lib/schemas";
 import { createUpload } from "@/lib/storage";
 import { addReferenceLink } from "@/lib/storage/links";
@@ -136,15 +136,18 @@ export function createMcpServer(user: User) {
   server.registerTool("research_topic", { description: "Find supporting sources for a story topic.", inputSchema: z.object({ topic }) },
     tool((input) => researchTopic(input.topic)));
   server.registerTool("find_breaking_news", {
-    description: "Search fresh headlines for a niche (for example \"AI\") from the last 24 hours, newest first, with source and URL. "
+    description: "Search fresh headlines for a niche (for example \"AI\", or a description in the creator's own words), newest first and "
+      + "grouped by story, with source, platform (sourceType) and URL. sources picks where to look: news (web news, last 24 h), research "
+      + "(arXiv and Hugging Face), instagram, tiktok, x, youtube (Shorts); omit it to use the creator's saved settings. "
       + "Each item's id can be passed to start_project_from_trend. provider \"mock\" means demo headlines, not real news.",
-    inputSchema: z.object({ niche }),
-  }, tool(({ niche }) => findBreakingNews(user, niche)));
+    inputSchema: z.object({ niche, sources: trendSourceList.optional() }),
+  }, tool(({ niche, sources }) => findBreakingNews(user, niche, sources)));
   server.registerTool("watch_niche", {
     description: "Create a standing Keenable monitor that checks a niche for new stories on a schedule (interval 30m, 1h, 6h or 1d; default 1h). "
       + `At most ${maxWatchesPerCreator} watches per creator, and the first results can take a few minutes; read them with get_trends. `
       + "Each watch costs the team Keenable credits, so only call this when the user asks to keep watching a niche; for a one-off look, use find_breaking_news.",
-    inputSchema: z.object({ niche, interval: trendInterval.default("1h") }),
+    inputSchema: z.object({ niche, interval: trendInterval.default("1h"), sources: trendSourceList.optional()
+      .describe("Where to watch: news, research, instagram, tiktok, x, youtube. Defaults to the creator's saved settings.") }),
   }, tool((input) => createTrendWatch(user, input)));
   server.registerTool("list_trend_watches", {
     description: "List the creator's trend watches (watch id, niche, interval, status, next run, and why a monitor was disabled, if it was).",

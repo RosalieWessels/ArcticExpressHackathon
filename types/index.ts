@@ -277,6 +277,16 @@ export interface JobRecord {
   plan?: EditPlan;
 }
 
+/** Where trend radar stories come from: web news, research papers and releases, or one social platform. */
+export const trendSources = ["news", "research", "instagram", "tiktok", "x", "youtube"] as const;
+export type TrendSource = (typeof trendSources)[number];
+
+/** A creator's trend radar settings. */
+export interface TrendSettings {
+  /** At least one. Used by instant search and by new watches. */
+  sources: TrendSource[];
+}
+
 /** How often a trend watch's Keenable monitor runs. */
 export const trendIntervals = ["30m", "1h", "6h", "1d"] as const;
 export type TrendInterval = (typeof trendIntervals)[number];
@@ -293,6 +303,8 @@ export interface TrendWatch {
   /** What we send Keenable, e.g. "breaking news in AI, machine learning". */
   query: string;
   interval: TrendInterval;
+  /** Sources this watch covers, from the creator's settings when it was created. Missing on older watches: all web. */
+  sources?: TrendSource[];
   keenableMonitorId: string;
   status: "active" | "paused" | "disabled";
   disabledReason?: string;
@@ -324,6 +336,10 @@ export interface TrendItem {
   sameStory?: number;
   /** Seeded from instant search when the watch was created (no importance score yet). */
   fromSearch?: boolean;
+  /** Where the story came from. Missing on monitor results from an unrestricted watch. */
+  sourceType?: TrendSource;
+  /** For social posts: the account that posted, e.g. "Ajay Yadav (@thevibefounder)". */
+  author?: string;
   /** Page text excerpt, used as research when a project starts from the item. */
   excerpt?: string;
   foundAt: string;
