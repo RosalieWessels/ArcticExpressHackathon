@@ -43,3 +43,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-03 | [Trend radar sources: web news, research, Instagram, TikTok, X and YouTube Shorts](2026-12-03-trend-radar-sources.md) | `lib/keenable`, trend settings route, MCP, store, dashboard |
 | 2026-12-03 | [Welcome credits: 500 instead of 40](2026-12-03-welcome-credits-500.md) | Config, Creem wallet, landing pricing |
 | 2026-12-03 | [Rename to Atelier, with the doorway logo](2026-12-03-atelier-brand.md) | Brand, logo, header, titles |
+| 2026-12-03 | [App home, sidebar shell, unified Ideas and the night theme](2026-12-03-app-home-and-ideas.md) | App shell, home, ideas, account, studio |

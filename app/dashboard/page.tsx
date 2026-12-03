@@ -1,5 +1,5 @@
-import { Dashboard } from "@/components/dashboard/dashboard";
-export const metadata = { title: "Projects" };
+import { Home } from "@/components/home/home";
+export const metadata = { title: "Home" };
 export default function DashboardPage() {
-  return <Dashboard />;
+  return <Home />;
 }
