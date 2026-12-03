@@ -79,7 +79,9 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
         if (next.jobs.some(isActive) || next.assets.some((asset) => asset.sourceUrl && !asset.ready && !asset.error)) timer = setTimeout(refresh, 1000);
         else loadBilling();
       } catch (failure) {
-        if (!cancelled) setError(message(failure));
+        if (cancelled) return;
+        setError(message(failure));
+        if (hasActive || hasImports) timer = setTimeout(refresh, 2500);
       }
     }
     void refresh();
@@ -103,6 +105,9 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
   // Load the playable URL once the selected version is done.
   const selected = data?.jobs.find((job) => job.id === selectedId);
   const selectedDone = selected?.event.status === "completed";
+  const retryClip = selected?.event.status === "failed" && !revisionOf
+    ? data?.assets.find((asset) => asset.id === selected.sourceAssetId && asset.ready)
+    : undefined;
   useEffect(() => {
     if (!selectedId || !selectedDone || videoUrls[selectedId]) return;
     api<{ url: string }>(`/api/jobs/${selectedId}/video`)
@@ -120,7 +125,7 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
     if (!type) return patchUpload(key, { status: "failed", error: "Use MP4, MOV or WebM." });
     if (file.size > maxUploadBytes) return patchUpload(key, { status: "failed", error: `Larger than ${Math.round(maxUploadBytes / 1024 ** 2)} MB.` });
 
-    const preview = captureThumbnail(file).then((result) => { if (result.thumb) patchUpload(key, { thumb: result.thumb }); return result; });
+    const preview = captureThumbnail(file);
     try {
       const ticket = await api<{ asset: VideoAsset; uploadUrl: string; headers: Record<string, string> }>("/api/uploads", json({
         projectId, filename: file.name, contentType: type, kind: role === "reference" ? "reference" : "footage",
@@ -131,8 +136,7 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
         role !== "reference" && autoEditCredits !== undefined
           ? json({ instructions: revisionOf ? undefined : prompt.trim(), useStyleLibrary })
           : { method: "POST" });
-      const { thumb, duration } = await preview;
-      rememberMeta(asset.id, { role, thumb, duration });
+      rememberMeta(asset.id, { role });
       setUploads((current) => current.filter((upload) => upload.key !== key));
       setData((current) => current && {
         ...current,
@@ -140,6 +144,10 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
         jobs: job ? [job, ...current.jobs.filter((entry) => entry.id !== job.id)] : current.jobs,
       });
       if (job) setSelectedId(job.id);
+      void preview.then((frame) => {
+        const current = metaRef.current[asset.id];
+        if (current) rememberMeta(asset.id, { ...current, ...frame });
+      });
     } catch (failure) {
       patchUpload(key, { status: "failed", error: message(failure) });
     }
@@ -176,7 +184,7 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
       const broll = footage.filter((asset) => meta[asset.id]?.role === "broll").map((asset) => asset.filename);
       const clips = footage.filter((asset) => meta[asset.id]?.role !== "broll").map((asset) => asset.filename);
       // The API has no B-roll field yet, so the roles travel in the brief.
-      const roles = broll.length
+      const roles = !retryClip && broll.length
         ? `\n\nMain clips: ${clips.join(", ") || "none"}. B-roll: ${broll.join(", ")}. Use the B-roll as cutaways over the main clips.`
         : "";
       const job = await api<JobRecord>("/api/jobs", json({
@@ -185,6 +193,7 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
         script: input.script,
         researchContext: input.researchContext,
         revisionOf,
+        sourceAssetId: retryClip?.id,
         useStyleLibrary,
       }));
       setData((current) => current && { ...current, jobs: [job, ...current.jobs.filter((entry) => entry.id !== job.id)] });
@@ -266,6 +275,7 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
             </section>
 
             <aside aria-label="Direction" className="p-5 lg:border-l lg:border-border">
+              {retryClip && <p className="mb-4 truncate text-sm text-muted-foreground">Retrying {retryClip.filename}</p>}
               <DirectionPanel
                 revising={revisingNumber}
                 styleName={styleName}
