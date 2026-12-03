@@ -308,11 +308,6 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
           <aside aria-label="Media" className="surface flex min-w-0 flex-col">
             <PanelHeader title="Media" description="Footage, cutaways and style references." />
             <div className="flex flex-1 flex-col p-4">
-              {autoEditCredits !== undefined && (
-                <p className="mb-4 rounded-md border border-lamp/30 bg-lamp/10 px-3 py-2 text-[0.8125rem] leading-relaxed text-ochre">
-                  Uploading a clip starts an edit ({autoEditCredits} credits). Add your references and direction before uploading the clip.
-                </p>
-              )}
               <MediaBin
                 assets={data.assets.filter((asset) => asset.kind !== "output" && (asset.ready || asset.sourceUrl))}
                 meta={meta}
@@ -322,15 +317,18 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
                 onRetry={(upload) => void uploadOne(upload.file, upload.role, upload.key)}
                 onMove={moveClip}
                 onBrowseLibrary={() => setPicking(true)}
+                uploadEditCredits={autoEditCredits}
+                referenceLink={(
+                  <form className="mt-2 flex items-center gap-2" onSubmit={addReferenceLink}>
+                    <div className="studio-field flex h-9 flex-1 items-center gap-2 pl-2.5 pr-1">
+                      <Link2 size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <input required type="url" name="url" aria-label="Reference video link" placeholder="Or paste a reel link"
+                        className="min-w-0 flex-1 bg-transparent py-1 text-sm text-ink focus:outline-none" />
+                    </div>
+                    <Button type="submit" variant="outline" disabled={addingReference} className="min-h-9 px-3">Add</Button>
+                  </form>
+                )}
               />
-              <form className="mt-3 flex items-center gap-2" onSubmit={addReferenceLink}>
-                <div className="studio-field flex h-9 flex-1 items-center gap-2 pl-2.5 pr-1">
-                  <Link2 size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                  <input required type="url" name="url" aria-label="Reference video link" placeholder="Or paste a reel link"
-                    className="min-w-0 flex-1 bg-transparent py-1 text-sm text-ink focus:outline-none" />
-                </div>
-                <Button type="submit" variant="outline" disabled={addingReference} className="min-h-9 px-3">Add</Button>
-              </form>
             </div>
           </aside>
 

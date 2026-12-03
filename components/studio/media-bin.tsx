@@ -1,9 +1,8 @@
 "use client";
 
-import { useId, useRef, useState, type DragEvent } from "react";
+import { useId, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { AlertCircle, Film, Library, Loader2, Plus, RotateCw, Upload } from "lucide-react";
 import { motion } from "motion/react";
-import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { clock, roleLabels, roleOf, type ClipMeta, type Role } from "./media";
 import type { VideoAsset } from "@/types";
@@ -25,7 +24,7 @@ const hints: Record<Role, string> = {
   reference: "Reels whose editing style you want",
 };
 
-export function MediaBin({ assets, meta, uploads, maxUploadBytes, onFiles, onRetry, onMove, onBrowseLibrary }: {
+export function MediaBin({ assets, meta, uploads, maxUploadBytes, onFiles, onRetry, onMove, onBrowseLibrary, uploadEditCredits, referenceLink }: {
   assets: VideoAsset[];
   meta: Record<string, ClipMeta>;
   uploads: PendingUpload[];
@@ -35,6 +34,10 @@ export function MediaBin({ assets, meta, uploads, maxUploadBytes, onFiles, onRet
   onMove: (assetId: string, role: "clip" | "broll") => void;
   /** Opens the content library picker to reuse clips from other projects. */
   onBrowseLibrary: () => void;
+  /** Credits an edit costs when uploading a clip starts one automatically. */
+  uploadEditCredits?: number;
+  /** The paste-a-link form, shown under the style references. */
+  referenceLink?: ReactNode;
 }) {
   const limit = maxUploadBytes >= 1024 ** 3 ? `${Math.round(maxUploadBytes / 1024 ** 3)} GB` : `${Math.round(maxUploadBytes / 1024 ** 2)} MB`;
 
@@ -44,35 +47,35 @@ export function MediaBin({ assets, meta, uploads, maxUploadBytes, onFiles, onRet
         <DropSection
           key={role}
           role={role}
-          limit={limit}
           assets={assets.filter((asset) => roleOf(asset, meta) === role)}
           uploads={uploads.filter((upload) => upload.role === role)}
           meta={meta}
           onFiles={onFiles}
           onRetry={onRetry}
           onMove={onMove}
+          onBrowseLibrary={role === "clip" ? onBrowseLibrary : undefined}
+          note={role === "clip" ? (
+            <>MP4, MOV or WebM, up to {limit}.{uploadEditCredits !== undefined && <> Uploading starts an edit ({uploadEditCredits} credits), so set your direction first.</>}</>
+          ) : undefined}
+          footer={role === "reference" ? referenceLink : undefined}
         />
       ))}
-      <button
-        type="button"
-        onClick={onBrowseLibrary}
-        className={cn(buttonVariants({ variant: "outline" }), "w-full")}
-      >
-        <Library size={15} aria-hidden="true" className="text-muted-foreground" />Add from content library
-      </button>
     </div>
   );
 }
 
-function DropSection({ role, limit, assets, uploads, meta, onFiles, onRetry, onMove }: {
+function DropSection({ role, assets, uploads, meta, onFiles, onRetry, onMove, onBrowseLibrary, note, footer }: {
   role: Role;
-  limit: string;
   assets: VideoAsset[];
   uploads: PendingUpload[];
   meta: Record<string, ClipMeta>;
   onFiles: (files: File[], role: Role) => void;
   onRetry: (upload: PendingUpload) => void;
   onMove: (assetId: string, role: "clip" | "broll") => void;
+  onBrowseLibrary?: () => void;
+  /** Small print under the empty drop zone. */
+  note?: ReactNode;
+  footer?: ReactNode;
 }) {
   const inputId = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -95,10 +98,18 @@ function DropSection({ role, limit, assets, uploads, meta, onFiles, onRetry, onM
       className={cn("-m-1.5 rounded-lg p-1.5 transition-colors", over && "bg-cobalt/[0.05] outline outline-1 outline-offset-0 outline-cobalt/50")}
     >
       <div className="flex items-center justify-between gap-2">
-        <h3 id={`${inputId}-title`} className="text-sm font-semibold">{roleLabels[role]}</h3>
-        {!empty && <span className="rounded-sm bg-muted px-1.5 py-px text-xs font-medium tabular-nums text-muted-foreground">{assets.length + uploads.length}</span>}
+        <h3 id={`${inputId}-title`} className="flex items-center gap-2 text-sm font-semibold">
+          {roleLabels[role]}
+          {!empty && <span className="rounded-sm bg-muted px-1.5 py-px text-xs font-medium tabular-nums text-muted-foreground">{assets.length + uploads.length}</span>}
+        </h3>
+        {onBrowseLibrary && (
+          <button type="button" onClick={onBrowseLibrary}
+            className="-my-1 flex items-center gap-1.5 rounded-sm px-1.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-ink">
+            <Library size={13} aria-hidden="true" />From library
+          </button>
+        )}
       </div>
-      <p className="text-[0.8125rem] text-muted-foreground">{hints[role]}</p>
+      {empty && <p className="text-[0.8125rem] text-muted-foreground">{hints[role]}</p>}
 
       <input
         ref={input}
@@ -184,7 +195,8 @@ function DropSection({ role, limit, assets, uploads, meta, onFiles, onRetry, onM
           </li>
         </ul>
       )}
-      {role === "clip" && empty && <p className="mt-1.5 text-xs text-muted-foreground">MP4, MOV or WebM, up to {limit} each.</p>}
+      {note && empty && <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{note}</p>}
+      {footer}
     </section>
   );
 }
