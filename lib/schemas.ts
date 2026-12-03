@@ -123,8 +123,9 @@ export const saveStyleInput = createProfileInput.extend({
 });
 
 export const analyzeInput = z.object({
-  projectId: id,
-  assetIds: z.array(id).min(1).max(10).describe("Ready footage or reference assets from get_project"),
+  projectId: id.optional().describe("The project whose videos to analyze. Omit to analyze only style library videos"),
+  assetIds: z.array(id).min(1).max(10)
+    .describe("Ready footage or reference assets from get_project, and saved style references from list_style_library"),
 });
 
 export const jobEventInput = z.object({
