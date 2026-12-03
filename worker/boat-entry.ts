@@ -1,18 +1,18 @@
 import { mkdtemp, readFile, rm, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import type { EditJob, JobEvent } from "../types";
+import type { EditJob, JobEvent, JobStatus } from "../types";
 import { renderBaseline } from "./baseline.ts";
 import { postJobEvent } from "./callback.ts";
 import { runClaudePreview } from "./claude-preview.ts";
 import { downloadMedia, uploadMedia } from "./media.ts";
-import { runReferencePreview } from "./reference-preview.ts";
+import { renderCaptionedEdit, runReferencePreview } from "./reference-preview.ts";
 
 async function runJob(jobPath: string) {
   const text = await readFile(jobPath, "utf8");
   await unlink(jobPath);
   const job: EditJob = JSON.parse(text);
   let progress = 0;
-  const report = async (status: "initializing" | "rendering" | "uploading", percent: number, message: string) => {
+  const report = async (status: Exclude<JobStatus, "completed" | "failed" | "queued">, percent: number, message: string) => {
     await postJobEvent(job, { jobId: job.jobId, status, progress: percent, message });
     progress = percent;
   };
@@ -22,8 +22,11 @@ async function runJob(jobPath: string) {
     const output = join(workspace, "result.mp4");
     await report("initializing", 10, "Downloading source footage.");
     await downloadMedia(job.footageUrls[0], input);
-    await report("rendering", 65, "Rendering the FFmpeg baseline.");
-    const durationSeconds = await renderBaseline(input, output);
+    // Every portal edit follows the editing rules: face-aware captions inside
+    // the safe area, in the ground-truth style until reference styles land.
+    const durationSeconds = await renderCaptionedEdit(input, output, (stage) => stage === "transcribing"
+      ? report("transcribing", 25, "Transcribing speech and tracking the face.")
+      : report("rendering", 65, "Rendering captions with HyperFrames."));
     await report("uploading", 90, "Uploading the rendered preview.");
     await uploadMedia(job.outputUploadUrl, output, "PUT", "video/mp4");
     const completed: JobEvent = {
@@ -33,9 +36,9 @@ async function runJob(jobPath: string) {
     await postJobEvent(job, completed);
   } catch {
     await postJobEvent(job, {
-      jobId: job.jobId, status: "failed", progress, message: "The Boat baseline could not finish this edit.",
+      jobId: job.jobId, status: "failed", progress, message: "The Boat editor could not finish this edit.",
     });
-    throw new Error("Boat baseline failed.");
+    throw new Error("Boat edit failed.");
   } finally {
     await rm(workspace, { recursive: true, force: true });
   }
@@ -93,7 +96,7 @@ async function main() {
 
 main().catch((error: unknown) => {
   const message = error instanceof Error ? error.message : "";
-  const safeError = /^(Claude |FFmpeg could not|Media download failed|Could not sample)/.test(message);
+  const safeError = /^(Claude |FFmpeg could not|Media download failed|Could not sample|Face detection)/.test(message);
   console.error(safeError ? message : "Editing failed. Check the input and confirm Node.js, FFmpeg, and FFprobe are available.");
   process.exitCode = 1;
 });
