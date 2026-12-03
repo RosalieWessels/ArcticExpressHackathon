@@ -50,9 +50,16 @@ export type CaptionPlan = {
   openingMotion?: typeof openingMotions[number];
   pictures: { word: string; query: string }[];
   graphics?: GraphicCue[];
+  /**
+   * Transcript word indices where the footage punches in (a quick 1.07x zoom that eases back), to keep the
+   * viewer's attention through the video. Missing in plans saved before punch-ins existed: those render none.
+   */
+  punches?: number[];
 };
 
 export const maxStyleReferences = 5;
 /** Photo pop-ups per edit. Shared with the callback validation in lib/schemas.ts. */
 export const maxPictures = 6;
+/** Punch-ins per edit, shared with the callback validation in lib/schemas.ts. */
+export const maxPunches = 20;
 export const captionColor = /^#[\da-f]{6}$/i;

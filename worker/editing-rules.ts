@@ -14,6 +14,8 @@ Editing rules (follow them even when the reference does something else):
 - Use text only for short labels, names and numbers that matter. Never invent names, numbers, credentials or claims that the footage does not support.
 - No emoji in on-screen text. The renderer draws them as empty boxes.
 - One accent color and a restrained palette. Motion is quick (0.1-0.3 s) and lands on the word it illustrates.
+- Bold and rounded by default: heavy type, chunky filled shapes, pills and rounded corners. No thin lines, hairline dividers, underlines or squiggles.
+- Hook in the first two seconds with stacked motion, then change something on screen every 3-5 seconds: a graphic, a photo or a punch-in.
 - No background music unless the creator names a song.
 `.trim();
 

@@ -21,7 +21,7 @@ Guidance for any agent that plans or reviews a short vertical edit (Reels, TikTo
 - Trim dead air to ~0.15 s between phrases. Never cut inside a word.
 - Make every jump cut a **soft cut**: a 2–3 frame dissolve with a matching audio crossfade, so room tone never drops out.
 - Hide jump cuts with a slight punch-in (1.05–1.1x) on alternate segments, or with B-roll.
-- Change something on screen every 2–5 s (a graphic, a punch-in, B-roll).
+- Change something on screen every 2–5 s (a graphic, a punch-in, B-roll). Stack motion in the hook: the opening push plus a graphic, photo or short title on the first word that names the topic.
 - Target 30–45 s. Watch time drops on longer reels.
 - Normalise loudness to −14 LUFS integrated with a true-peak limiter.
 
@@ -40,6 +40,7 @@ Guidance for any agent that plans or reviews a short vertical edit (Reels, TikTo
 - Text only for names, numbers and short labels that matter.
 - Every element appears **on the word that names it**. Motion is quick (0.1–0.3 s, a small overshoot pop or slide). Hard-cut between graphics.
 - Keep one consistent look per reel: one card style, one accent color, one emphasis treatment.
+- Bold and rounded by default: heavy type, chunky filled shapes, pills and rounded corners. No thin lines, hairline dividers, underlines or squiggles.
 - No emoji in HyperFrames text. The renderer draws them as empty boxes. Use SVG icons or plain glyphs (✓ ▶ ← →).
 - Use official logos (e.g. Simple Icons) instead of drawing brands by hand.
 - For above-head motion graphics, follow [the animation skill](animate.md). Use the reference footage to design a card, progress strip or custom layered graphic, then time it to words in the new clip. The worker skips the overlay when the speaker's head leaves too little room.
