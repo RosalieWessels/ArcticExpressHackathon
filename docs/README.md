@@ -56,3 +56,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-03 | [Opening motion and reference-driven graphics](2026-12-03-boat-motion-graphics.md) | Boat, Claude animation skill, job callbacks |
 | 2026-12-03 | [Match the references' style and amount of overlays in Boat edits](2026-12-03-reference-style-density.md) | Boat worker, Claude planner, references |
 | 2026-12-03 | [Content gaps: the creator's own photo, and fewer missing photos](2026-12-03-gaps-creator-photo.md) | `lib/keenable/gaps.ts`, gaps page |
+| 2026-12-03 | [Roast behind an icon in the studio](2026-12-03-roast-icon.md) | Studio UI, roast |
