@@ -125,7 +125,7 @@ Add `--reference-env` to match a finished video. Inside Boat, Faster-Whisper tra
 npm run edit:boat -- --claude --from-env SWE_CODING_DOWNLOAD_URL worker/renders/swe-coding-reference-edit.mp4 --reference-env SWE_STYLE_REFERENCE_URL
 ```
 
-Each standalone invocation creates one private small VM, runs FFmpeg, copies the result back, and stops the VM in cleanup. Boat has a 30-minute auto-stop as a fallback. The worker needs Node.js 22.7 or later. It installs FFmpeg if the Ubuntu base image lacks it and passwordless `sudo` is available. `BOAT_WORKER_SNAPSHOT` can point to a prepared image with those dependencies. [Boat TypeScript SDK](https://docs.boat.dev/sdks/typescript)
+Each standalone invocation creates one private VM, runs the edit, copies the result back, and stops the VM in cleanup. The CLI uses Boat's `small` tier by default. Studio captioned edits use the `default` tier (4 vCPUs and 8 GB RAM). Set `BOAT_WORKER_SIZE` to `small`, `default`, `large`, or `xlarge` to override the tier for either path. Boat has a 30-minute auto-stop as a fallback. The worker needs Node.js 22.7 or later. It installs FFmpeg if the Ubuntu base image lacks it and passwordless `sudo` is available. `BOAT_WORKER_SNAPSHOT` can point to a prepared image with those dependencies. [Boat machine sizes](https://boat.dev/) · [Boat TypeScript SDK](https://docs.boat.dev/sdks/typescript)
 
 The baseline normalizes one clip to H.264/AAC MP4 and preserves the existing footage. The production adapter takes the same source through `EditJob.footageUrls` and sends progress to an HTTPS callback. The standalone CLI stops its VM in cleanup. For portal jobs, a terminal callback schedules a stop and the Boat TTL is the fallback.
 
