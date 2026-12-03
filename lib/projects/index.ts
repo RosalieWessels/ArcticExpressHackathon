@@ -25,9 +25,10 @@ export async function requireProject(user: User, projectId: string) {
 }
 
 export async function createProject(user: User, input: { title: string; creativeProfileId?: string }) {
+  // Own profiles or any listed marketplace style; a locked style is enforced when an edit starts.
   if (input.creativeProfileId) {
     const profile = await store().getProfile(input.creativeProfileId);
-    if (!profile || profile.ownerId !== user.id) throw new AppError(404, "Creative profile not found.");
+    if (!profile || (profile.ownerId !== user.id && !profile.listing)) throw new AppError(404, "Creative profile not found.");
   }
   const project: Project = { ...input, id: randomUUID(), ownerId: user.id, createdAt: new Date().toISOString() };
   await store().saveProject(project);

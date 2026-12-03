@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type { Firestore } from "firebase-admin/firestore";
+import type { Firestore, Query } from "firebase-admin/firestore";
 import { dataMode, startingCredits } from "@/lib/config";
 import { firestore } from "@/lib/firebase/admin";
 import { AppError } from "@/lib/http";
 import type {
-  CreativeProfile, CreditCheckout, CreditTransaction, CreditTransactionKind, JobRecord, Project, User, VideoAsset,
+  CreativeProfile, CreditCheckout, CreditTransaction, CreditTransactionKind, JobRecord, Project, StyleLicense, User, VideoAsset,
 } from "@/types";
 
 export const sampleVideo = "/demo/sample.mp4";
@@ -27,6 +27,32 @@ export interface CreditChange {
   reference?: string;
   /** Refuse the change (HTTP 402) if it would leave a negative balance. Used for spending. */
   requireFunds?: boolean;
+  /** Creem wallet mode: the balance Creem reports after the change, stored instead of adding `credits`. */
+  balanceAfter?: number;
+  /** Creem wallet mode: the Creem transaction. A transaction already in the ledger is not recorded twice. */
+  creemTransactionId?: string;
+}
+
+/** The Creem customer and `production` credit account linked to an app user (Creem wallet mode). */
+export interface CreemWallet {
+  customerId: string;
+  accountId: string;
+}
+
+/** A fictional second creator whose style is listed in the marketplace for the demo. */
+export const demoAuthor = { id: "creator-mira", displayName: "Mira Lind" };
+export const demoStyleId = "arctic-cold-open";
+
+function demoListedStyle(): CreativeProfile {
+  return {
+    id: demoStyleId,
+    ownerId: demoAuthor.id,
+    authorName: demoAuthor.displayName,
+    name: "Arctic Cold Open",
+    description: "Hard cut into the coldest frame, breath-held silence, then a slow push-in as the title lands.",
+    traits: ["Cold open in the first 2 seconds", "Silence before the title", "Blue-hour colour", "Slow push-ins"],
+    listing: { price: 900, currency: "EUR", sharePercent: 70, payout: null, publishedAt: new Date().toISOString() },
+  };
 }
 
 /**
@@ -39,7 +65,10 @@ export interface CreditChange {
  *   profiles/{id}         CreativeProfile
  *   assets/{id}           VideoAsset (+ ownerId). objectKey points into
  *                         users/{uid}/raw|references|outputs/ in Storage
- *   users/{uid}/ledger/{id} CreditTransaction history (welcome, purchase, edit, restore, refund)
+ *   users/{uid}/ledger/{id} CreditTransaction history (welcome, purchase, edit, restore, refund).
+ *                         Entries mirrored from the Creem wallet use the Creem transaction ID as doc ID.
+ *   users/{uid}.creemWallet Creem customer and credit account (Creem wallet mode)
+ *   styleLicenses/{id}    StyleLicense (marketplace purchases)
  *   jobs/{id}             JobRecord (+ ownerId, callbackHash, outputObjectKey)
  *   checkouts/{requestId} CreditCheckout (Creem credit-pack purchases)
  *   creemEvents/{id}      Creem webhook/refund IDs already handled
@@ -73,7 +102,19 @@ export interface Store {
   updateCheckout(requestId: string, change: (checkout: CreditCheckout) => CreditCheckout | undefined): Promise<CreditCheckout | undefined>;
   /** Records a Creem event ID. Returns false if it was already handled. */
   claimEvent(id: string): Promise<boolean>;
+  /** Caches the balance read from the Creem wallet, without a ledger entry. */
+  setBalance(userId: string, credits: number): Promise<void>;
+  /** Every profile with a marketplace listing, from any owner, including the demo listed style. */
+  listListedProfiles(): Promise<CreativeProfile[]>;
+  saveStyleLicense(license: StyleLicense): Promise<void>;
+  /** Licenses matching every given field. */
+  listStyleLicenses(match: { userId?: string; profileId?: string; checkoutRequestId?: string }): Promise<StyleLicense[]>;
+  getWallet(userId: string): Promise<CreemWallet | undefined>;
+  saveWallet(userId: string, wallet: CreemWallet): Promise<void>;
 }
+
+const matches = (license: StyleLicense, match: Partial<Record<"userId" | "profileId" | "checkoutRequestId", string>>) =>
+  Object.entries(match).every(([field, value]) => value === undefined || license[field as keyof StyleLicense] === value);
 
 function insufficient(needed: number, balance: number) {
   return new AppError(402, `Insufficient production credits: this edit needs ${needed} and the balance is ${balance}. Buy a credit pack to continue.`);
@@ -127,6 +168,8 @@ interface MemoryState {
   media: Map<string, Uint8Array<ArrayBuffer>>;
   checkouts: Map<string, CreditCheckout>;
   creemEvents: Set<string>;
+  styleLicenses: Map<string, StyleLicense>;
+  wallets: Map<string, CreemWallet>;
 }
 
 const processScope = globalThis as typeof globalThis & { creatorStudioV0?: MemoryState };
@@ -135,11 +178,15 @@ function memory(): MemoryState {
   const state = processScope.creatorStudioV0 ??= {
     users: new Set(), projects: new Map(), profiles: new Map(), assets: new Map(),
     jobs: new Map(), balances: new Map(), ledger: [], media: new Map(), checkouts: new Map(), creemEvents: new Set(),
+    styleLicenses: new Map(), wallets: new Map(),
   };
   // Hot reload keeps state created by older code; add fields introduced since then.
   state.users ??= new Set();
   state.ledger ??= [];
   state.creemEvents ??= new Set();
+  state.styleLicenses ??= new Map();
+  state.wallets ??= new Map();
+  if (!state.profiles.has(demoStyleId)) state.profiles.set(demoStyleId, demoListedStyle());
   return state;
 }
 
@@ -183,10 +230,14 @@ const memoryStore: Store = {
     return { before, after };
   },
   async getBalance(userId) { return memory().balances.get(userId) ?? 0; },
-  async recordCredits({ requireFunds, ...change }) {
+  async recordCredits({ requireFunds, balanceAfter: reported, ...change }) {
     const { balances, ledger } = memory();
     const balance = balances.get(change.userId) ?? 0;
-    const balanceAfter = balance + change.credits;
+    if (change.creemTransactionId && ledger.some((entry) => entry.creemTransactionId === change.creemTransactionId)) {
+      if (reported !== undefined) balances.set(change.userId, reported);
+      return reported ?? balance;
+    }
+    const balanceAfter = reported ?? balance + change.credits;
     if (requireFunds && balanceAfter < 0) throw insufficient(-change.credits, balance);
     balances.set(change.userId, balanceAfter);
     ledger.push({ ...change, id: randomUUID(), balanceAfter, createdAt: new Date().toISOString() });
@@ -218,6 +269,14 @@ const memoryStore: Store = {
     creemEvents.add(id);
     return true;
   },
+  async setBalance(userId, credits) { memory().balances.set(userId, credits); },
+  async listListedProfiles() { return [...memory().profiles.values()].filter((profile) => profile.listing); },
+  async saveStyleLicense(license) { memory().styleLicenses.set(license.id, { ...license }); },
+  async listStyleLicenses(match) {
+    return [...memory().styleLicenses.values()].filter((license) => matches(license, match)).map((license) => ({ ...license }));
+  },
+  async getWallet(userId) { return memory().wallets.get(userId); },
+  async saveWallet(userId, wallet) { memory().wallets.set(userId, wallet); },
 };
 
 // ---------------------------------------------------------------- firestore
@@ -264,7 +323,10 @@ const firestoreStore: Store = {
   getProject: (id) => read<Project>("projects", id),
   async listProjects(ownerId) { return newestFirst(await query<Project>("projects", "ownerId", ownerId)); },
   async saveProject(project) { await db().collection("projects").doc(project.id).set(project); },
-  getProfile: (id) => read<CreativeProfile>("profiles", id),
+  async getProfile(id) {
+    if (id === demoStyleId) await seedDemoStyle();
+    return read<CreativeProfile>("profiles", id);
+  },
   listProfiles: (ownerId) => query<CreativeProfile>("profiles", "ownerId", ownerId),
   async saveProfile(profile) { await db().collection("profiles").doc(profile.id).set(profile); },
   async getAsset(id) {
@@ -296,12 +358,17 @@ const firestoreStore: Store = {
     });
   },
   async getBalance(userId) { return (await read<{ credits?: number }>("users", userId))?.credits ?? 0; },
-  async recordCredits({ requireFunds, ...change }) {
+  async recordCredits({ requireFunds, balanceAfter: reported, ...change }) {
     const user = db().collection("users").doc(change.userId);
-    const entry = user.collection("ledger").doc();
+    const ledger = user.collection("ledger");
+    const entry = change.creemTransactionId ? ledger.doc(change.creemTransactionId) : ledger.doc();
     return db().runTransaction(async (tx) => {
       const balance = ((await tx.get(user)).data()?.credits as number | undefined) ?? 0;
-      const balanceAfter = balance + change.credits;
+      if (change.creemTransactionId && (await tx.get(entry)).exists) {
+        if (reported !== undefined) tx.set(user, { credits: reported }, { merge: true });
+        return reported ?? balance;
+      }
+      const balanceAfter = reported ?? balance + change.credits;
       if (requireFunds && balanceAfter < 0) throw insufficient(-change.credits, balance);
       tx.set(user, { credits: balanceAfter }, { merge: true });
       tx.set(entry, { ...change, id: entry.id, balanceAfter, createdAt: new Date().toISOString() });
@@ -341,7 +408,36 @@ const firestoreStore: Store = {
       return true;
     });
   },
+  async setBalance(userId, credits) { await db().collection("users").doc(userId).set({ credits }, { merge: true }); },
+  async listListedProfiles() {
+    await seedDemoStyle();
+    // Profiles without a listing have no `listing.publishedAt`, so the range filter skips them.
+    const snapshot = await db().collection("profiles").where("listing.publishedAt", ">", "").get();
+    return snapshot.docs.map((doc) => doc.data() as CreativeProfile);
+  },
+  async saveStyleLicense(license) { await db().collection("styleLicenses").doc(license.id).set(license); },
+  async listStyleLicenses(match) {
+    let ref: Query = db().collection("styleLicenses");
+    for (const [field, value] of Object.entries(match)) if (value !== undefined) ref = ref.where(field, "==", value);
+    return (await ref.get()).docs.map((doc) => doc.data() as StyleLicense);
+  },
+  async getWallet(userId) { return (await read<{ creemWallet?: CreemWallet }>("users", userId))?.creemWallet; },
+  async saveWallet(userId, wallet) { await db().collection("users").doc(userId).set({ creemWallet: wallet }, { merge: true }); },
 };
+
+let demoStyleSeeded: Promise<void> | undefined;
+
+/** Creates the demo listed style in Firestore once per process if it is missing. */
+function seedDemoStyle() {
+  demoStyleSeeded ??= (async () => {
+    const ref = db().collection("profiles").doc(demoStyleId);
+    if (!(await ref.get()).exists) await ref.set(demoListedStyle());
+  })().catch((error) => {
+    demoStyleSeeded = undefined;
+    throw error;
+  });
+  return demoStyleSeeded;
+}
 
 export function store(): Store {
   return dataMode() === "firebase" ? firestoreStore : memoryStore;

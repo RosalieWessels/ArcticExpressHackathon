@@ -21,8 +21,15 @@ export function creemMode(): CreemMode {
 }
 
 export class CreemApiError extends Error {
-  constructor(public readonly status: number, public readonly traceId?: string) {
-    super(`Creem API responded with ${status}${traceId ? ` (trace ${traceId})` : ""}.`);
+  constructor(
+    public readonly status: number,
+    public readonly traceId?: string,
+    /** Machine-readable code when Creem sends one, for example `insufficient_balance`. */
+    public readonly code?: string,
+    /** Creem's human-readable error message. */
+    public readonly detail?: string,
+  ) {
+    super(`Creem API responded with ${status}${code ? ` ${code}` : ""}${traceId ? ` (trace ${traceId})` : ""}.`);
   }
 }
 
@@ -46,8 +53,18 @@ export async function creemRequest<T>(path: string, schema: z.ZodType<T>, { meth
     signal: AbortSignal.timeout(10_000),
   });
   if (!response.ok) {
-    const failure = await response.json().catch(() => undefined) as { trace_id?: unknown } | undefined;
-    throw new CreemApiError(response.status, typeof failure?.trace_id === "string" ? failure.trace_id : undefined);
+    // Creem answers either { trace_id, message } or { error: { code, message, request_id } }.
+    const failure = await response.json().catch(() => undefined) as {
+      trace_id?: unknown; message?: unknown; error?: { code?: unknown; message?: unknown; request_id?: unknown } | unknown;
+    } | undefined;
+    const nested = typeof failure?.error === "object" && failure.error ? failure.error as Record<string, unknown> : {};
+    const text = (value: unknown) => typeof value === "string" ? value : undefined;
+    throw new CreemApiError(
+      response.status,
+      text(failure?.trace_id) ?? text(nested.request_id),
+      text(nested.code),
+      text(nested.message) ?? text(failure?.message),
+    );
   }
   return schema.parse(await response.json());
 }
@@ -73,6 +90,7 @@ export const orderEntity = z.object({
   amount: z.number().optional(),
   amount_paid: z.number().optional(),
   amount_due: z.number().optional(),
+  tax_amount: z.number().optional(),
   currency: z.string().optional(),
 }).loose();
 
@@ -86,6 +104,7 @@ export const checkoutEntity = z.object({
   product: reference,
   order: orderEntity.nullish(),
   metadata: z.record(z.string(), z.unknown()).nullish(),
+  license_keys: z.array(z.object({ id: z.string(), key: z.string(), status: z.string().optional() }).loose()).nullish(),
 }).loose();
 
 export type CreemCheckout = z.infer<typeof checkoutEntity>;

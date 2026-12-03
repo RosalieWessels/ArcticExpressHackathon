@@ -1,7 +1,8 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { z } from "zod";
 import { appUrl } from "@/lib/config";
-import { estimateCost, reserveCredits, restoreCredits } from "@/lib/creem/credits";
+import { estimateCost, restoreCredits, spendCredits } from "@/lib/creem/credits";
+import { assertStyleAccess } from "@/lib/creem/styles";
 import { startEditingJob } from "@/lib/editing";
 import { AppError } from "@/lib/http";
 import { getProject, requireProject } from "@/lib/projects";
@@ -34,6 +35,8 @@ export async function getVideo(user: User, jobId: string) {
 
 export async function submitEdit(user: User, input: z.infer<typeof editInput>) {
   const { project, assets } = await getProject(user, input.projectId);
+  const creativeProfile = project.creativeProfileId ? await store().getProfile(project.creativeProfileId) : undefined;
+  await assertStyleAccess(user, creativeProfile);
   const footage = assets.filter((asset) => asset.ready && asset.kind === "footage");
   const references = assets.filter((asset) => asset.ready && asset.kind === "reference");
   if (input.revisionOf) {
@@ -50,11 +53,10 @@ export async function submitEdit(user: User, input: z.infer<typeof editInput>) {
     id: jobId, projectId: project.id, kind: "output", filename: "Edit.mp4",
     contentType: "video/mp4", objectKey: objectKeyFor(user.id, "output", jobId, "video/mp4"), ready: false,
   };
-  const [footageUrls, referenceVideoUrls, outputUploadUrl, creativeProfile] = await Promise.all([
+  const [footageUrls, referenceVideoUrls, outputUploadUrl] = await Promise.all([
     Promise.all(footage.map((asset) => signedMediaUrl(asset, "GET"))),
     Promise.all(references.map((asset) => signedMediaUrl(asset, "GET"))),
     signedMediaUrl(output, "PUT"),
-    project.creativeProfileId ? state.getProfile(project.creativeProfileId) : undefined,
   ]);
   const job: EditJob = {
     jobId, projectId: project.id, footageUrls, referenceVideoUrls,
@@ -68,12 +70,12 @@ export async function submitEdit(user: User, input: z.infer<typeof editInput>) {
     id: jobId, projectId: project.id, revisionOf: input.revisionOf, credits,
     event: { jobId, status: "queued", progress: 0 }, createdAt: timestamp, updatedAt: timestamp,
   };
-  await reserveCredits(user, credits, input.maxCredits === undefined ? undefined : { maxCredits: input.maxCredits }, jobId);
+  record.creditTransactionId = await spendCredits(user, credits, input.maxCredits === undefined ? undefined : { maxCredits: input.maxCredits }, jobId);
   try {
     await state.saveAsset(output, user.id);
     await state.saveJob({ record, ownerId: user.id, callbackHash: hash(callbackToken).toString("hex"), outputObjectKey: output.objectKey });
   } catch (error) {
-    await restoreCredits(user.id, credits, jobId);
+    await restoreCredits(user.id, credits, jobId, record.creditTransactionId);
     throw error;
   }
 
@@ -134,6 +136,6 @@ export async function applyJobEvent(jobId: string, authorization: string | null,
       state.saveAsset({ ...output!, durationSeconds: result!.durationSeconds }, ownerId),
     ]);
   } else if (status === "failed") {
-    await restoreCredits(ownerId, after.credits, jobId);
+    await restoreCredits(ownerId, after.credits, jobId, after.creditTransactionId);
   }
 }
