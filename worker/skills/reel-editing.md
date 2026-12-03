@@ -42,6 +42,7 @@ Guidance for any agent that plans or reviews a short vertical edit (Reels, TikTo
 - Keep one consistent look per reel: one card style, one accent color, one emphasis treatment.
 - No emoji in HyperFrames text. The renderer draws them as empty boxes. Use SVG icons or plain glyphs (✓ ▶ ← →).
 - Use official logos (e.g. Simple Icons) instead of drawing brands by hand.
+- For above-head motion graphics, follow [the animation skill](animate.md). Use the reference footage to design a card, progress strip or custom layered graphic, then time it to words in the new clip. The worker skips the overlay when the speaker's head leaves too little room.
 - Minimum text size ~28 px at 1080 wide.
 - Small sound effects (whoosh on entrances, pop on stickers, tick for counters) make graphics land. Keep them under the voice.
 
