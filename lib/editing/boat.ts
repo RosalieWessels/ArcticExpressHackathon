@@ -9,7 +9,7 @@ import type { RenderPreset } from "../../worker/baseline";
 import { downloadMedia, uploadMedia } from "../../worker/media";
 
 const directory = "creator-studio";
-const workerFiles = ["baseline.ts", "boat-entry.ts", "callback.ts", "claude-preview.ts", "media.ts", "reference-preview.ts"] as const;
+const workerFiles = ["baseline.ts", "boat-entry.ts", "callback.ts", "analysis.ts", "claude-preview.ts", "editing-rules.ts", "media.ts", "reference-preview.ts"] as const;
 const ttlSeconds = 1800;
 const nodeCommand = "node --experimental-strip-types boat-entry.ts";
 
@@ -87,9 +87,12 @@ function requireRemoteUrl(rawUrl: string) {
 }
 
 export async function startBoatEditingJob(job: EditJob): Promise<string> {
-  if (job.footageUrls.length !== 1 || job.referenceVideoUrls.length) {
-    throw new Error("The Boat baseline accepts one footage clip. Reference-based editing is a later stage.");
+  if (job.footageUrls.length !== 1) {
+    throw new Error("Boat edits accept one footage clip.");
   }
+  // Reference videos are not used yet: every edit renders the ground-truth
+  // caption style. Their signed URLs stay out of the VM.
+  job = { ...job, referenceVideoUrls: [] };
   for (const url of [...job.footageUrls, job.outputUploadUrl, job.callbackUrl]) requireRemoteUrl(url);
   const api = boatClient();
   const sandboxId = await prepareSandbox(api);
@@ -156,7 +159,7 @@ export async function runBoatFile(source: { path: string } | { url: string; refe
         }
         if (!status.running) {
           if (status.exitCode !== 0) {
-            const reason = status.stderr?.split("\n").find((line) => /^(Claude |FFmpeg could not|Media download failed|Could not sample|Reference preview failed)/.test(line));
+            const reason = status.stderr?.split("\n").find((line) => /^(Claude |FFmpeg could not|Media download failed|Could not sample|Reference preview failed|Face detection)/.test(line));
             throw new Error(reason || "The Boat editing process did not complete successfully.");
           }
           const download = await api.createDownloadUrl({ sandboxId, path: `${directory}/result.mp4` });
