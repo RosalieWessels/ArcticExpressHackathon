@@ -40,7 +40,7 @@ async function runJob(jobPath: string) {
       return report(stage, percent, message);
     }, {
       apiKey: styleApiKey, instructions: job.instructions, referenceUrls: job.referenceVideoUrls, fingerprint: job.creativeProfile?.style,
-      revision: job.captionRevision,
+      revision: job.captionRevision, broll: job.brollUrls,
     }, previewUploadUrls && (async (preview, jpeg) => {
       await uploadMedia(previewUploadUrls[preview], jpeg, "PUT", "image/jpeg", 8000);
       const status = preview === "source" ? "transcribing" : "rendering";

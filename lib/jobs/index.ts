@@ -10,7 +10,7 @@ import { libraryReferencesForEdit } from "@/lib/library";
 import { getProject, requireProject } from "@/lib/projects";
 import { store, type StoredJob } from "@/lib/projects/store";
 import { confirmUploaded, objectKeyFor, signedMediaUrl, signedPreviewUrl } from "@/lib/storage";
-import { maxStyleReferences } from "@/worker/caption-plan";
+import { maxBrollClips, maxStyleReferences } from "@/worker/caption-plan";
 import {
   jobStatuses, type CreativeProfile, type EditJob, type EditMode, type EditPlan, type JobEvent, type JobRecord, type User, type VideoAsset,
 } from "@/types";
@@ -115,8 +115,13 @@ export async function submitEdit(
     if (previous.asset.projectId !== project.id) throw new AppError(404, "Prior video version not found.");
   }
   const requestedSource = automatic?.asset.id ?? input.sourceAssetId ?? previous?.sourceAssetId;
-  const footage = assets.filter((asset) =>
-    asset.ready && asset.kind === "footage" && (!requestedSource || asset.id === requestedSource));
+  const allFootage = assets.filter((asset) => asset.ready && asset.kind === "footage");
+  // B-roll is cut in over the main clip, so it never counts as the clip being edited unless it was chosen.
+  const mainFootage = allFootage.some((asset) => asset.role !== "broll") ? allFootage.filter((asset) => asset.role !== "broll") : allFootage;
+  const footage = requestedSource ? allFootage.filter((asset) => asset.id === requestedSource) : mainFootage;
+  const broll = input.plan || automatic ? [] : allFootage
+    .filter((asset) => asset.role === "broll" && !footage.some((main) => main.id === asset.id))
+    .slice(0, maxBrollClips);
   const sourceAssetId = requestedSource ?? (footage.length === 1 ? footage[0].id : undefined);
   const references = assets.filter((asset) => asset.ready && asset.kind === "reference");
   if (automatic) {
@@ -143,7 +148,7 @@ export async function submitEdit(
     id: jobId, projectId: project.id, kind: "output", filename: "Edit.mp4",
     contentType: "video/mp4", objectKey: objectKeyFor(user.id, "output", jobId, "video/mp4"), ready: false,
   };
-  const [footageUrls, referenceVideoUrls, outputUploadUrl, planUrls, previewUrls] = await Promise.all([
+  const [footageUrls, referenceVideoUrls, outputUploadUrl, planUrls, previewUrls, brollUrls] = await Promise.all([
     Promise.all(footage.map((asset) => signedMediaUrl(asset, "GET"))),
     Promise.all(styleReferences.map((asset) => signedMediaUrl(asset, "GET"))),
     signedMediaUrl(output, "PUT"),
@@ -154,11 +159,16 @@ export async function submitEdit(
           signedPreviewUrl(user.id, jobId, "styled", "PUT"),
         ]).catch(() => undefined)
       : undefined,
+    // The planner names clips by file name, so two clips never share one.
+    Promise.all(broll.map(async (asset, index) => ({
+      name: broll.slice(0, index).some((other) => other.filename === asset.filename) ? `${index + 1}-${asset.filename}` : asset.filename,
+      url: await signedMediaUrl(asset, "GET"),
+    }))),
   ]);
   const job: EditJob = {
     jobId, projectId: project.id, mode, plan: input.plan,
     mediaUrls: input.plan ? Object.fromEntries(planUrls) : undefined,
-    footageUrls, referenceVideoUrls,
+    footageUrls, referenceVideoUrls, brollUrls: brollUrls.length ? brollUrls : undefined,
     captionRevision: !input.plan && previous
       ? previous.result?.captions ? { plan: previous.result.captions.plan } : { videoUrl: previous.url }
       : undefined,

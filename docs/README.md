@@ -63,3 +63,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-03 | [Style library: no more stuck "Downloading…" uploads](2026-12-03-library-stuck-upload.md) | Style library page |
 | 2026-12-03 | [Bold, rounded graphics and motion through the whole edit](2026-12-03-bold-hook-motion.md) | Boat worker, graphics, camera motion |
 | 2026-12-03 | [Graphic text never breaks mid-word, clips or overlaps](2026-12-03-graphic-text-fit.md) | Boat worker, graphics |
+| 2026-12-03 | [Boat edits cut to the creator's B-roll](2026-12-03-broll-cutaways.md) | Edit jobs, Boat worker |

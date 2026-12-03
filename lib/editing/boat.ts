@@ -136,7 +136,7 @@ export async function startBoatEditingJob(job: EditJob): Promise<string> {
   const isAppUrl = (url: string) => tunnel && new URL(url).origin === appOrigin;
   const previousCut = job.captionRevision && "videoUrl" in job.captionRevision ? job.captionRevision : undefined;
   const urls = [
-    ...job.footageUrls, ...job.referenceVideoUrls, ...Object.values(job.previewUploadUrls ?? {}), job.outputUploadUrl, job.callbackUrl,
+    ...job.footageUrls, ...job.referenceVideoUrls, ...(job.brollUrls ?? []).map((clip) => clip.url), ...Object.values(job.previewUploadUrls ?? {}), job.outputUploadUrl, job.callbackUrl,
     ...(previousCut ? [previousCut.videoUrl] : []),
   ];
   for (const url of urls) if (!isAppUrl(url)) requireRemoteUrl(url);
@@ -153,6 +153,7 @@ export async function startBoatEditingJob(job: EditJob): Promise<string> {
       };
       sent = {
         ...job, footageUrls: job.footageUrls.map(via), referenceVideoUrls: job.referenceVideoUrls.map(via),
+        brollUrls: job.brollUrls?.map((clip) => ({ ...clip, url: via(clip.url) })),
         captionRevision: previousCut ? { videoUrl: via(previousCut.videoUrl) } : job.captionRevision,
         outputUploadUrl: via(job.outputUploadUrl), callbackUrl: via(job.callbackUrl),
         previewUploadUrls: job.previewUploadUrls && Object.fromEntries(

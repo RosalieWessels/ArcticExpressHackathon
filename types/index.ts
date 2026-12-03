@@ -243,6 +243,8 @@ export interface EditJob {
   mediaUrls?: Record<string, string>;
   footageUrls: string[];
   referenceVideoUrls: string[];
+  /** The project's B-roll: signed download URLs and file names, which the plan uses to name a clip. */
+  brollUrls?: { name: string; url: string }[];
   captionRevision?: { plan: CaptionPlan } | { videoUrl: string };
   instructions: string;
   script?: string;

@@ -55,11 +55,21 @@ export type CaptionPlan = {
    * viewer's attention through the video. Missing in plans saved before punch-ins existed: those render none.
    */
   punches?: number[];
+  /**
+   * B-roll cutaways: the named B-roll clip fills the frame from `startWord` to `endWord` while the voice and
+   * captions continue, starting `from` seconds into the clip. Missing in plans saved before B-roll existed.
+   */
+  cutaways?: Cutaway[];
 };
+
+export interface Cutaway { clip: string; startWord: number; endWord: number; from: number }
 
 export const maxStyleReferences = 5;
 /** Photo pop-ups per edit. Shared with the callback validation in lib/schemas.ts. */
 export const maxPictures = 6;
 /** Punch-ins per edit, shared with the callback validation in lib/schemas.ts. */
 export const maxPunches = 20;
+/** B-roll clips sent with one edit, and cutaways per edit. Shared with the callback validation in lib/schemas.ts. */
+export const maxBrollClips = 6;
+export const maxCutaways = 12;
 export const captionColor = /^#[\da-f]{6}$/i;

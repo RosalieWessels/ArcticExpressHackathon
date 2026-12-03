@@ -50,6 +50,7 @@ Guidance for any agent that plans or reviews a short vertical edit (Reels, TikTo
 ## B-roll and framing
 
 - B-roll should show the thing being said (the code, the event, the device), not generic stock.
+- Cut to the creator's uploaded B-roll while they keep talking: the clip fills the frame for 1–4.5 s over the words it illustrates, then back to the speaker. Leave the hook on the face, keep at least 1.5 s of speaker between cutaways, and let graphics and photo pop-ups have their own moments.
 - Prefer clips that haven't appeared in the creator's recent reels. Viewers notice repeats.
 - Skip clips with the subject eating or drinking, shot from behind, or mid-transition.
 - Landscape clips in a vertical reel: fit to width over a blurred, darkened fill of the same clip. Don't crop so far that the subject is lost.
