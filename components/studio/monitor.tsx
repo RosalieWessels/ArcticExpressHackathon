@@ -32,35 +32,35 @@ export function Monitor({ jobs, selectedId, videoUrl, hasFootage, onSelect, onRe
 
   return (
     <div className="flex h-full flex-col">
-      <div className="relative flex min-h-[22rem] flex-1 items-center justify-center overflow-hidden rounded-2xl bg-black/35 p-4 sm:min-h-[30rem]">
+      <div className="relative flex min-h-[22rem] flex-1 items-center justify-center overflow-hidden rounded-2xl bg-muted p-4 sm:min-h-[30rem]">
         {!selected && <Empty hasFootage={hasFootage} />}
         {selected && isActive(selected) && <LiveProgress key={selected.id} job={selected} version={number(selected)} />}
         {selected?.event.status === "failed" && (
           <div className="max-w-sm text-center">
-            <TriangleAlert size={22} className="mx-auto text-lamp" aria-hidden="true" />
+            <TriangleAlert size={22} className="mx-auto text-ochre" aria-hidden="true" />
             <p className="mt-3 font-semibold">Version {number(selected)} didn&rsquo;t finish</p>
-            <p className="mt-1 text-sm text-white/60">{selected.event.message ?? "The editor stopped before the video was ready."} Your {selected.credits} credits were returned. Adjust the description and start again.</p>
+            <p className="mt-1 text-sm text-ink/70">{selected.event.message ?? "The editor stopped before the video was ready."} Your {selected.credits} credits were returned. Adjust the description and start again.</p>
           </div>
         )}
         {selected?.event.status === "completed" && (videoUrl ? (
-          <video key={videoUrl} src={videoUrl} controls playsInline className="max-h-[34rem] max-w-full rounded-xl bg-black shadow-[0_30px_80px_-30px_rgb(0_0_0/0.9)]" aria-label={`Version ${number(selected)}`} />
+          <video key={videoUrl} src={videoUrl} controls playsInline className="max-h-[34rem] max-w-full rounded-xl bg-black shadow-[0_30px_70px_-35px_rgb(29_25_21/0.55)]" aria-label={`Version ${number(selected)}`} />
         ) : (
-          <p className="text-sm text-white/50">Loading version {number(selected)}…</p>
+          <p className="text-sm text-muted-foreground">Loading version {number(selected)}…</p>
         ))}
       </div>
 
       {selected?.event.status === "completed" && (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-white/60">
+          <p className="text-sm text-ink/70">
             Version {number(selected)}{selected.revisionOf ? `, a revision of version ${jobs.findIndex((job) => job.id === selected.revisionOf) >= 0 ? number(jobs.find((job) => job.id === selected.revisionOf)!) : "an earlier cut"}` : ""}
           </p>
           <div className="flex gap-2">
             {videoUrl && (
-              <a href={videoUrl} download className="flex items-center gap-1.5 rounded-full border border-white/15 px-3.5 py-2 text-sm hover:bg-white/[0.06]">
+              <a href={videoUrl} download className="flex items-center gap-1.5 rounded-full border border-input px-3.5 py-2 text-sm hover:bg-ink/[0.05]">
                 <Download size={14} aria-hidden="true" />Download
               </a>
             )}
-            <button type="button" onClick={() => onRevise(selected.id)} className="flex items-center gap-1.5 rounded-full bg-white px-3.5 py-2 text-sm font-semibold text-ink hover:bg-snow">
+            <button type="button" onClick={() => onRevise(selected.id)} className="flex items-center gap-1.5 rounded-full bg-ink px-3.5 py-2 text-sm font-semibold text-card hover:bg-[#3a3128]">
               <RotateCcw size={14} aria-hidden="true" />Revise
             </button>
           </div>
@@ -69,7 +69,7 @@ export function Monitor({ jobs, selectedId, videoUrl, hasFootage, onSelect, onRe
 
       {jobs.length > 0 && (
         <div className="mt-5">
-          <p className="text-sm text-white/50">Versions</p>
+          <p className="text-sm text-muted-foreground">Versions</p>
           <ol className="mt-2 flex gap-2 overflow-x-auto pb-1">
             {jobs.map((job) => {
               const active = isActive(job);
@@ -82,11 +82,11 @@ export function Monitor({ jobs, selectedId, videoUrl, hasFootage, onSelect, onRe
                     aria-current={on ? "true" : undefined}
                     className={cn(
                       "min-w-36 rounded-xl border px-3 py-2 text-left transition-colors",
-                      on ? "border-white/40 bg-white/[0.08]" : "border-white/10 hover:border-white/25",
+                      on ? "border-ink/50 bg-ink/[0.05]" : "border-border hover:border-ink/30",
                     )}
                   >
                     <span className="block text-sm font-medium">Version {number(job)}</span>
-                    <span className={cn("mt-0.5 flex items-center gap-1.5 text-xs", active ? "text-lamp" : job.event.status === "failed" ? "text-[#ffb4a6]" : "text-white/50")}>
+                    <span className={cn("mt-0.5 flex items-center gap-1.5 text-xs", active ? "text-ochre" : job.event.status === "failed" ? "text-destructive" : "text-muted-foreground")}>
                       {active && <span className="size-1.5 animate-pulse rounded-full bg-lamp" />}
                       {active ? `${job.event.progress}%` : job.event.status === "failed" ? "Didn’t finish" : "Ready"}
                     </span>
@@ -104,9 +104,9 @@ export function Monitor({ jobs, selectedId, videoUrl, hasFootage, onSelect, onRe
 function Empty({ hasFootage }: { hasFootage: boolean }) {
   return (
     <div className="max-w-xs text-center">
-      <Clapperboard size={26} strokeWidth={1.5} className="mx-auto text-white/40" aria-hidden="true" />
+      <Clapperboard size={26} strokeWidth={1.5} className="mx-auto text-muted-foreground" aria-hidden="true" />
       <p className="mt-3 font-semibold">{hasFootage ? "Ready when you are" : "Start with your footage"}</p>
-      <p className="mt-1 text-sm text-white/55">
+      <p className="mt-1 text-sm text-muted-foreground">
         {hasFootage
           ? "Describe the video on the right and start the edit. Each version appears here."
           : "Drop your clips, B-roll and a style reference on the left. Then describe the video you want."}
@@ -140,7 +140,7 @@ function LiveProgress({ job, version }: { job: JobRecord; version: number }) {
             className="max-h-60 max-w-full rounded-xl object-contain"
             onError={() => setFrame((current) => current?.url === frame.url ? undefined : current)}
           />
-          <figcaption className="text-xs text-white/65">
+          <figcaption className="text-xs text-ink/70">
             Live preview · {frame.preview === "styled" ? "Caption styling" : "Source footage"}
           </figcaption>
         </figure>
@@ -156,21 +156,21 @@ function Progress({ job, version }: { job: JobRecord; version: number }) {
     <div className="w-full max-w-sm" aria-live="polite">
       <p className="flex items-baseline justify-between">
         <span className="font-semibold">{job.event.status === "queued" ? "Starting edit" : "Editing"} · Version {version}</span>
-        <span className="text-sm tabular-nums text-lamp">{job.event.progress}%</span>
+        <span className="text-sm tabular-nums text-ochre">{job.event.progress}%</span>
       </p>
-      <span className="mt-3 block h-1 overflow-hidden rounded-full bg-white/10">
+      <span className="mt-3 block h-1 overflow-hidden rounded-full bg-ink/[0.08]">
         <span className="block h-full rounded-full bg-lamp transition-[width] duration-500" style={{ width: `${Math.max(3, job.event.progress)}%` }} />
       </span>
       <ol className="mt-5 flex flex-col gap-2.5">
         {steps.map((step, index) => {
           const state = job.event.status === "queued" ? "next" : index < current ? "done" : index === current ? "now" : "next";
           return (
-            <li key={step.status} className={cn("flex items-center gap-3 text-sm", state === "next" && "text-white/35")}>
+            <li key={step.status} className={cn("flex items-center gap-3 text-sm", state === "next" && "text-muted-foreground")}>
               <span className={cn(
                 "grid size-5 shrink-0 place-items-center rounded-full border",
-                state === "done" && "border-white bg-white text-ink",
+                state === "done" && "border-ink bg-ink text-card",
                 state === "now" && "border-lamp bg-lamp/20",
-                state === "next" && "border-white/20",
+                state === "next" && "border-input",
               )}>
                 {state === "done" && <Check size={12} strokeWidth={3} />}
                 {state === "now" && <span className="size-1.5 animate-pulse rounded-full bg-lamp" />}
@@ -180,7 +180,7 @@ function Progress({ job, version }: { job: JobRecord; version: number }) {
           );
         })}
       </ol>
-      {job.event.status === "queued" && <p className="mt-4 text-sm text-white/50">Waiting for an editing machine to start.</p>}
+      {job.event.status === "queued" && <p className="mt-4 text-sm text-muted-foreground">Waiting for an editing machine to start.</p>}
     </div>
   );
 }
