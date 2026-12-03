@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
   Drawn in ink with the creator in gold leaf; on dark backgrounds pass `mono` for the arch.
   Keep app/icon.svg in step with these paths.
 */
-const ink = "#1d1915";
+const ink = "#17140f";
 const gold = "#b08a45";
 
 export function LogoMark({ height = 24, mono, className }: { height?: number; mono?: string; className?: string }) {

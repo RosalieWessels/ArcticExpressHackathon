@@ -1,8 +1,13 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { ExternalLink, Film, Link2, Loader2, Upload } from "lucide-react";
 import { api, json, mediaUrl, message } from "@/components/api";
+import { PageHeader, SectionHeader } from "@/components/home/page-header";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 import type { VideoAsset } from "@/types";
 
 const isImporting = (asset: VideoAsset) => !asset.ready && !asset.error;
@@ -13,6 +18,7 @@ export function StyleLibrary() {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const importing = items?.some(isImporting) ?? false;
+  const reduce = useReducedMotion();
 
   useEffect(() => {
     let cancelled = false;
@@ -82,49 +88,111 @@ export function StyleLibrary() {
   const ready = items?.filter((asset) => asset.ready) ?? [];
 
   return (
-    <>
-      <div className="page-head">
-        <h1>Style library</h1>
-        <p className="muted">Save reels you love once. Every edit follows their style automatically.</p>
-      </div>
+    <div className="mx-auto max-w-6xl">
+      <PageHeader title="Style library" description="Save reels you love once. Every edit follows their style automatically." />
       {error && <p role="alert" className="error">{error}</p>}
-      <div className="studio-grid">
-        <section className="panel">
-          <h2>Your saved styles</h2>
-          {!items && !error && <p className="muted">Loading your library…</p>}
-          {items && !items.length && <p className="muted">Nothing saved yet. Paste a link to a video whose editing you like.</p>}
-          {ready.length > perEdit && <p className="muted">Edits use your {perEdit} newest saved videos.</p>}
-          <ul className="item-list files library-list">
-            {items?.map((asset) => <li key={asset.id}>
-              <span>
-                {asset.sourceUrl ? <a href={asset.sourceUrl} target="_blank" rel="noreferrer">{asset.filename}</a> : asset.filename}
-                {asset.error && <small className="file-error" role="status">{asset.error}</small>}
-              </span>
-              <span className="library-actions">
-                <small>{isImporting(asset) ? "Downloading…" : asset.error ? "Failed" : "Saved"}</small>
-                <button type="button" className="back-link" disabled={pending} onClick={() => remove(asset)}
-                  aria-label={`Remove ${asset.filename}`}>Remove</button>
-              </span>
-            </li>)}
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22.5rem]">
+        <section aria-labelledby="saved-styles-title" className="surface overflow-hidden">
+          <div className="border-b border-border px-5 py-4 sm:px-6">
+            <SectionHeader
+              id="saved-styles-title"
+              title="Your saved styles"
+              description={ready.length > perEdit ? `Edits use your ${perEdit} newest saved videos.` : "Atelier studies these for pacing, captions and look."}
+              actions={items && items.length > 0 && <span className="text-[0.8125rem] tabular-nums text-muted-foreground">{items.length} saved</span>}
+            />
+          </div>
+          {!items && !error && (
+            <div>
+              <p className="sr-only" role="status">Loading your library…</p>
+              <div aria-hidden="true" className="divide-y divide-border">
+                {[0, 1, 2].map((index) => (
+                  <div key={index} className="flex items-center gap-3 px-5 py-3.5 sm:px-6">
+                    <Skeleton className="size-9 shrink-0" />
+                    <div className="flex-1 space-y-2"><Skeleton className="h-4 w-1/2" /><Skeleton className="h-3.5 w-1/4" /></div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {items && !items.length && (
+            <div className="flex flex-col items-center px-6 py-14 text-center">
+              <span className="grid size-11 place-items-center rounded-md border border-border bg-[#f7f4ee] text-muted-foreground" aria-hidden="true"><Film size={20} /></span>
+              <p className="mt-4 max-w-[40ch] text-sm text-muted-foreground">Nothing saved yet. Paste a link to a video whose editing you like.</p>
+            </div>
+          )}
+          <ul className="divide-y divide-border">
+            <AnimatePresence initial={false}>
+              {items?.map((asset) => (
+                <motion.li
+                  key={asset.id}
+                  initial={reduce ? false : { opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  exit={reduce ? undefined : { opacity: 0, height: 0 }}
+                  transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                  className="overflow-hidden"
+                >
+                  <div className="flex items-start gap-3 px-5 py-3.5 sm:px-6">
+                    <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-md border border-border bg-[#f7f4ee] text-muted-foreground" aria-hidden="true">
+                      {asset.sourceUrl ? <Link2 size={16} /> : <Film size={16} />}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      {asset.sourceUrl ? (
+                        <a href={asset.sourceUrl} target="_blank" rel="noreferrer"
+                          className="group inline-flex max-w-full items-center gap-1.5 text-sm font-medium text-foreground underline-offset-[0.2em] hover:underline">
+                          <span className="truncate">{asset.filename}</span>
+                          <ExternalLink size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                        </a>
+                      ) : <p className="truncate text-sm font-medium">{asset.filename}</p>}
+                      <div className="mt-1 flex flex-wrap items-center gap-2">
+                        <StatusChip asset={asset} />
+                      </div>
+                      {asset.error && <small className="mt-1.5 block text-[0.8125rem] text-destructive" role="status">{asset.error}</small>}
+                    </div>
+                    <button type="button" disabled={pending} onClick={() => remove(asset)}
+                      aria-label={`Remove ${asset.filename}`}
+                      className="h-8 shrink-0 rounded-md px-2.5 text-[0.8125rem] font-medium text-muted-foreground transition-colors hover:bg-destructive/[0.07] hover:text-destructive disabled:cursor-not-allowed disabled:opacity-45">
+                      Remove
+                    </button>
+                  </div>
+                </motion.li>
+              ))}
+            </AnimatePresence>
           </ul>
         </section>
-        <section className="panel">
-          <h2>Add a style</h2>
-          <form onSubmit={addLink} className="form-stack">
+        <section aria-labelledby="add-style-title" className="surface p-5 sm:p-6 lg:sticky lg:top-6">
+          <SectionHeader id="add-style-title" title="Add a style" description="From a link, or a video file you already have." />
+          <form onSubmit={addLink} className="form-stack mt-5">
             <label>Link to a reel or video
               <input name="url" type="url" required maxLength={500} placeholder="https://www.instagram.com/reel/…" />
             </label>
             <small>Instagram, TikTok or YouTube.</small>
-            <Button disabled={pending}>Save to my library</Button>
+            <Button disabled={pending} className="w-full">
+              {pending && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}Save to my library
+            </Button>
           </form>
-          <form onSubmit={upload} className="form-stack link-form">
-            <label>Or upload a video file
-              <input name="file" type="file" accept="video/mp4,video/webm,video/quicktime,.mov" required />
+          <div className="my-5 h-px bg-border" aria-hidden="true" />
+          <form onSubmit={upload} className="grid gap-3">
+            <label className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-[#cfc6b5] bg-[#faf8f4] px-4 py-5 text-center transition-colors hover:border-foreground/35">
+              <span className="grid size-9 place-items-center rounded-md border border-border bg-card text-muted-foreground shadow-xs" aria-hidden="true"><Upload size={16} /></span>
+              <span className="text-sm font-medium">Or upload a video file</span>
+              <span className="text-[0.8125rem] font-normal text-muted-foreground">MP4, WebM or MOV, up to 2 GB</span>
+              <input name="file" type="file" accept="video/mp4,video/webm,video/quicktime,.mov" required className="mt-1 w-full max-w-full cursor-pointer rounded-md border border-input bg-card p-1 text-[0.8125rem] text-muted-foreground shadow-xs file:mr-2.5 file:cursor-pointer file:rounded-sm file:border file:border-border file:bg-secondary file:px-2.5 file:py-1 file:text-[0.8125rem] file:font-medium file:text-foreground hover:border-[#c9bfad] focus-visible:border-cobalt focus-visible:shadow-[var(--shadow-xs),var(--shadow-focus)] focus-visible:outline-none" />
             </label>
-            <Button variant="outline" disabled={pending}>Upload to my library</Button>
+            <Button variant="outline" disabled={pending} className="w-full">Upload to my library</Button>
           </form>
         </section>
       </div>
-    </>
+    </div>
+  );
+}
+
+function StatusChip({ asset }: { asset: VideoAsset }) {
+  const state = isImporting(asset) ? "importing" : asset.error ? "failed" : "saved";
+  return (
+    <span className={cn("inline-flex items-center gap-1.5 rounded-sm px-1.5 py-0.5 text-[0.75rem] font-medium",
+      state === "importing" ? "bg-lamp/15 text-ochre" : state === "failed" ? "bg-destructive/10 text-destructive" : "bg-aurora/12 text-aurora")}>
+      <span className={cn("size-1.5 rounded-full", state === "importing" ? "animate-pulse bg-lamp" : state === "failed" ? "bg-destructive" : "bg-aurora")} aria-hidden="true" />
+      {state === "importing" ? "Downloading…" : state === "failed" ? "Failed" : "Saved"}
+    </span>
   );
 }
