@@ -20,13 +20,12 @@ const completedCheckout = z.object({
 export async function createCheckout(user: User) {
   const { CREEM_API_KEY: apiKey, CREEM_PRODUCT_ID: productId, CREEM_WEBHOOK_SECRET: secret } = process.env;
   if (!apiKey && !productId && !secret) {
-    addCredits(user.id, packCredits);
-    return { mode: "mock" as const, ...getCreditBalance(user) };
+    await addCredits(user.id, packCredits);
+    return { mode: "mock" as const, ...(await getCreditBalance(user)) };
   }
   if (!apiKey || !productId || !secret) throw new AppError(503, "Creem test checkout is partially configured.");
   const requestId = randomUUID();
-  const checkouts = store().checkouts;
-  checkouts.set(requestId, { userId: user.id, productId, credited: false });
+  await store().saveCheckout(requestId, { userId: user.id, productId, credited: false });
   try {
     const response = await fetch("https://test-api.creem.io/v1/checkouts", {
       method: "POST",
@@ -38,7 +37,7 @@ export async function createCheckout(user: User) {
     if (!response.ok) throw new Error();
     return { mode: "test" as const, checkoutUrl: checkoutResult.parse(await response.json()).checkout_url };
   } catch {
-    checkouts.delete(requestId);
+    await store().deleteCheckout(requestId);
     throw new AppError(502, "Creem test checkout could not be created.");
   }
 }
@@ -62,9 +61,8 @@ export async function handleCreemWebhook(request: Request) {
   if (event.eventType !== "checkout.completed") return;
   const checkout = completedCheckout.safeParse(event.object);
   if (!checkout.success) return;
-  const pending = store().checkouts.get(checkout.data.request_id);
+  const pending = await store().getCheckout(checkout.data.request_id);
   const product = checkout.data.product;
   if (!pending || pending.credited || pending.productId !== (typeof product === "string" ? product : product.id)) return;
-  addCredits(pending.userId, packCredits);
-  pending.credited = true;
+  if (await store().claimCheckout(checkout.data.request_id)) await addCredits(pending.userId, packCredits);
 }

@@ -1,59 +1,276 @@
-import { mockMode } from "@/lib/config";
-import { demoUser } from "@/lib/firebase";
+import { FieldValue, type Firestore } from "firebase-admin/firestore";
+import { dataMode, startingCredits } from "@/lib/config";
+import { firestore } from "@/lib/firebase/admin";
 import { AppError } from "@/lib/http";
-import type { CreativeProfile, JobRecord, Project, VideoAsset } from "@/types";
+import type { CreativeProfile, JobRecord, Project, User, VideoAsset } from "@/types";
 
 export const sampleVideo = "/demo/sample.mp4";
+/** Object key of the shared sample footage in the Storage bucket (uploaded by `npm run firebase:setup`). */
+export const sampleObjectKey = "demo/sample.mp4";
 
-interface MockState {
-  projects: Map<string, Project>;
-  profiles: Map<string, CreativeProfile>;
-  assets: Map<string, VideoAsset>;
-  jobs: Map<string, { record: JobRecord; callbackHash: string; outputObjectKey: string }>;
-  balances: Map<string, number>;
-  media: Map<string, Uint8Array<ArrayBuffer>>;
-  checkouts: Map<string, { userId: string; productId: string; credited: boolean }>;
+export interface StoredJob {
+  record: JobRecord;
+  ownerId: string;
+  callbackHash: string;
+  outputObjectKey: string;
 }
 
-function seed(): MockState {
+export interface Checkout {
+  userId: string;
+  productId: string;
+  credited: boolean;
+}
+
+/**
+ * Persistence boundary. The memory store backs the no-credentials demo; the
+ * Firestore store backs real users. Both behave the same to callers.
+ *
+ * Firestore layout:
+ *   users/{uid}           displayName, email, credits, createdAt
+ *   projects/{id}         Project
+ *   profiles/{id}         CreativeProfile
+ *   assets/{id}           VideoAsset (+ ownerId). objectKey points into
+ *                         users/{uid}/raw|references|outputs/ in Storage
+ *   jobs/{id}             JobRecord (+ ownerId, callbackHash, outputObjectKey)
+ *   checkouts/{requestId} Creem checkout requests
+ */
+export interface Store {
+  ensureUser(user: User): Promise<void>;
+  getProject(id: string): Promise<Project | undefined>;
+  listProjects(ownerId: string): Promise<Project[]>;
+  saveProject(project: Project): Promise<void>;
+  getProfile(id: string): Promise<CreativeProfile | undefined>;
+  listProfiles(ownerId: string): Promise<CreativeProfile[]>;
+  saveProfile(profile: CreativeProfile): Promise<void>;
+  getAsset(id: string): Promise<VideoAsset | undefined>;
+  listAssets(projectId: string): Promise<VideoAsset[]>;
+  saveAsset(asset: VideoAsset, ownerId: string): Promise<void>;
+  getJob(id: string): Promise<StoredJob | undefined>;
+  listJobs(projectId: string): Promise<JobRecord[]>;
+  saveJob(job: StoredJob): Promise<void>;
+  /** Atomically replace a job's record. `change` returns undefined to leave it untouched. */
+  updateJob(id: string, change: (job: StoredJob) => JobRecord | undefined): Promise<{ before: StoredJob; after?: JobRecord }>;
+  getBalance(userId: string): Promise<number>;
+  /** Atomically add `delta` (may be negative). Throws 402 if the balance would drop below zero. */
+  changeBalance(userId: string, delta: number): Promise<number>;
+  getCheckout(requestId: string): Promise<Checkout | undefined>;
+  saveCheckout(requestId: string, checkout: Checkout): Promise<void>;
+  deleteCheckout(requestId: string): Promise<void>;
+  /** Marks a checkout credited. Returns false if it was already credited. */
+  claimCheckout(requestId: string): Promise<boolean>;
+}
+
+const newestFirst = <T extends { createdAt: string }>(items: T[]) =>
+  items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+function sampleData(user: User) {
+  const isDemo = user.id === "demo-creator";
   const project: Project = {
-    id: "arctic-field-notes",
-    ownerId: demoUser.id,
+    id: isDemo ? "arctic-field-notes" : `${user.id}-arctic-field-notes`,
+    ownerId: user.id,
     title: "Arctic field notes",
-    createdAt: new Date().toISOString(),
-    creativeProfileId: "field-journal",
+    createdAt: new Date(0).toISOString(),
+    creativeProfileId: isDemo ? "field-journal" : `${user.id}-field-journal`,
   };
   const profile: CreativeProfile = {
-    id: "field-journal",
-    ownerId: demoUser.id,
+    id: project.creativeProfileId!,
+    ownerId: user.id,
     name: "Field journal",
     description: "Observational documentary style with room for the scene to breathe.",
     traits: ["Patient pacing", "Natural sound", "Minimal titles"],
   };
   const asset: VideoAsset = {
-    id: "demo-footage",
+    id: isDemo ? "demo-footage" : `${user.id}-sample-footage`,
     projectId: project.id,
     kind: "footage",
     filename: "Sample footage.mp4",
     contentType: "video/mp4",
-    objectKey: "demo/footage.mp4",
+    objectKey: sampleObjectKey,
     ready: true,
     durationSeconds: 4,
   };
-  return {
-    projects: new Map([[project.id, project]]),
-    profiles: new Map([[profile.id, profile]]),
-    assets: new Map([[asset.id, asset]]),
-    jobs: new Map(),
-    balances: new Map([[demoUser.id, 40]]),
-    media: new Map(),
-    checkouts: new Map(),
+  return { project, profile, asset };
+}
+
+// ---------------------------------------------------------------- memory
+
+interface MemoryState {
+  users: Set<string>;
+  projects: Map<string, Project>;
+  profiles: Map<string, CreativeProfile>;
+  assets: Map<string, VideoAsset>;
+  jobs: Map<string, StoredJob>;
+  balances: Map<string, number>;
+  media: Map<string, Uint8Array<ArrayBuffer>>;
+  checkouts: Map<string, Checkout>;
+}
+
+const processScope = globalThis as typeof globalThis & { creatorStudioV0?: MemoryState };
+
+function memory(): MemoryState {
+  return processScope.creatorStudioV0 ??= {
+    users: new Set(), projects: new Map(), profiles: new Map(), assets: new Map(),
+    jobs: new Map(), balances: new Map(), media: new Map(), checkouts: new Map(),
   };
 }
 
-const processScope = globalThis as typeof globalThis & { creatorStudioV0?: MockState };
+/** Uploaded bytes for the memory demo. Only used when DATA_MODE=memory. */
+export const memoryMedia = () => memory().media;
 
-export function store() {
-  if (!mockMode()) throw new AppError(501, "Firestore persistence is not wired in V0.");
-  return processScope.creatorStudioV0 ??= seed();
+const memoryStore: Store = {
+  async ensureUser(user) {
+    const state = memory();
+    if (state.users.has(user.id)) return;
+    state.users.add(user.id);
+    const { project, profile, asset } = sampleData(user);
+    state.projects.set(project.id, project);
+    state.profiles.set(profile.id, profile);
+    state.assets.set(asset.id, asset);
+    state.balances.set(user.id, startingCredits);
+  },
+  async getProject(id) { return memory().projects.get(id); },
+  async listProjects(ownerId) { return newestFirst([...memory().projects.values()].filter((p) => p.ownerId === ownerId)); },
+  async saveProject(project) { memory().projects.set(project.id, project); },
+  async getProfile(id) { return memory().profiles.get(id); },
+  async listProfiles(ownerId) { return [...memory().profiles.values()].filter((p) => p.ownerId === ownerId); },
+  async saveProfile(profile) { memory().profiles.set(profile.id, profile); },
+  async getAsset(id) { return memory().assets.get(id); },
+  async listAssets(projectId) { return [...memory().assets.values()].filter((a) => a.projectId === projectId); },
+  async saveAsset(asset) { memory().assets.set(asset.id, { ...asset }); },
+  async getJob(id) {
+    const job = memory().jobs.get(id);
+    return job && structuredClone(job);
+  },
+  async listJobs(projectId) {
+    return newestFirst([...memory().jobs.values()].map((job) => structuredClone(job.record)).filter((r) => r.projectId === projectId));
+  },
+  async saveJob(job) { memory().jobs.set(job.record.id, structuredClone(job)); },
+  async updateJob(id, change) {
+    const job = memory().jobs.get(id);
+    if (!job) throw new AppError(404, "Job not found.");
+    const before = structuredClone(job);
+    const after = change(structuredClone(job));
+    if (after) job.record = structuredClone(after);
+    return { before, after };
+  },
+  async getBalance(userId) { return memory().balances.get(userId) ?? 0; },
+  async changeBalance(userId, delta) {
+    const { balances } = memory();
+    const next = (balances.get(userId) ?? 0) + delta;
+    if (next < 0) throw new AppError(402, "Insufficient production credits.");
+    balances.set(userId, next);
+    return next;
+  },
+  async getCheckout(requestId) { return memory().checkouts.get(requestId); },
+  async saveCheckout(requestId, checkout) { memory().checkouts.set(requestId, checkout); },
+  async deleteCheckout(requestId) { memory().checkouts.delete(requestId); },
+  async claimCheckout(requestId) {
+    const checkout = memory().checkouts.get(requestId);
+    if (!checkout || checkout.credited) return false;
+    checkout.credited = true;
+    return true;
+  },
+};
+
+// ---------------------------------------------------------------- firestore
+
+const db = (): Firestore => {
+  const scope = globalThis as typeof globalThis & { creatorStudioFirestore?: Firestore };
+  if (!scope.creatorStudioFirestore) {
+    const instance = firestore();
+    instance.settings({ ignoreUndefinedProperties: true });
+    scope.creatorStudioFirestore = instance;
+  }
+  return scope.creatorStudioFirestore;
+};
+
+async function read<T>(collection: string, id: string) {
+  const snapshot = await db().collection(collection).doc(id).get();
+  return snapshot.exists ? (snapshot.data() as T) : undefined;
+}
+
+async function query<T>(collection: string, field: string, value: string) {
+  const snapshot = await db().collection(collection).where(field, "==", value).get();
+  return snapshot.docs.map((doc) => doc.data() as T);
+}
+
+const toRecord = ({ ownerId: _o, callbackHash: _c, outputObjectKey: _k, ...record }: JobRecord & Partial<StoredJob>) =>
+  record as JobRecord;
+const toStoredJob = (doc: JobRecord & Omit<StoredJob, "record">): StoredJob =>
+  ({ record: toRecord(doc), ownerId: doc.ownerId, callbackHash: doc.callbackHash, outputObjectKey: doc.outputObjectKey });
+const stripOwner = <T>({ ownerId: _o, ...rest }: T & { ownerId?: string }) => rest as T;
+
+const firestoreStore: Store = {
+  async ensureUser(user) {
+    const ref = db().collection("users").doc(user.id);
+    const created = await db().runTransaction(async (tx) => {
+      if ((await tx.get(ref)).exists) return false;
+      tx.set(ref, { displayName: user.displayName, email: user.email, credits: startingCredits, createdAt: new Date().toISOString() });
+      return true;
+    });
+    if (!created) return;
+    const { project, profile, asset } = sampleData(user);
+    await Promise.all([firestoreStore.saveProject(project), firestoreStore.saveProfile(profile), firestoreStore.saveAsset(asset, user.id)]);
+  },
+  getProject: (id) => read<Project>("projects", id),
+  async listProjects(ownerId) { return newestFirst(await query<Project>("projects", "ownerId", ownerId)); },
+  async saveProject(project) { await db().collection("projects").doc(project.id).set(project); },
+  getProfile: (id) => read<CreativeProfile>("profiles", id),
+  listProfiles: (ownerId) => query<CreativeProfile>("profiles", "ownerId", ownerId),
+  async saveProfile(profile) { await db().collection("profiles").doc(profile.id).set(profile); },
+  async getAsset(id) {
+    const asset = await read<VideoAsset & { ownerId?: string }>("assets", id);
+    return asset && stripOwner(asset);
+  },
+  async listAssets(projectId) {
+    return (await query<VideoAsset & { ownerId?: string }>("assets", "projectId", projectId)).map(stripOwner);
+  },
+  async saveAsset(asset, ownerId) { await db().collection("assets").doc(asset.id).set({ ...asset, ownerId }); },
+  async getJob(id) {
+    const doc = await read<JobRecord & Omit<StoredJob, "record">>("jobs", id);
+    return doc && toStoredJob(doc);
+  },
+  async listJobs(projectId) {
+    return newestFirst((await query<JobRecord & Partial<StoredJob>>("jobs", "projectId", projectId)).map(toRecord));
+  },
+  async saveJob({ record, ...secrets }) { await db().collection("jobs").doc(record.id).set({ ...record, ...secrets }); },
+  async updateJob(id, change) {
+    const ref = db().collection("jobs").doc(id);
+    return db().runTransaction(async (tx) => {
+      const snapshot = await tx.get(ref);
+      if (!snapshot.exists) throw new AppError(404, "Job not found.");
+      const before = toStoredJob(snapshot.data() as JobRecord & Omit<StoredJob, "record">);
+      const after = change(structuredClone(before));
+      // Replace the whole record so fields like `result` are written exactly.
+      if (after) tx.set(ref, { ...after, ownerId: before.ownerId, callbackHash: before.callbackHash, outputObjectKey: before.outputObjectKey });
+      return { before, after };
+    });
+  },
+  async getBalance(userId) { return (await read<{ credits?: number }>("users", userId))?.credits ?? 0; },
+  async changeBalance(userId, delta) {
+    const ref = db().collection("users").doc(userId);
+    return db().runTransaction(async (tx) => {
+      const current = ((await tx.get(ref)).data()?.credits as number | undefined) ?? 0;
+      const next = current + delta;
+      if (next < 0) throw new AppError(402, "Insufficient production credits.");
+      tx.set(ref, { credits: FieldValue.increment(delta) }, { merge: true });
+      return next;
+    });
+  },
+  getCheckout: (requestId) => read<Checkout>("checkouts", requestId),
+  async saveCheckout(requestId, checkout) { await db().collection("checkouts").doc(requestId).set(checkout); },
+  async deleteCheckout(requestId) { await db().collection("checkouts").doc(requestId).delete(); },
+  async claimCheckout(requestId) {
+    const ref = db().collection("checkouts").doc(requestId);
+    return db().runTransaction(async (tx) => {
+      const checkout = (await tx.get(ref)).data() as Checkout | undefined;
+      if (!checkout || checkout.credited) return false;
+      tx.update(ref, { credited: true });
+      return true;
+    });
+  },
+};
+
+export function store(): Store {
+  return dataMode() === "firebase" ? firestoreStore : memoryStore;
 }

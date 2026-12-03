@@ -4,4 +4,4 @@ import { uploadInput } from "@/lib/schemas";
 import { createUpload } from "@/lib/storage";
 
 export const POST = route(async (request: Request) =>
-  Response.json(createUpload(await requireUser(request), await body(request, uploadInput)), { status: 201 }));
+  Response.json(await createUpload(await requireUser(request), await body(request, uploadInput)), { status: 201 }));

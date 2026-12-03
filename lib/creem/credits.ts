@@ -6,18 +6,15 @@ export function estimateCost() {
   return { credits: 5 };
 }
 
-export function getCreditBalance(user: User) {
-  return { credits: store().balances.get(user.id) ?? 0 };
+export async function getCreditBalance(user: User) {
+  return { credits: await store().getBalance(user.id) };
 }
 
-export function reserveCredits(user: User, credits: number, budget?: ProductionBudget) {
+export async function reserveCredits(user: User, credits: number, budget?: ProductionBudget) {
   if (budget && credits > budget.maxCredits) throw new AppError(402, "This edit exceeds the authorized budget.");
-  const balance = getCreditBalance(user).credits;
-  if (credits > balance) throw new AppError(402, "Insufficient production credits.");
-  store().balances.set(user.id, balance - credits);
+  await store().changeBalance(user.id, -credits);
 }
 
-export function addCredits(userId: string, amount: number) {
-  const { balances } = store();
-  balances.set(userId, (balances.get(userId) ?? 0) + amount);
+export async function addCredits(userId: string, amount: number) {
+  await store().changeBalance(userId, amount);
 }

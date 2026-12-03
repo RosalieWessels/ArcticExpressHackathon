@@ -3,4 +3,4 @@ import { requireUser } from "@/lib/firebase";
 import { route } from "@/lib/http";
 
 export const GET = route(async (request: Request) =>
-  Response.json({ ...getCreditBalance(await requireUser(request)), editCost: estimateCost().credits }));
+  Response.json({ ...(await getCreditBalance(await requireUser(request))), editCost: estimateCost().credits }));

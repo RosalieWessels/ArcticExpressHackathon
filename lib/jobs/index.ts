@@ -6,38 +6,38 @@ import { startEditingJob } from "@/lib/editing";
 import { AppError } from "@/lib/http";
 import { getProject, requireProject } from "@/lib/projects";
 import { store } from "@/lib/projects/store";
-import { signedMediaUrl } from "@/lib/storage";
-import { jobStatuses, type EditJob, type JobEvent, type JobRecord, type User, type VideoAsset } from "@/types";
+import { confirmUploaded, objectKeyFor, signedMediaUrl } from "@/lib/storage";
+import { jobStatuses, type CreativeProfile, type EditJob, type JobEvent, type JobRecord, type User, type VideoAsset } from "@/types";
 import type { editInput, jobEventInput } from "@/lib/schemas";
 
 function hash(token: string) {
   return createHash("sha256").update(token).digest();
 }
 
-function scopedJob(user: User, jobId: string) {
-  const job = store().jobs.get(jobId);
+async function scopedJob(user: User, jobId: string) {
+  const job = await store().getJob(jobId);
   if (!job) throw new AppError(404, "Job not found.");
-  requireProject(user, job.record.projectId);
+  await requireProject(user, job.record.projectId);
   return job;
 }
 
-export function getJobStatus(user: User, jobId: string) {
-  return scopedJob(user, jobId).record;
+export async function getJobStatus(user: User, jobId: string) {
+  return (await scopedJob(user, jobId)).record;
 }
 
-export function getVideo(user: User, jobId: string) {
-  const { record } = scopedJob(user, jobId);
-  const asset = store().assets.get(jobId);
+export async function getVideo(user: User, jobId: string) {
+  const { record } = await scopedJob(user, jobId);
+  const asset = await store().getAsset(jobId);
   if (record.event.status !== "completed" || !asset?.ready) throw new AppError(409, "The video is not ready.");
-  return { asset, result: record.event.result, url: signedMediaUrl(asset, "GET") };
+  return { asset, result: record.event.result, url: await signedMediaUrl(asset, "GET") };
 }
 
 export async function submitEdit(user: User, input: z.infer<typeof editInput>) {
-  const { project, assets } = getProject(user, input.projectId);
+  const { project, assets } = await getProject(user, input.projectId);
   const footage = assets.filter((asset) => asset.ready && asset.kind === "footage");
   const references = assets.filter((asset) => asset.ready && asset.kind === "reference");
   if (input.revisionOf) {
-    const previous = getVideo(user, input.revisionOf);
+    const previous = await getVideo(user, input.revisionOf);
     if (previous.asset.projectId !== project.id) throw new AppError(404, "Prior video version not found.");
     references.push(previous.asset);
   }
@@ -48,16 +48,18 @@ export async function submitEdit(user: User, input: z.infer<typeof editInput>) {
   const callbackToken = randomBytes(32).toString("hex");
   const output: VideoAsset = {
     id: jobId, projectId: project.id, kind: "output", filename: "Edit.mp4",
-    contentType: "video/mp4", objectKey: `projects/${project.id}/outputs/${jobId}.mp4`, ready: false,
+    contentType: "video/mp4", objectKey: objectKeyFor(user.id, "output", jobId, "video/mp4"), ready: false,
   };
+  const [footageUrls, referenceVideoUrls, outputUploadUrl, creativeProfile] = await Promise.all([
+    Promise.all(footage.map((asset) => signedMediaUrl(asset, "GET"))),
+    Promise.all(references.map((asset) => signedMediaUrl(asset, "GET"))),
+    signedMediaUrl(output, "PUT"),
+    project.creativeProfileId ? state.getProfile(project.creativeProfileId) : undefined,
+  ]);
   const job: EditJob = {
-    jobId, projectId: project.id,
-    footageUrls: footage.map((asset) => signedMediaUrl(asset, "GET")),
-    referenceVideoUrls: references.map((asset) => signedMediaUrl(asset, "GET")),
+    jobId, projectId: project.id, footageUrls, referenceVideoUrls,
     instructions: input.instructions, script: input.script, researchContext: input.researchContext,
-    creativeProfile: project.creativeProfileId ? state.profiles.get(project.creativeProfileId) : undefined,
-    maxCredits: input.maxCredits, outputObjectKey: output.objectKey,
-    outputUploadUrl: signedMediaUrl(output, "PUT"),
+    creativeProfile, maxCredits: input.maxCredits, outputObjectKey: output.objectKey, outputUploadUrl,
     callbackUrl: appUrl(`/api/jobs/${jobId}/callback`), callbackToken,
   };
   const { credits } = estimateCost();
@@ -66,50 +68,72 @@ export async function submitEdit(user: User, input: z.infer<typeof editInput>) {
     id: jobId, projectId: project.id, revisionOf: input.revisionOf, credits,
     event: { jobId, status: "queued", progress: 0 }, createdAt: timestamp, updatedAt: timestamp,
   };
-  reserveCredits(user, credits, input.maxCredits === undefined ? undefined : { maxCredits: input.maxCredits });
-  state.assets.set(output.id, output);
-  state.jobs.set(jobId, { record, callbackHash: hash(callbackToken).toString("hex"), outputObjectKey: output.objectKey });
+  await reserveCredits(user, credits, input.maxCredits === undefined ? undefined : { maxCredits: input.maxCredits });
+  try {
+    await state.saveAsset(output, user.id);
+    await state.saveJob({ record, ownerId: user.id, callbackHash: hash(callbackToken).toString("hex"), outputObjectKey: output.objectKey });
+  } catch (error) {
+    await addCredits(user.id, credits);
+    throw error;
+  }
 
   try {
     record.executionId = await startEditingJob(job);
   } catch {
-    applyJobEvent(jobId, `Bearer ${callbackToken}`, { jobId, status: "failed", progress: 0, message: "Worker dispatch failed." });
+    await applyJobEvent(jobId, `Bearer ${callbackToken}`, { jobId, status: "failed", progress: 0, message: "Worker dispatch failed." });
     throw new AppError(503, "Could not dispatch the editing job.");
   }
+  const executionId = record.executionId;
+  await state.updateJob(jobId, ({ record: current }) => ({ ...current, executionId }));
   return record;
 }
 
-export function applyJobEvent(jobId: string, authorization: string | null, input: z.infer<typeof jobEventInput>) {
+const isTerminal = (status: JobEvent["status"]) => status === "completed" || status === "failed";
+
+export async function applyJobEvent(jobId: string, authorization: string | null, input: z.infer<typeof jobEventInput>) {
   const state = store();
-  const job = state.jobs.get(jobId);
+  const job = await state.getJob(jobId);
   const token = /^Bearer ([a-f0-9]{64})$/.exec(authorization ?? "")?.[1];
   if (!job || !token || !timingSafeEqual(hash(token), Buffer.from(job.callbackHash, "hex"))) {
     throw new AppError(401, "Invalid job callback credentials.");
   }
   if (input.jobId !== jobId) throw new AppError(400, "Callback job ID does not match.");
-  const { record } = job;
-  if (record.event.status === "completed" || record.event.status === "failed") return;
-  if (input.status !== "failed" && (
-    input.progress < record.event.progress || jobStatuses.indexOf(input.status) < jobStatuses.indexOf(record.event.status)
-  )) return;
+  if (isTerminal(job.record.event.status)) return;
 
   const { status, result, ...eventFields } = input;
-  let event: JobEvent;
-  const ownerId = state.projects.get(record.projectId)!.ownerId;
+  const ownerId = job.ownerId;
+  let output: VideoAsset | undefined;
+  let creativeProfile: CreativeProfile | undefined;
   if (status === "completed") {
-    const asset = state.assets.get(jobId);
-    if (input.progress !== 100 || !result || result.jobId !== jobId || result.outputObjectKey !== job.outputObjectKey || !asset?.ready) {
+    const asset = await state.getAsset(jobId);
+    output = asset && await confirmUploaded(asset, ownerId);
+    if (input.progress !== 100 || !result || result.jobId !== jobId || result.outputObjectKey !== job.outputObjectKey || !output?.ready) {
       throw new AppError(409, "Completion requires an uploaded result for this job.");
     }
-    const creativeProfile = result.creativeProfile ? { ...result.creativeProfile, ownerId, id: randomUUID() } : undefined;
-    if (creativeProfile) state.profiles.set(creativeProfile.id, creativeProfile);
-    event = { ...eventFields, status, result: { ...result, creativeProfile } };
-    asset.durationSeconds = result.durationSeconds;
-  } else {
-    if (result || input.progress === 100) throw new AppError(400, "Only completed jobs can report a result or 100% progress.");
-    event = { ...eventFields, status, progress: Math.max(input.progress, record.event.progress) };
-    if (status === "failed") addCredits(ownerId, record.credits);
+    creativeProfile = result.creativeProfile ? { ...result.creativeProfile, ownerId, id: randomUUID() } : undefined;
+  } else if (result || input.progress === 100) {
+    throw new AppError(400, "Only completed jobs can report a result or 100% progress.");
   }
-  record.event = event;
-  record.updatedAt = new Date().toISOString();
+
+  const { after } = await state.updateJob(jobId, ({ record }) => {
+    if (isTerminal(record.event.status)) return undefined;
+    if (status !== "failed" && (
+      input.progress < record.event.progress || jobStatuses.indexOf(status) < jobStatuses.indexOf(record.event.status)
+    )) return undefined;
+    const event: JobEvent = status === "completed"
+      ? { ...eventFields, status, result: { ...result!, creativeProfile } }
+      : { ...eventFields, status, progress: Math.max(input.progress, record.event.progress) };
+    return { ...record, event, updatedAt: new Date().toISOString() };
+  });
+  if (!after) return;
+
+  // Side effects run once: only the request that moved the job to a terminal state gets here.
+  if (status === "completed") {
+    await Promise.all([
+      creativeProfile && state.saveProfile(creativeProfile),
+      state.saveAsset({ ...output!, durationSeconds: result!.durationSeconds }, ownerId),
+    ]);
+  } else if (status === "failed") {
+    await addCredits(ownerId, after.credits);
+  }
 }
