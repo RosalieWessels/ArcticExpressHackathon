@@ -121,20 +121,20 @@ export function RoastPanel({ jobId, version, editCost, roast, onRoast, onSeek, o
   }
 
   return (
-    <section aria-labelledby="roast-title" className="mt-5 border-t border-white/10 pt-5">
+    <section aria-labelledby="roast-title" className="mt-5 border-t border-border pt-5">
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
         <div>
           <h2 id="roast-title" className="flex items-center gap-2 font-semibold">
-            <Flame size={16} className="text-lamp" aria-hidden="true" />Roast version {version}
+            <Flame size={16} className="text-ochre" aria-hidden="true" />Roast version {version}
           </h2>
-          <p className="mt-0.5 text-sm text-white/50">A brutally honest review of the edit, with a fix for every line.</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">A brutally honest review of the edit, with a fix for every line.</p>
         </div>
-        <fieldset className="flex rounded-full border border-white/12 p-0.5">
+        <fieldset className="flex rounded-full border border-border p-0.5">
           <legend className="sr-only">Heat</legend>
           {roastHeats.map((level, index) => (
             <label key={level} className={cn(
               "flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs transition-colors has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-lamp",
-              heat === level ? "bg-lamp/15 text-lamp" : "text-white/55 hover:text-white",
+              heat === level ? "bg-lamp/15 text-ochre" : "text-muted-foreground hover:text-foreground",
             )}>
               <input type="radio" name="roast-heat" value={level} checked={heat === level} onChange={() => setHeat(level)} className="sr-only" />
               <span className="flex" aria-hidden="true">
@@ -151,20 +151,20 @@ export function RoastPanel({ jobId, version, editCost, roast, onRoast, onSeek, o
           <button type="button" onClick={roastIt} className="flex items-center gap-1.5 rounded-full bg-lamp px-4 py-2 text-sm font-semibold text-ink hover:bg-[#d8b468]">
             <Flame size={14} aria-hidden="true" />Roast it
           </button>
-          <span className="text-xs text-white/40" title="Measuring a video for the first time costs 1 credit, and a roast written by Claude costs 1.">Up to 2 credits</span>
+          <span className="text-xs text-muted-foreground" title="Measuring a video for the first time costs 1 credit, and a roast written by Claude costs 1.">Up to 2 credits</span>
         </div>
       )}
 
       {loading && (
-        <p className="mt-4 flex items-center gap-2 text-sm text-lamp" aria-live="polite">
+        <p className="mt-4 flex items-center gap-2 text-sm text-ochre" aria-live="polite">
           <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />{waitingLines[waiting]}…
         </p>
       )}
 
       {error && !loading && (
-        <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 text-sm text-[#ffd6cc]">
+        <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 text-sm text-destructive">
           {error}
-          <button type="button" onClick={roastIt} className="rounded-full border border-[#ffb4a6]/40 px-3 py-1 text-xs font-semibold hover:bg-[#ffb4a6]/10">Try again</button>
+          <button type="button" onClick={roastIt} className="rounded-full border border-destructive/40 px-3 py-1 text-xs font-semibold hover:bg-destructive/10">Try again</button>
         </div>
       )}
 
@@ -172,25 +172,25 @@ export function RoastPanel({ jobId, version, editCost, roast, onRoast, onSeek, o
         <div className="mt-5">
           <p className={cn(
             "font-display text-[1.6rem] leading-[1.15] text-balance transition-colors",
-            reading === -1 && "text-lamp",
+            reading === -1 && "text-ochre",
           )}>
             {roast.headline}
           </p>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-white/50">{heatLabels[roast.heat]} heat, {roast.score} out of 10</p>
+            <p className="text-sm text-muted-foreground">{heatLabels[roast.heat]} heat, {roast.score} out of 10</p>
             <div className="flex flex-wrap gap-2">
               {canSpeak && (reading === null ? (
-                <button type="button" onClick={() => readAloud(roast)} className="flex items-center gap-1.5 rounded-full border border-white/15 px-3.5 py-2 text-sm hover:bg-white/[0.06]">
+                <button type="button" onClick={() => readAloud(roast)} className="flex items-center gap-1.5 rounded-full border border-input px-3.5 py-2 text-sm hover:bg-ink/[0.05]">
                   <Play size={14} aria-hidden="true" />Play roast
                 </button>
               ) : (
-                <button type="button" onClick={stopReading} className="flex items-center gap-1.5 rounded-full border border-lamp/50 px-3.5 py-2 text-sm text-lamp hover:bg-lamp/10">
+                <button type="button" onClick={stopReading} className="flex items-center gap-1.5 rounded-full border border-lamp/50 px-3.5 py-2 text-sm text-ochre hover:bg-lamp/10">
                   <Square size={12} fill="currentColor" aria-hidden="true" />Stop
                 </button>
               ))}
-              <button type="button" onClick={() => fixIt(roast)} disabled={fixing} className="flex items-center gap-1.5 rounded-full bg-white px-3.5 py-2 text-sm font-semibold text-ink hover:bg-snow disabled:opacity-60">
+              <button type="button" onClick={() => fixIt(roast)} disabled={fixing} className="flex items-center gap-1.5 rounded-full bg-ink px-3.5 py-2 text-sm font-semibold text-card hover:bg-[#3a3128] disabled:opacity-60">
                 {fixing ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Wrench size={14} aria-hidden="true" />}
-                Fix it{editCost !== undefined && <span className="font-normal text-ink/55">{editCost} credits</span>}
+                Fix it{editCost !== undefined && <span className="font-normal text-card/70">{editCost} credits</span>}
               </button>
             </div>
           </div>
@@ -198,35 +198,35 @@ export function RoastPanel({ jobId, version, editCost, roast, onRoast, onSeek, o
           <ol className="mt-4" aria-label="Roast lines">
             {roast.roasts.map((line, index) => (
               <li key={index} className={cn(
-                "grid grid-cols-[4.25rem_minmax(0,1fr)] gap-x-3 border-t border-white/[0.07] py-3 transition-colors",
+                "grid grid-cols-[4.25rem_minmax(0,1fr)] gap-x-3 border-t border-border py-3 transition-colors",
                 reading === index && "bg-lamp/[0.06]",
               )}>
                 {line.at === null ? (
-                  <span className="pt-0.5 text-xs text-white/40">Whole video</span>
+                  <span className="pt-0.5 text-xs text-muted-foreground">Whole video</span>
                 ) : (
                   <button type="button" onClick={() => onSeek(line.at!)} aria-label={`Show ${clock(line.at)} in the video`}
-                    className="h-fit w-fit rounded-md bg-white/[0.06] px-1.5 py-0.5 text-xs tabular-nums text-white/70 hover:bg-white/[0.12] hover:text-white">
+                    className="h-fit w-fit rounded-md bg-ink/[0.05] px-1.5 py-0.5 text-xs tabular-nums text-ink/70 hover:bg-ink/[0.1] hover:text-foreground">
                     {clock(line.at)}
                   </button>
                 )}
                 <div>
-                  <p className={cn("leading-snug transition-colors", reading === index ? "text-lamp" : "text-white")}>
+                  <p className={cn("leading-snug transition-colors", reading === index ? "text-ochre" : "text-foreground")}>
                     <span className="sr-only">{targetLabels[line.target]}: </span>{line.line}
                   </p>
-                  <p className="mt-1 text-xs text-white/40">{targetLabels[line.target]}: {line.evidence}</p>
-                  <p className="mt-1.5 text-sm text-white/65"><span className="text-white/40">Fix:</span> {line.fix}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{targetLabels[line.target]}: {line.evidence}</p>
+                  <p className="mt-1.5 text-sm text-ink/70"><span className="text-muted-foreground">Fix:</span> {line.fix}</p>
                 </div>
               </li>
             ))}
           </ol>
 
-          <p className={cn("flex items-start gap-2.5 border-t border-white/[0.07] pt-3 text-sm transition-colors", reading === roast.roasts.length ? "text-lamp" : "text-white/65")}>
+          <p className={cn("flex items-start gap-2.5 border-t border-border pt-3 text-sm transition-colors", reading === roast.roasts.length ? "text-ochre" : "text-ink/70")}>
             <Laurel className="mt-0.5 h-3.5 w-9 shrink-0" />
-            <span><span className="text-white/40">Keep:</span> {roast.compliment}</span>
+            <span><span className="text-muted-foreground">Keep:</span> {roast.compliment}</span>
           </p>
 
-          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-white/40">
-            <button type="button" onClick={roastIt} className="font-semibold text-white/60 hover:text-white">
+          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <button type="button" onClick={roastIt} className="font-semibold text-muted-foreground hover:text-foreground">
               Roast again at {heatLabels[heat].toLowerCase()} heat
             </button>
             {roast.analysisSource === "mock" && <span>Demo measurements, not taken from this video.</span>}
