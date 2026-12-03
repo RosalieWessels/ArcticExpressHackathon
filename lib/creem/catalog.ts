@@ -6,9 +6,11 @@ export const editCredits = 5;
 export const renderCredits = 2;
 /** Credits to analyze up to 10 videos in one batch. */
 export const analyzeCredits = 1;
+/** Credits for one roast Claude writes: our Claude tokens. Template roasts (no API key) are free. */
+export const roastCredits = 1;
 
 /** What each kind of job costs, for agents and the dashboard. */
-export const jobCosts = { autonomousEdit: editCredits, renderPlan: renderCredits, analyzeBatch: analyzeCredits } as const;
+export const jobCosts = { autonomousEdit: editCredits, renderPlan: renderCredits, analyzeBatch: analyzeCredits, roast: roastCredits } as const;
 
 /**
  * Production credit packs sold through Creem. The server owns this list, so a client can only pick a
