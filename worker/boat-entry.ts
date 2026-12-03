@@ -1,6 +1,6 @@
 import { mkdtemp, readFile, rm, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import type { EditJob, JobEvent, JobStatus } from "../types";
+import type { EditJob, EditPreview, JobEvent, JobStatus } from "../types";
 import { renderBaseline } from "./baseline.ts";
 import { postJobEvent } from "./callback.ts";
 import { runClaudePreview } from "./claude-preview.ts";
@@ -10,10 +10,10 @@ import { renderCaptionedEdit, runReferencePreview } from "./reference-preview.ts
 async function runJob(jobPath: string) {
   const text = await readFile(jobPath, "utf8");
   await unlink(jobPath);
-  const { styleApiKey, ...job }: EditJob & { styleApiKey?: string } = JSON.parse(text);
+  const { styleApiKey, previewUploadUrls, ...job }: EditJob & { styleApiKey?: string } = JSON.parse(text);
   let progress = 0;
-  const report = async (status: Exclude<JobStatus, "completed" | "failed" | "queued">, percent: number, message: string) => {
-    await postJobEvent(job, { jobId: job.jobId, status, progress: percent, message });
+  const report = async (status: Exclude<JobStatus, "completed" | "failed" | "queued">, percent: number, message: string, preview?: EditPreview) => {
+    await postJobEvent(job, { jobId: job.jobId, status, progress: percent, message, preview });
     progress = percent;
   };
   const workspace = await mkdtemp(join(process.cwd(), ".edit-"));
@@ -32,7 +32,12 @@ async function runJob(jobPath: string) {
       return report(stage, percent, message);
     }, {
       apiKey: styleApiKey, instructions: job.instructions, referenceUrls: job.referenceVideoUrls, fingerprint: job.creativeProfile?.style,
-    });
+    }, previewUploadUrls && (async (preview, jpeg) => {
+      await uploadMedia(previewUploadUrls[preview], jpeg, "PUT", "image/jpeg", 8000);
+      const status = preview === "source" ? "transcribing" : "rendering";
+      const [percent, message] = stages[status];
+      await report(status, percent, message, preview);
+    }));
     await report("uploading", 90, "Uploading the rendered preview.");
     await uploadMedia(job.outputUploadUrl, output, "PUT", "video/mp4");
     const completed: JobEvent = {

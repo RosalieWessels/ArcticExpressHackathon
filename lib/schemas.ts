@@ -146,6 +146,7 @@ export const jobEventInput = z.object({
   status: z.enum(jobStatuses),
   progress: z.number().int().min(0).max(100),
   message: z.string().max(500).optional(),
+  preview: z.enum(["source", "styled"]).optional(),
   result: z.object({
     jobId: id,
     outputObjectKey: z.string().min(1).max(500),

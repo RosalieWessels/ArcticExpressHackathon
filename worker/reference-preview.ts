@@ -1,9 +1,10 @@
 import { execFile } from "node:child_process";
-import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { StyleFingerprint } from "../types";
 import { sampleFrame } from "./claude-preview.ts";
+import type { EditPreview } from "../types";
 import { detectFaces, prepareOpening, pythonEnvironment, transcribe, type Word } from "./analysis.ts";
 import { captionLines, captionWord, editingRules, faceDuring, firstClear, maxCaptionChars, safeArea, stripEmoji, type Box, type FaceSample } from "./editing-rules.ts";
 import { downloadMedia } from "./media.ts";
@@ -100,10 +101,12 @@ export function composition(plan: StylePlan, spoken: Word[], width: number, heig
   // and above the platform's bottom UI. Lines are vertically centered on y.
   const y = Math.min({ center: 0.70, lower: 0.745 }[plan.layout] * height, area.captionsBottom - font);
   const faceConflicts: string[] = [];
+  let previewAt: number | undefined;
   const captions = groups.map((group, index) => {
     const start = Math.max(0, group[0].start);
     const end = Math.min(duration, groups[index + 1]?.[0].start ?? duration, group.at(-1)!.end + 0.12);
     if (end <= start) return "";
+    previewAt ??= start + (end - start) / 2;
     // Face rule: if the line would touch the face while it is on screen, move
     // it below the face, then above it, staying inside the safe area.
     const text = group.map((word) => word.text).join(" ");
@@ -167,7 +170,7 @@ ${captions}${title}
   window.__timelines.root = tl;
 </script>
 </html>`;
-  return { html: page, faceConflicts };
+  return { html: page, faceConflicts, previewAt: previewAt ?? (showLabel ? Math.min(0.4, duration / 2) : undefined) };
 }
 
 async function frames(path: string, timestamps: number[]) {
@@ -197,10 +200,37 @@ async function prepareRenderer(workspace: string) {
   await hyperframesCli(workspace, ["browser", "ensure"]);
 }
 
+type PublishPreview = (preview: EditPreview, jpeg: string) => Promise<void>;
+
+async function publishFrame(workspace: string, input: string, preview: EditPreview, publish: PublishPreview) {
+  const jpeg = join(workspace, `${preview}.jpg`);
+  await exec("ffmpeg", [
+    "-v", "error", "-nostdin", "-i", input, "-frames:v", "1", "-vf",
+    "scale=640:640:force_original_aspect_ratio=decrease:force_divisible_by=2",
+    "-q:v", "4", jpeg,
+  ], { timeout: 8000 });
+  await publish(preview, jpeg);
+}
+
+async function publishStyledFrame(workspace: string, timestamp: number, publish: PublishPreview) {
+  const directory = join(workspace, "preview");
+  await hyperframesCli(workspace, [
+    "snapshot", "--at", timestamp.toFixed(3), "--no-end", "--output", directory, "--timeout", "12000",
+  ], 20000);
+  const png = (await readdir(directory)).find((file) => file.endsWith(".png"));
+  if (png) await publishFrame(workspace, join(directory, png), "styled", publish);
+}
+
 /** Renders index.html in the workspace over opening.mp4 and muxes the original audio back in. */
-async function renderPage(workspace: string, html: string, duration: number, output: string) {
+async function renderPage(workspace: string, html: string, duration: number, output: string,
+  preview?: { timestamp: number; publish: PublishPreview },
+) {
   const visual = join(workspace, "visual.mp4");
   await writeFile(join(workspace, "index.html"), html);
+  if (preview) {
+    await publishStyledFrame(workspace, preview.timestamp, preview.publish)
+      .catch(() => console.warn("Could not publish the styled frame."));
+  }
   await hyperframesCli(workspace, ["render", "--output", visual, "--fps", "30", "--quality", "standard", "--workers", "1"],
     Math.max(5 * 60 * 1000, duration * 8 * 1000));
   await exec("ffmpeg", ["-v", "error", "-nostdin", "-i", visual, "-i", join(workspace, "opening.mp4"), "-map", "0:v:0", "-map", "1:a:0?", "-c", "copy", "-movflags", "+faststart", output], { timeout: 120_000 });
@@ -227,6 +257,7 @@ async function sampleReferences(urls: string[], workspace: string) {
 export async function renderCaptionedEdit(source: string, output: string,
   onStage: (stage: "transcribing" | "editing" | "rendering") => Promise<void>,
   match: { apiKey?: string; instructions?: string; referenceUrls?: string[]; fingerprint?: StyleFingerprint } = {},
+  publish?: PublishPreview,
 ) {
   const workspace = await mkdtemp(join(process.cwd(), ".captioned-"));
   try {
@@ -241,6 +272,8 @@ export async function renderCaptionedEdit(source: string, output: string,
       python.then((interpreter) => detectFaces(interpreter, opening, workspace, width, height)),
       prepareRenderer(workspace),
       sampleReferences(match.referenceUrls ?? [], workspace),
+      publish && publishFrame(workspace, opening, "source", publish)
+        .catch(() => console.warn("Could not publish the source frame.")),
     ] as const);
     const [speech, tracking, renderer, references] = prepared;
     if (speech.status === "rejected") throw speech.reason;
@@ -264,7 +297,8 @@ export async function renderCaptionedEdit(source: string, output: string,
     const page = composition(style, words, width, height, duration, faces);
     for (const conflict of page.faceConflicts) console.log(`Face rule: ${conflict}.`);
     await onStage("rendering");
-    await renderPage(workspace, page.html, duration, output);
+    await renderPage(workspace, page.html, duration, output,
+      publish && page.previewAt !== undefined ? { timestamp: page.previewAt, publish } : undefined);
   } finally {
     await rm(workspace, { recursive: true, force: true });
   }

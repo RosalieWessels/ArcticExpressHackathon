@@ -1,8 +1,10 @@
 "use client";
 
 import { Check, Clapperboard, Download, RotateCcw, TriangleAlert } from "lucide-react";
+import { useEffect, useState } from "react";
+import { api } from "@/components/api";
 import { cn } from "@/lib/utils";
-import type { JobRecord, JobStatus } from "@/types";
+import type { EditPreview, JobRecord, JobStatus } from "@/types";
 
 // The statuses the editing worker reports, in order, in words a creator understands.
 const steps: { status: JobStatus; label: string }[] = [
@@ -32,7 +34,7 @@ export function Monitor({ jobs, selectedId, videoUrl, hasFootage, onSelect, onRe
     <div className="flex h-full flex-col">
       <div className="relative flex min-h-[22rem] flex-1 items-center justify-center overflow-hidden rounded-2xl bg-black/35 p-4 sm:min-h-[30rem]">
         {!selected && <Empty hasFootage={hasFootage} />}
-        {selected && isActive(selected) && <Progress job={selected} version={number(selected)} />}
+        {selected && isActive(selected) && <LiveProgress key={selected.id} job={selected} version={number(selected)} />}
         {selected?.event.status === "failed" && (
           <div className="max-w-sm text-center">
             <TriangleAlert size={22} className="mx-auto text-lamp" aria-hidden="true" />
@@ -109,6 +111,41 @@ function Empty({ hasFootage }: { hasFootage: boolean }) {
           ? "Describe the video on the right and start the edit. Each version appears here."
           : "Drop your clips, B-roll and a style reference on the left. Then describe the video you want."}
       </p>
+    </div>
+  );
+}
+
+function LiveProgress({ job, version }: { job: JobRecord; version: number }) {
+  const stage = "preview" in job.event ? job.event.preview : undefined;
+  const [frame, setFrame] = useState<{ preview: EditPreview; url: string }>();
+
+  useEffect(() => {
+    if (!stage) return;
+    const request = new AbortController();
+    api<{ preview: EditPreview; url: string }>(`/api/jobs/${encodeURIComponent(job.id)}/preview`, {
+      signal: request.signal,
+    }).then((result) => {
+      if (!request.signal.aborted) setFrame(result);
+    }).catch(() => undefined);
+    return () => request.abort();
+  }, [job.id, stage]);
+
+  return (
+    <div className="grid w-full justify-items-center gap-5">
+      {frame && (
+        <figure className="grid min-w-0 max-w-full justify-items-center gap-2">
+          <img
+            src={frame.url}
+            alt={frame.preview === "styled" ? "Frame from the edit with styled captions" : "Frame from the uploaded footage"}
+            className="max-h-60 max-w-full rounded-xl object-contain"
+            onError={() => setFrame((current) => current?.url === frame.url ? undefined : current)}
+          />
+          <figcaption className="text-xs text-white/65">
+            Live preview · {frame.preview === "styled" ? "Caption styling" : "Source footage"}
+          </figcaption>
+        </figure>
+      )}
+      <Progress job={job} version={version} />
     </div>
   );
 }

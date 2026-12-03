@@ -4,7 +4,7 @@ import { bucket } from "@/lib/firebase/admin";
 import { AppError } from "@/lib/http";
 import { requireProject } from "@/lib/projects";
 import { memoryMedia, sampleObjectKey, sampleVideo, store } from "@/lib/projects/store";
-import type { User, VideoAsset } from "@/types";
+import type { EditPreview, User, VideoAsset } from "@/types";
 import type { z } from "zod";
 import type { uploadInput } from "@/lib/schemas";
 
@@ -38,7 +38,7 @@ function signature(assetId: string, method: string, expiry: string) {
  * A short-lived URL the browser or worker can use without Firebase credentials.
  * `sizeLimited` adds a length-range header that the uploader must send (browser uploads only).
  */
-export async function signedMediaUrl(asset: VideoAsset, method: "GET" | "PUT", options: { sizeLimited?: boolean } = {}) {
+export async function signedMediaUrl(asset: Pick<VideoAsset, "id" | "objectKey" | "contentType">, method: "GET" | "PUT", options: { sizeLimited?: boolean } = {}) {
   if (dataMode() === "memory") {
     if (asset.objectKey === sampleObjectKey && method === "GET") return appUrl(sampleVideo);
     const expiry = String(Date.now() + lifetimeMs);
@@ -55,6 +55,14 @@ export async function signedMediaUrl(asset: VideoAsset, method: "GET" | "PUT", o
     }),
   });
   return url;
+}
+
+export function signedPreviewUrl(ownerId: string, jobId: string, preview: EditPreview, method: "GET" | "PUT") {
+  return signedMediaUrl({
+    id: jobId,
+    objectKey: `users/${ownerId}/previews/${jobId}/${preview}.jpg`,
+    contentType: "image/jpeg",
+  }, method);
 }
 
 export async function createUpload(user: User, input: z.infer<typeof uploadInput>) {
