@@ -15,6 +15,7 @@ const homeLinks = [
 ];
 const studioLinks = [
   { href: "/dashboard", label: "Projects" },
+  { href: "/library", label: "Style library" },
   { href: "/onboarding", label: "Creative profiles" },
 ];
 

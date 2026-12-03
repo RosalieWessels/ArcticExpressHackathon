@@ -87,17 +87,19 @@ function requireRemoteUrl(rawUrl: string) {
 }
 
 export async function startBoatEditingJob(job: EditJob): Promise<string> {
+  if (job.plan) throw new Error("Boat cannot render a custom EditPlan yet.");
   if (job.footageUrls.length !== 1) {
     throw new Error("Boat edits accept one footage clip.");
   }
-  // Reference videos are not used yet: every edit renders the ground-truth
-  // caption style. Their signed URLs stay out of the VM.
-  job = { ...job, referenceVideoUrls: [] };
-  for (const url of [...job.footageUrls, job.outputUploadUrl, job.callbackUrl]) requireRemoteUrl(url);
+  const styleApiKey = job.referenceVideoUrls.length || job.creativeProfile?.style ? process.env.ANTHROPIC_API_KEY : undefined;
+  if ((job.referenceVideoUrls.length || job.creativeProfile?.style) && !styleApiKey) {
+    throw new Error("Set ANTHROPIC_API_KEY to match a style in a Boat edit.");
+  }
+  for (const url of [...job.footageUrls, ...job.referenceVideoUrls, job.outputUploadUrl, job.callbackUrl]) requireRemoteUrl(url);
   const api = boatClient();
   const sandboxId = await prepareSandbox(api);
   try {
-    await writeText(api, sandboxId, `${directory}/job.json`, JSON.stringify(job));
+    await writeText(api, sandboxId, `${directory}/job.json`, JSON.stringify({ ...job, styleApiKey }));
     const processId = await launch(api, sandboxId, "job job.json");
     return `boat:${sandboxId}:${processId}`;
   } catch (error) {

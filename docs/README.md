@@ -34,3 +34,5 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-03 | [Editing rules for Boat edits](2026-12-03-boat-editing-rules.md) | Worker, Claude prompts, captions |
 | 2026-12-03 | [Homepage: Arctic night hero, real creator reels and the snow theme](2026-12-03-homepage.md) | Landing page, theme, header, media |
 | 2026-12-03 | [Editing studio: drag-and-drop media, prompt, live progress, versions](2026-12-03-editing-studio.md) | Project page, uploads, jobs UI |
+| 2026-12-03 | [Style library and reference links](2026-12-03-reference-links.md) | Library, storage, project page, MCP, analysis |
+| 2026-12-03 | [Use the style library in Boat edits](2026-12-03-boat-style-library.md) | Studio, library, Boat |
