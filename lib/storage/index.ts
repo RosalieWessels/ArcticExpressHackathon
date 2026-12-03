@@ -73,9 +73,11 @@ export async function createUpload(user: User, input: z.infer<typeof uploadInput
 /** Creates the asset record and a signed PUT URL. Callers check that `projectId` belongs to the user. */
 export async function createAssetUpload(user: User, input: z.infer<typeof uploadInput>) {
   const id = randomUUID();
+  const { role, ...fields } = input;
   const asset: VideoAsset = {
-    ...input, id, objectKey: objectKeyFor(user.id, input.kind, id, input.contentType), ready: false,
+    ...fields, id, objectKey: objectKeyFor(user.id, input.kind, id, input.contentType), ready: false,
     createdAt: new Date().toISOString(),
+    ...(input.kind === "footage" && role && { role }),
   };
   await store().saveAsset(asset, user.id);
   const firebase = dataMode() === "firebase";

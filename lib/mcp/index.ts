@@ -12,10 +12,11 @@ import { researchTopic } from "@/lib/keenable";
 import {
   createTrendWatch, deleteTrendWatch, findBreakingNews, getTrendItems, listTrendWatches, maxWatchesPerCreator, startProjectFromTrend,
 } from "@/lib/keenable/trends";
-import { createCreatorProfile, createProject, getProject, listCreatorProfiles, requireProject } from "@/lib/projects";
+import { listContentLibrary } from "@/lib/content";
+import { addClipsToProject, createCreatorProfile, createProject, getProject, listCreatorProfiles, requireProject } from "@/lib/projects";
 import { store } from "@/lib/projects/store";
 import {
-  analyzeInput, checkoutInput, createProjectInput, editInput, editPlan, id, libraryLinkInput, niche, referenceLinkInput, saveStyleInput, topic,
+  addClipsInput, analyzeInput, checkoutInput, createProjectInput, editInput, editPlan, id, libraryLinkInput, niche, referenceLinkInput, saveStyleInput, topic,
   trendInterval, trendSourceList, uploadInput,
 } from "@/lib/schemas";
 import { createUpload } from "@/lib/storage";
@@ -110,6 +111,17 @@ export function createMcpServer(user: User) {
       next: "Ask the user to open the link and upload their videos, then call get_project to see them.",
     };
   }));
+  server.registerTool("list_content_library", {
+    description: "List every clip and B-roll the user has uploaded to any project, newest first, with the projects each is used in. "
+      + "Pass asset IDs to create_project (assetIds) or add_clips_to_project to reuse clips without uploading them again.",
+  }, tool(async () => (await listContentLibrary(user)).map(({ asset, projects }) => ({
+    assetId: asset.id, filename: asset.filename, role: asset.role ?? "clip", durationSeconds: asset.durationSeconds,
+    uploadedAt: asset.createdAt, projects,
+  }))));
+  server.registerTool("add_clips_to_project", {
+    description: "Add clips from the content library to a project. Returns the new project asset IDs to use in edits. No edit starts.",
+    inputSchema: addClipsInput.extend({ projectId: id }),
+  }, tool(({ projectId, assetIds }) => addClipsToProject(user, projectId, assetIds)));
   server.registerTool("get_upload_url", { description: "Get a signed PUT URL for footage or a style reference.", inputSchema: uploadInput },
     tool((input) => createUpload(user, input)));
   server.registerTool("add_reference_link", {
