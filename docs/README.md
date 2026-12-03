@@ -54,7 +54,9 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-03 | [Reference-driven captions and revision playback](2026-12-03-caption-reference-revisions.md) | Boat, jobs, Studio |
 | 2026-12-03 | [Roast panel: readable in the light studio](2026-12-03-roast-panel-light.md) | Studio roast panel |
 | 2026-12-03 | [Opening motion and reference-driven graphics](2026-12-03-boat-motion-graphics.md) | Boat, Claude animation skill, job callbacks |
+| 2026-12-03 | [Larger Boat workers for Studio edits](2026-12-03-boat-long-video-workers.md) | Boat provisioning, Studio edits |
 | 2026-12-03 | [Match the references' style and amount of overlays in Boat edits](2026-12-03-reference-style-density.md) | Boat worker, Claude planner, references |
 | 2026-12-03 | [Content gaps: the creator's own photo, and fewer missing photos](2026-12-03-gaps-creator-photo.md) | `lib/keenable/gaps.ts`, gaps page |
 | 2026-12-03 | [Style marketplace: its own page and a sidebar link](2026-12-03-marketplace-sidebar.md) | Sidebar, command palette, `/marketplace` page |
+| 2026-12-03 | [Roast behind an icon in the studio](2026-12-03-roast-icon.md) | Studio UI, roast |
 | 2026-12-03 | [Style library: no more stuck "Downloading…" uploads](2026-12-03-library-stuck-upload.md) | Style library page |

@@ -1,11 +1,12 @@
 "use client";
 
-import { Check, Clapperboard, Download, Loader2, RotateCcw, TriangleAlert } from "lucide-react";
+import { Check, Clapperboard, Download, Flame, Loader2, RotateCcw, TriangleAlert } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useState, type ReactNode, type Ref } from "react";
 import { api, mediaUrl, message } from "@/components/api";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { RoastDrawer } from "./roast-drawer";
 import type { EditPreview, JobRecord, JobStatus } from "@/types";
 
 // The statuses the editing worker reports, in order, in words a creator understands.
@@ -31,9 +32,11 @@ export function Monitor({ jobs, selectedId, hasFootage, onSelect, onRevise, vide
   onRevise: (jobId: string) => void;
   /** The player of a finished version, so other panels can show a moment in it. */
   videoRef?: Ref<HTMLVideoElement>;
-  /** Shown under a finished version's actions: the roast panel. */
+  /** The roast panel for a finished version, opened from the flame icon next to Download and Revise. */
   roast?: ReactNode;
 }) {
+  const [roastOpen, setRoastOpen] = useState(false);
+  const closeRoast = useCallback(() => setRoastOpen(false), []);
   const number = (job: JobRecord) => jobs.length - jobs.indexOf(job);
   const selected = jobs.find((job) => job.id === selectedId);
   const previous = selected?.revisionOf ? jobs.find((job) => job.id === selected.revisionOf) : undefined;
@@ -153,6 +156,19 @@ export function Monitor({ jobs, selectedId, hasFootage, onSelect, onRevise, vide
               )}
             </div>
             <div className="flex gap-2">
+              {roast && (
+                <button
+                  type="button"
+                  onClick={() => setRoastOpen((open) => !open)}
+                  aria-label={`Roast version ${number(selected)}`}
+                  title="Roast this version"
+                  aria-expanded={roastOpen}
+                  aria-controls="roast-drawer"
+                  className={cn(buttonVariants({ variant: "outline" }), "px-2.5", roastOpen && "border-lamp/60 bg-lamp/15 text-ochre")}
+                >
+                  <Flame size={15} aria-hidden="true" />
+                </button>
+              )}
               {videoUrl && (
                 <a href={videoUrl} download className={buttonVariants({ variant: "outline" })}>
                   <Download size={14} aria-hidden="true" />Download
@@ -165,7 +181,9 @@ export function Monitor({ jobs, selectedId, hasFootage, onSelect, onRevise, vide
           </div>
         )}
 
-        {selected?.event.status === "completed" && roast}
+        {selected?.event.status === "completed" && roast && (
+          <RoastDrawer open={roastOpen} onClose={closeRoast}>{roast}</RoastDrawer>
+        )}
       </div>
     </div>
   );

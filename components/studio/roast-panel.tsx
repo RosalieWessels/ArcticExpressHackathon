@@ -121,15 +121,15 @@ export function RoastPanel({ jobId, version, editCost, roast, onRoast, onSeek, o
   }
 
   return (
-    <section aria-labelledby="roast-title" className="mt-5 border-t border-border pt-5">
-      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
-        <div>
+    <section aria-labelledby="roast-title">
+      <div className="flex flex-col gap-3">
+        <div className="pr-9">
           <h2 id="roast-title" className="flex items-center gap-2 font-semibold">
             <Flame size={16} className="text-ochre" aria-hidden="true" />Roast version {version}
           </h2>
           <p className="mt-0.5 text-sm text-muted-foreground">A brutally honest review of the edit, with a fix for every line.</p>
         </div>
-        <fieldset className="flex rounded-full border border-border p-0.5">
+        <fieldset className="flex self-start rounded-full border border-border p-0.5">
           <legend className="sr-only">Heat</legend>
           {roastHeats.map((level, index) => (
             <label key={level} className={cn(
