@@ -66,6 +66,22 @@ None. Clips must be marked as B-roll, either in the studio's media bin or in the
 - **Trimmed in advance:** each cutaway is its own file, cut with FFmpeg, rather than using `data-media-start`. This keeps the composition simple and the clip's size and frame rate predictable.
 - **One clip at a time:** B-roll downloads one clip at a time with a 1 GB cap per clip. A failed clip is skipped and does not fail the edit.
 
+## Follow-up: B-roll first, sent as the studio shows it
+
+The first test still showed stock photo pop-ups and no B-roll. The creator's job logs were not available, so these are the gaps in the code that produce that result:
+
+- **The studio's role came from this browser.** The studio decides B-roll from the browser's saved roles first, and the server used only the role saved with the asset. A clip shown as B-roll but saved as a main clip was never sent.
+  - Fix: the studio now sends `brollAssetIds` with the edit, and saves any role that differs on the server.
+  - The server treats a clip as B-roll if its saved role says so or it is in that list.
+- **Photos beat B-roll.** A cutaway overlapping a photo pop-up was dropped.
+  - Fix: B-roll now gives way only to graphics, and photos overlapping a cutaway are dropped.
+  - With B-roll present, photo pop-ups are removed unless the brief mentions photos, pictures or images, and Claude is told to return none.
+- **Revisions of older cuts got no fallback.** Fix: the automatic cutaways now also apply to revisions, unless the previous cut already had cutaways. That keeps "remove the B-roll" working.
+- **Slow downloads failed.** Fix: the B-roll download timeout is now 240 s instead of 90 s, for large phone clips over the dev tunnel.
+- **No way to see what happened.** Fix: the result now carries `captions.broll = { sent, used }`, and the studio shows "Cut to B-roll N times (K clips sent)" under the version.
+  - If K is 0, no B-roll reached the job.
+  - If N is 0, the clips arrived but no cutaway fit.
+
 ## Open issues and next steps
 
 - B-roll audio is never used. A clip with useful sound (for example a product click) would need its own audio track.

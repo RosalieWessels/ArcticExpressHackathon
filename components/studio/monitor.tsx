@@ -149,6 +149,13 @@ export function Monitor({ jobs, selectedId, hasFootage, onSelect, onRevise, vide
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 text-sm">
               <p className="font-medium">Version {number(selected)}{selected.revisionOf ? <span className="font-normal text-muted-foreground">{`, revised from ${previous ? `version ${number(previous)}` : "an earlier cut"}`}</span> : ""}</p>
+              {captions?.broll && (
+                <p className="mt-0.5 text-[0.8125rem] text-muted-foreground">
+                  {captions.broll.used
+                    ? `Cut to B-roll ${captions.broll.used} ${captions.broll.used === 1 ? "time" : "times"}`
+                    : "No B-roll cutaways fit this edit"} ({captions.broll.sent} {captions.broll.sent === 1 ? "clip" : "clips"} sent)
+                </p>
+              )}
               {captions && captions.referencesRequested > 0 && (
                 <p className="mt-0.5 text-[0.8125rem] text-muted-foreground">
                   Analyzed {captions.referencesAnalyzed} of {captions.referencesRequested} style {captions.referencesRequested === 1 ? "reference" : "references"}

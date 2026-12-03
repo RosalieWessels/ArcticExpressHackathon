@@ -220,7 +220,10 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
     setSubmitting(true);
     setError("");
     try {
-      const broll = footage.filter((asset) => roleOf(asset, meta) === "broll").map((asset) => asset.filename);
+      const brollAssets = footage.filter((asset) => roleOf(asset, meta) === "broll");
+      const broll = brollAssets.map((asset) => asset.filename);
+      // A role chosen in this browser before roles were saved on the server: save it now, for the library too.
+      for (const asset of brollAssets) if (asset.role !== "broll") moveClip(asset.id, "broll");
       const clips = footage.filter((asset) => roleOf(asset, meta) !== "broll").map((asset) => asset.filename);
       // The API has no B-roll field yet, so the roles travel in the brief.
       const roles = !sourceClip && broll.length
@@ -233,6 +236,7 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
         researchContext: input.researchContext,
         revisionOf: revise,
         sourceAssetId: sourceClip?.id,
+        brollAssetIds: brollAssets.filter((asset) => asset.id !== sourceClip?.id).map((asset) => asset.id),
         useStyleLibrary,
       }));
       setData((current) => current && { ...current, jobs: [job, ...current.jobs.filter((entry) => entry.id !== job.id)] });

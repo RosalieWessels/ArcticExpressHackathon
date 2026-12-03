@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { creditPackIds } from "@/lib/creem/catalog";
 import { jobStatuses, roastHeats, trendIntervals, trendSources } from "@/types";
-import { captionColor, captionOptions, graphicLayerKinds, graphicLimits, graphicMotions, maxCutaways, maxPictures, maxPunches, maxStyleReferences, openingMotions } from "@/worker/caption-plan";
+import { captionColor, captionOptions, graphicLayerKinds, graphicLimits, graphicMotions, maxBrollClips, maxCutaways, maxPictures, maxPunches, maxStyleReferences, openingMotions } from "@/worker/caption-plan";
 
 export const id = z.string().trim().min(1).max(120);
 export const topic = z.string().trim().min(1).max(300);
@@ -75,6 +75,8 @@ export const editInput = z.object({
   maxCredits: z.number().int().positive().optional(),
   revisionOf: id.optional(),
   sourceAssetId: id.optional(),
+  /** Clips the studio shows as B-roll. Joined with the clips whose saved role is B-roll. */
+  brollAssetIds: z.array(id).max(50).optional(),
   /** Add the creator's saved style references to this edit. Defaults to true. */
   useStyleLibrary: z.boolean().optional(),
 });
@@ -230,6 +232,7 @@ export const jobEventInput = z.object({
       }),
       referencesAnalyzed: z.number().int().min(0).max(maxStyleReferences),
       referencesRequested: z.number().int().min(0).max(maxStyleReferences),
+      broll: z.object({ sent: z.number().int().min(0).max(maxBrollClips), used: z.number().int().min(0).max(maxCutaways) }).optional(),
     }).refine(({ referencesAnalyzed, referencesRequested }) => referencesAnalyzed <= referencesRequested).optional(),
   }).optional(),
 });

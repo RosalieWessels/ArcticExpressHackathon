@@ -267,6 +267,8 @@ export interface EditResult {
     plan: CaptionPlan;
     referencesAnalyzed: number;
     referencesRequested: number;
+    /** B-roll clips sent with the edit, and cutaways rendered from them. */
+    broll?: { sent: number; used: number };
   };
 }
 

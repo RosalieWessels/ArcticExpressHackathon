@@ -43,7 +43,7 @@ export async function downloadBroll(clips: { name: string; url: string }[] | und
   for (const [index, clip] of (clips ?? []).slice(0, maxBrollClips).entries()) {
     const path = join(workspace, `broll-source-${index}`);
     try {
-      await downloadMedia(clip.url, path, { timeoutMs: 90_000, maxBytes: 1024 * 1024 * 1024 });
+      await downloadMedia(clip.url, path, { timeoutMs: 240_000, maxBytes: 1024 * 1024 * 1024 });
       const { duration, width, height } = await probe(path);
       if (duration < 0.5 || !width || !height) throw new Error("Too short or no video.");
       const frames = [];
