@@ -41,7 +41,7 @@ function CopyValue({ label, value }: { label: string; value: string }) {
 }
 
 /**
- * Lets a creator connect their own Claude to Creator Studio's MCP server with a personal key.
+ * Lets a creator connect their own Claude to Atelier's MCP server with a personal key.
  * Functional first version; Christian owns the final design.
  */
 export function ConnectClaude() {
@@ -76,7 +76,7 @@ export function ConnectClaude() {
     <section className="panel connect-claude" aria-labelledby="connect-claude-title">
       <h2 id="connect-claude-title">Connect Claude</h2>
       <p className="muted">
-        Use your own Claude plan to learn your style and plan your edits. Claude calls Creator Studio&apos;s tools; credits pay only for analysis and rendering.
+        Use your own Claude plan to learn your style and plan your edits. Claude calls Atelier&apos;s tools; credits pay only for analysis and rendering.
       </p>
       {error && <p className="error">{error}</p>}
 
