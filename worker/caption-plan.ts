@@ -8,6 +8,37 @@ export const captionOptions = {
   weight: ["medium", "bold", "heavy"],
 } as const;
 
+export const graphicMotions = ["pop", "slide", "fade", "none"] as const;
+export const openingMotions = ["punch", "glide", "none"] as const;
+export const graphicLayerKinds = ["shape", "text", "logo"] as const;
+export const graphicLimits = { cues: 8, items: 3, steps: 7, word: 999, label: 30, badge: 8, logo: 24, layers: 12, poses: 4 };
+
+export interface GraphicLayer {
+  kind: typeof graphicLayerKinds[number];
+  value: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  radius: number;
+  color: string;
+  revealWord: number;
+  poses: { word: number; x: number; y: number; scale: number; opacity: number }[];
+}
+
+export interface GraphicCue {
+  startWord: number;
+  endWord: number;
+  items: { logo: string; label: string; badge: string }[];
+  stepCount: number;
+  stepWords: number[];
+  background: string;
+  color: string;
+  accent: string;
+  motion: typeof graphicMotions[number];
+  layers?: GraphicLayer[];
+}
+
 export type CaptionPlan = {
   [Field in keyof typeof captionOptions]: typeof captionOptions[Field][number];
 } & {
@@ -16,8 +47,12 @@ export type CaptionPlan = {
   accent: string;
   wordsPerLine: number;
   openingLabel: string;
+  openingMotion?: typeof openingMotions[number];
   pictures: { word: string; query: string }[];
+  graphics?: GraphicCue[];
 };
 
 export const maxStyleReferences = 5;
+/** Photo pop-ups per edit. Shared with the callback validation in lib/schemas.ts. */
+export const maxPictures = 6;
 export const captionColor = /^#[\da-f]{6}$/i;

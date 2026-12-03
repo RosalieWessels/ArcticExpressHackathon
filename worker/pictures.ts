@@ -1,6 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Word } from "./analysis.ts";
+import { maxPictures } from "./caption-plan.ts";
 import { faceDuring, safeArea, type Box, type FaceSample } from "./editing-rules.ts";
 
 /*
@@ -16,7 +17,7 @@ export interface PictureCue { word: string; query: string }
 /** A downloaded photo, timed to the spoken word. */
 export interface Picture { file: string; start: number; end: number; query: string; source: string }
 
-export const maxPictures = 4;
+export { maxPictures };
 const showSeconds = 1.8;
 const userAgent = "AtelierHackathonDemo/0.1 (https://github.com/RosalieWessels/ArcticExpressHackathon)";
 

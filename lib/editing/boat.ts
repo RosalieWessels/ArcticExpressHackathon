@@ -10,7 +10,7 @@ import { downloadMedia, uploadMedia } from "../../worker/media";
 import { appNeedsTunnel, closeBoatTunnel, openBoatTunnel, tunnelTarget } from "./boat-tunnel";
 
 const directory = "creator-studio";
-const workerFiles = ["baseline.ts", "boat-entry.ts", "callback.ts", "caption-plan.ts", "analysis.ts", "claude-preview.ts", "editing-rules.ts", "media.ts", "pictures.ts", "reference-preview.ts"] as const;
+const workerFiles = ["baseline.ts", "boat-entry.ts", "callback.ts", "caption-plan.ts", "analysis.ts", "claude-preview.ts", "editing-rules.ts", "graphic-logos.ts", "graphics.ts", "media.ts", "pictures.ts", "reference-preview.ts", "skills/animate.md"] as const;
 const ttlSeconds = 1800;
 const nodeCommand = "node --experimental-strip-types boat-entry.ts";
 
@@ -81,7 +81,7 @@ async function prepareSandbox(api: BoatApi) {
         "set -e",
         "node --experimental-strip-types -e 'void 0'",
         "if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then sudo -n apt-get update && sudo -n apt-get install -y ffmpeg; fi",
-        "command -v ffmpeg && command -v ffprobe && mkdir -m 700 creator-studio",
+        "command -v ffmpeg && command -v ffprobe && mkdir -m 700 creator-studio && mkdir -m 700 creator-studio/skills",
       ].join("\n"),
       timeoutSeconds: 180,
     });

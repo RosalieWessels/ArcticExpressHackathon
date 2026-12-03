@@ -38,15 +38,18 @@ export function EarningsPanel() {
   if (styles.length === 0) return null;
   return (
     <section className="panel earnings-panel" aria-labelledby="earnings-title">
-      <h2 id="earnings-title">Your style earnings</h2>
+      <div className="section-intro">
+        <h2 id="earnings-title">Your style earnings</h2>
+        <p className="muted">Sales of the styles you list, and your estimated share after the Creem split.</p>
+      </div>
       <div className="earnings-table-wrap">
         <table className="earnings-table">
           <thead>
             <tr>
               <th scope="col">Style</th>
-              <th scope="col">Sales</th>
-              <th scope="col">Gross</th>
-              <th scope="col">Est. earnings</th>
+              <th scope="col" className="num">Sales</th>
+              <th scope="col" className="num">Gross</th>
+              <th scope="col" className="num">Est. earnings</th>
               <th scope="col">Split</th>
             </tr>
           </thead>
@@ -54,16 +57,16 @@ export function EarningsPanel() {
             {styles.map((style) => (
               <tr key={style.id}>
                 <th scope="row">{style.name}</th>
-                <td data-label="Sales">{style.sales}</td>
-                <td data-label="Gross">{money(style.grossPaid, style.currency)}</td>
-                <td data-label="Est. earnings" className="earnings-amount">{money(style.estimatedEarnings, style.currency)}</td>
+                <td data-label="Sales" className="num">{style.sales}</td>
+                <td data-label="Gross" className="num">{money(style.grossPaid, style.currency)}</td>
+                <td data-label="Est. earnings" className="num earnings-amount">{money(style.estimatedEarnings, style.currency)}</td>
                 <td data-label="Split"><SplitBadge status={style.splitStatus} /></td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <small>
+      <small className="earnings-note">
         Estimated: Creem pays the author&apos;s share after Creem&apos;s fees, tax and the 2% split fee. Payouts show in the{" "}
         <a href="https://www.creem.io/dashboard" target="_blank" rel="noopener noreferrer">
           Creem dashboard<ExternalLink size={13} aria-hidden="true" className="inline-icon" /><span className="sr-only"> (opens in a new tab)</span>

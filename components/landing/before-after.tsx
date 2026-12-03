@@ -1,8 +1,10 @@
 "use client";
 
 import { useRef } from "react";
-import { Reveal } from "@/components/reveal";
+import { Pause, Play } from "lucide-react";
+import { buttonVariants } from "@/components/ui/button";
 import { useFollower, useVisiblePlayback } from "./reel-player";
+import { Showpiece } from "./showpiece";
 
 // A second creator with a different style from the hero example. Her raw take and the edit run the same length,
 // so the two clips stay in step frame for frame.
@@ -20,47 +22,46 @@ export function BeforeAfter() {
   useFollower(edited, raw);
 
   return (
-    <section id="example" className="mx-auto max-w-6xl px-5 py-14 sm:py-20">
-      <div className="grid items-center gap-14 md:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] md:gap-16">
+    <section id="example" className="mx-auto max-w-6xl px-5 py-16 sm:py-24">
+      <div className="grid items-center gap-12 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] md:gap-16">
         <div>
-          <Reveal as="h2" className="max-w-[16ch] font-display text-[clamp(2rem,4.4vw,3.5rem)] leading-[1.02] tracking-[-0.005em]">
-            Another creator, another style
-          </Reveal>
-          <Reveal as="p" delay={100} className="mt-5 max-w-[42ch] text-lg leading-relaxed text-muted-foreground">
+          <h2 className="landing-h2 max-w-[16ch]">Another creator, another style</h2>
+          <p className="landing-lede mt-5 max-w-[46ch]">
             The same take can be cut many ways. This creator explains a software engineering roadmap, and her edit leans on B-roll and on-screen cards rather than logos and big captions.
-          </Reveal>
-          <ul className="mt-6 flex flex-col">
-            {changes.map((change, index) => (
-              <Reveal as="li" key={change.title} delay={200 + index * 90} className="border-t border-border py-3.5 last:border-b">
-                <p className="font-semibold">{change.title}</p>
-                <p className="text-muted-foreground">{change.detail}</p>
-              </Reveal>
+          </p>
+          <ul className="mt-8 flex flex-col">
+            {changes.map((change) => (
+              <li key={change.title} className="border-t border-border py-4 last:border-b">
+                <p className="font-medium text-foreground">{change.title}</p>
+                <p className="mt-0.5 text-[0.9375rem] text-muted-foreground">{change.detail}</p>
+              </li>
             ))}
           </ul>
         </div>
 
         {/* On small screens the videos come first: the proof before the explanation. */}
-        <div className="order-first flex flex-col items-center gap-5 md:order-none">
+        <Showpiece className="gallery-wall order-first flex flex-col items-center gap-6 rounded-2xl bg-card px-4 py-7 sm:px-8 sm:py-9 md:order-none">
           <div className="flex items-end justify-center gap-4 sm:gap-6">
-            <Reveal variant="rise" delay={150} className="flex flex-col items-center gap-3">
-              <p className="text-sm font-medium text-muted-foreground">Raw take</p>
+            <div className="flex flex-col items-center gap-3">
+              <p className="text-[0.8125rem] font-medium text-muted-foreground">Raw take</p>
               <Phone>
                 <video ref={raw} className="size-full object-cover" src="/media/swe-raw.mp4" poster="/media/swe-raw-2.jpg" muted loop playsInline preload="metadata"
                   aria-label="The raw take: a creator talking to camera at her desk, no captions or graphics." />
               </Phone>
-            </Reveal>
-            <Reveal variant="rise" delay={300} className="flex flex-col items-center gap-3">
-              <p className="text-sm font-medium">Edited reel</p>
+            </div>
+            <div className="flex flex-col items-center gap-3">
+              <p className="text-[0.8125rem] font-medium text-foreground">Edited reel</p>
               <Phone highlight>
                 <video ref={edited} className="size-full object-cover" src="/media/swe-edited.mp4" poster="/media/swe-edited-1-5.jpg" muted loop playsInline preload="metadata"
                   aria-label="The edited reel: keyword captions, on-screen cards and cutaways to a laptop and a first day at Apple." />
               </Phone>
-            </Reveal>
+            </div>
           </div>
-          <button type="button" onClick={toggle} className="text-sm font-medium text-muted-foreground underline underline-offset-4 hover:text-ink">
+          <button type="button" onClick={toggle} className={buttonVariants({ variant: "outline" })}>
+            {playing ? <Pause size={14} fill="currentColor" aria-hidden="true" /> : <Play size={14} fill="currentColor" aria-hidden="true" />}
             {playing ? "Pause both" : "Play both"}
           </button>
-        </div>
+        </Showpiece>
       </div>
     </section>
   );
@@ -70,8 +71,8 @@ function Phone({ children, highlight = false }: { children: React.ReactNode; hig
   return (
     <div
       className={
-        "aspect-[9/16] w-[min(40vw,15.5rem)] overflow-hidden rounded-[24px] bg-night " +
-        (highlight ? "shadow-[0_30px_70px_-25px_rgb(23_34_63/0.55)] ring-2 ring-ink" : "ring-1 ring-border")
+        "aspect-[9/16] w-[min(36vw,15rem)] overflow-hidden rounded-[20px] bg-night " +
+        (highlight ? "shadow-[0_24px_50px_-22px_rgb(23_20_15/0.55)] ring-1 ring-gilt/70" : "shadow-[0_14px_30px_-20px_rgb(23_20_15/0.45)] ring-1 ring-ink/10")
       }
     >
       {children}

@@ -1,7 +1,9 @@
 "use client";
 
 import { useId, useRef, useState, type DragEvent } from "react";
-import { AlertCircle, Film, Library, Loader2, Plus, RotateCw } from "lucide-react";
+import { AlertCircle, Film, Library, Loader2, Plus, RotateCw, Upload } from "lucide-react";
+import { motion } from "motion/react";
+import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { clock, roleLabels, roleOf, type ClipMeta, type Role } from "./media";
 import type { VideoAsset } from "@/types";
@@ -37,7 +39,7 @@ export function MediaBin({ assets, meta, uploads, maxUploadBytes, onFiles, onRet
   const limit = maxUploadBytes >= 1024 ** 3 ? `${Math.round(maxUploadBytes / 1024 ** 3)} GB` : `${Math.round(maxUploadBytes / 1024 ** 2)} MB`;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       {(["clip", "broll", "reference"] as const).map((role) => (
         <DropSection
           key={role}
@@ -54,9 +56,9 @@ export function MediaBin({ assets, meta, uploads, maxUploadBytes, onFiles, onRet
       <button
         type="button"
         onClick={onBrowseLibrary}
-        className="-mt-2 flex items-center justify-center gap-2 rounded-xl border border-input px-3 py-2 text-sm text-ink/85 transition-colors hover:border-ink/40 hover:bg-ink/[0.03]"
+        className={cn(buttonVariants({ variant: "outline" }), "w-full")}
       >
-        <Library size={15} aria-hidden="true" />Add from content library
+        <Library size={15} aria-hidden="true" className="text-muted-foreground" />Add from content library
       </button>
     </div>
   );
@@ -90,12 +92,13 @@ function DropSection({ role, limit, assets, uploads, meta, onFiles, onRetry, onM
       onDragOver={(event) => { event.preventDefault(); setOver(true); }}
       onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setOver(false); }}
       onDrop={drop}
-      className={cn("rounded-2xl transition-colors", over && "bg-aurora/[0.08] outline outline-1 outline-aurora/60")}
+      className={cn("-m-1.5 rounded-lg p-1.5 transition-colors", over && "bg-cobalt/[0.05] outline outline-1 outline-offset-0 outline-cobalt/50")}
     >
-      <div className="flex items-baseline justify-between">
+      <div className="flex items-center justify-between gap-2">
         <h3 id={`${inputId}-title`} className="text-sm font-semibold">{roleLabels[role]}</h3>
-        {!empty && <span className="text-xs tabular-nums text-muted-foreground">{assets.length + uploads.length}</span>}
+        {!empty && <span className="rounded-sm bg-muted px-1.5 py-px text-xs font-medium tabular-nums text-muted-foreground">{assets.length + uploads.length}</span>}
       </div>
+      <p className="text-[0.8125rem] text-muted-foreground">{hints[role]}</p>
 
       <input
         ref={input}
@@ -103,7 +106,7 @@ function DropSection({ role, limit, assets, uploads, meta, onFiles, onRetry, onM
         type="file"
         multiple
         accept="video/mp4,video/webm,video/quicktime,.mov,.m4v"
-        className="sr-only"
+        className="peer sr-only"
         onChange={(event) => {
           const files = [...(event.target.files ?? [])];
           if (files.length) onFiles(files, role);
@@ -114,72 +117,81 @@ function DropSection({ role, limit, assets, uploads, meta, onFiles, onRetry, onM
       {empty ? (
         <label
           htmlFor={inputId}
-          className="mt-2 flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border border-dashed border-input px-4 py-5 text-center transition-colors hover:border-ink/40 hover:bg-ink/[0.03]"
+          className={cn(
+            "mt-2 flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-md border border-dashed px-3 py-3 text-sm transition-colors",
+            "peer-focus-visible:border-cobalt peer-focus-visible:shadow-[var(--shadow-focus)]",
+            over ? "border-cobalt bg-cobalt/[0.06] text-cobalt" : "border-input text-muted-foreground hover:border-cobalt/60 hover:bg-cobalt/[0.03] hover:text-cobalt",
+          )}
         >
-          <Plus size={18} className="text-ink/70" aria-hidden="true" />
-          <span className="text-sm text-ink/85">Drop files or browse</span>
-          <span className="text-xs text-muted-foreground">{hints[role]}</span>
+          <Upload size={15} aria-hidden="true" />
+          <span>Drop files or <span className="font-medium text-ink underline decoration-input underline-offset-4">browse</span></span>
         </label>
       ) : (
-        <ul className="mt-2 flex flex-col">
+        <ul className="-mx-1.5 mt-1.5 flex flex-col">
           {uploads.map((upload) => (
-            <li key={upload.key} className="flex items-center gap-3 border-t border-border py-2 first:border-t-0">
+            <motion.li key={upload.key} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="flex items-center gap-3 rounded-md px-1.5 py-1.5">
               <Thumb src={upload.thumb} />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm">{upload.name}</p>
                 {upload.status === "failed" ? (
-                  <p className="flex items-center gap-1.5 text-xs text-destructive"><AlertCircle size={12} aria-hidden="true" />{upload.error}</p>
+                  <p className="flex items-center gap-1.5 text-[0.8125rem] text-destructive"><AlertCircle size={12} aria-hidden="true" />{upload.error}</p>
                 ) : (
                   <>
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-xs tabular-nums text-ochre">
                       {upload.status === "uploading" ? `Uploading ${Math.round(upload.progress * 100)}%` : "Processing"}
                     </p>
-                    <span className="mt-1 block h-0.5 rounded-full bg-ink/[0.08]">
-                      <span className="block h-full rounded-full bg-aurora transition-[width] duration-200" style={{ width: `${Math.max(4, upload.progress * 100)}%` }} />
+                    <span className="mt-1 block h-1 overflow-hidden rounded-full bg-muted">
+                      <span className="block h-full rounded-full bg-lamp transition-[width] duration-200" style={{ width: `${Math.max(4, upload.progress * 100)}%` }} />
                     </span>
                   </>
                 )}
               </div>
               {upload.status === "failed" ? (
-                <button type="button" onClick={() => onRetry(upload)} aria-label={`Retry ${upload.name}`} className="grid size-7 place-items-center rounded-full text-ink/75 hover:bg-ink/[0.07] hover:text-ink">
+                <button type="button" onClick={() => onRetry(upload)} aria-label={`Retry ${upload.name}`} className="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-ink">
                   <RotateCw size={14} />
                 </button>
               ) : upload.status === "processing" && <Loader2 size={14} className="animate-spin text-muted-foreground" aria-hidden="true" />}
-            </li>
+            </motion.li>
           ))}
           {assets.map((asset) => (
-            <li key={asset.id} className="group flex items-center gap-3 border-t border-border py-2 first:border-t-0">
+            <motion.li key={asset.id} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="group flex items-center gap-3 rounded-md px-1.5 py-1.5 transition-colors hover:bg-muted/70">
               <Thumb src={meta[asset.id]?.thumb} />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm">{asset.filename}</p>
-                <p className="text-xs text-ink/70">{asset.error ?? (asset.ready ? clock(meta[asset.id]?.duration ?? asset.durationSeconds) || "Ready" : "Downloading…")}</p>
+                <p className="truncate text-sm font-medium">{asset.filename}</p>
+                <p className={cn("text-xs tabular-nums", asset.error ? "text-destructive" : "text-muted-foreground")}>{asset.error ?? (asset.ready ? clock(meta[asset.id]?.duration ?? asset.durationSeconds) || "Ready" : "Downloading…")}</p>
               </div>
               {role !== "reference" && (
                 <button
                   type="button"
                   onClick={() => onMove(asset.id, role === "clip" ? "broll" : "clip")}
-                  className="rounded-full px-2 py-1 text-xs text-muted-foreground opacity-0 transition-opacity hover:bg-ink/[0.07] hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
+                  className="shrink-0 rounded-sm border border-border bg-card px-2 py-1 text-xs text-muted-foreground opacity-0 shadow-xs transition-opacity hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
                 >
                   {role === "clip" ? "Use as B-roll" : "Use as clip"}
                 </button>
               )}
-            </li>
+            </motion.li>
           ))}
-          <li className="pt-1">
-            <label htmlFor={inputId} className="flex cursor-pointer items-center gap-2 rounded-lg py-1.5 text-xs text-muted-foreground hover:text-ink">
+          <li className="pt-0.5">
+            <label htmlFor={inputId} className={cn(
+              "flex min-h-9 cursor-pointer items-center gap-2 rounded-md border border-dashed px-2 text-[0.8125rem] transition-colors",
+              "[input:focus-visible~ul_&]:border-cobalt [input:focus-visible~ul_&]:text-cobalt",
+              over ? "border-cobalt bg-cobalt/[0.06] text-cobalt" : "border-transparent text-muted-foreground hover:border-cobalt/50 hover:text-cobalt",
+            )}>
               <Plus size={14} aria-hidden="true" />Add more, or drop here
             </label>
           </li>
         </ul>
       )}
-      {role === "clip" && empty && <p className="mt-2 text-xs text-muted-foreground">MP4, MOV or WebM, up to {limit} each.</p>}
+      {role === "clip" && empty && <p className="mt-1.5 text-xs text-muted-foreground">MP4, MOV or WebM, up to {limit} each.</p>}
     </section>
   );
 }
 
 function Thumb({ src }: { src?: string }) {
   return (
-    <span className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted">
+    <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-[6px] bg-muted ring-1 ring-inset ring-border">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {src ? <img src={src} alt="" className="size-full object-cover" /> : <Film size={16} className="text-muted-foreground" aria-hidden="true" />}
     </span>
