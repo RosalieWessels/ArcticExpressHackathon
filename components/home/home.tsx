@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { onAuthStateChanged } from "firebase/auth";
-import { AlertCircle, Check, Link2, Loader2 } from "lucide-react";
+import { AlertCircle, ArrowRight, Check, Link2, Loader2 } from "lucide-react";
 import { api, json, message } from "@/components/api";
 import { IdeasPanel } from "@/components/ideas/ideas";
 import { firebaseAuth, firebaseAuthEnabled } from "@/lib/firebase/client";
@@ -38,6 +38,8 @@ export function Home() {
         <StyleReference />
       </div>
 
+      <GapsInvite />
+
       <section aria-labelledby="projects-title" className="mt-12">
         <div className="flex items-baseline justify-between">
           <h2 id="projects-title" className="font-display text-xl tracking-[-0.005em]">Projects</h2>
@@ -46,6 +48,30 @@ export function Home() {
         <div className="mt-4"><ProjectsGrid projects={projects} limit={7} /></div>
       </section>
     </div>
+  );
+}
+
+/** A small way into Content gaps: a miniature of its topic map beside one line of copy. */
+function GapsInvite() {
+  return (
+    <Link href="/gaps" className="group mt-4 flex items-center gap-4 rounded-[22px] border border-border bg-card px-6 py-4 transition-colors hover:border-gilt/60">
+      <svg viewBox="0 0 48 48" aria-hidden="true" className="size-11 shrink-0">
+        <circle cx="24" cy="24" r="21" fill="none" stroke="var(--gilt)" strokeOpacity="0.45" strokeDasharray="1.5 3" />
+        <circle cx="24" cy="24" r="12" fill="none" stroke="var(--gilt)" strokeOpacity="0.35" />
+        <circle cx="24" cy="24" r="5" fill="var(--cobalt)" />
+        <circle cx="13" cy="18" r="3" fill="var(--cobalt)" />
+        <circle cx="35" cy="29" r="3.2" fill="var(--card)" stroke="var(--lamp)" strokeWidth="1.5" strokeDasharray="2 1.6" />
+        <circle cx="38" cy="10" r="1.8" fill="var(--ink)" />
+        <circle cx="8" cy="36" r="1.8" fill="var(--ink)" />
+      </svg>
+      <div className="min-w-0 flex-1">
+        <h2 className="font-display text-lg leading-tight">Content gaps</h2>
+        <p className="text-sm text-muted-foreground">See what creators like you post that you don&apos;t, and get your next reels.</p>
+      </div>
+      <span className="hidden shrink-0 items-center gap-1.5 text-sm font-semibold sm:flex">
+        Map your profile<ArrowRight size={15} aria-hidden="true" className="transition-transform group-hover:translate-x-0.5" />
+      </span>
+    </Link>
   );
 }
 
