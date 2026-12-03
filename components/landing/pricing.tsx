@@ -17,7 +17,7 @@ export function Pricing() {
         <div>
           <Reveal as="h2" className="font-wide text-[clamp(2rem,4.4vw,3.5rem)] font-[760] leading-[1.02] tracking-[-0.02em]">Pay per edit</Reveal>
           <Reveal as="p" delay={100} className="mt-5 max-w-[40ch] text-lg leading-relaxed text-muted-foreground">
-            No subscription. Every edit and every revision costs the same, and you top up 20 credits at a time when you need more.
+            No subscription. Every edit and every revision costs 5 credits. When you need more, buy a pack: 20 credits for €5, up to 150 for €25.
           </Reveal>
         </div>
         <Reveal variant="rise" delay={150} className="rounded-[22px] border border-border bg-card p-7">

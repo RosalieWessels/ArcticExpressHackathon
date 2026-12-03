@@ -1,39 +1,91 @@
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { appUrl } from "@/lib/config";
+import { appUrl, dataMode } from "@/lib/config";
+import { bucket } from "@/lib/firebase/admin";
 import { AppError } from "@/lib/http";
 import { requireProject } from "@/lib/projects";
-import { sampleVideo, store } from "@/lib/projects/store";
+import { memoryMedia, sampleObjectKey, sampleVideo, store } from "@/lib/projects/store";
 import type { User, VideoAsset } from "@/types";
 import type { z } from "zod";
 import type { uploadInput } from "@/lib/schemas";
 
 const scope = globalThis as typeof globalThis & { creatorStudioStorageKey?: Buffer };
 const lifetimeMs = 30 * 60 * 1000;
-const maxBytes = 32 * 1024 * 1024;
+const memoryMaxBytes = 32 * 1024 * 1024;
+const storageMaxBytes = 1024 * 1024 * 1024;
+export const uploadLimitBytes = () => dataMode() === "firebase" ? storageMaxBytes : memoryMaxBytes;
+
+const folders = { footage: "raw", reference: "references", output: "outputs" } as const;
+const extensions: Record<string, string> = { "video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov" };
+
+/**
+ * Every creator has one folder in Storage:
+ *   users/{uid}/raw/{assetId}.mp4         their own footage
+ *   users/{uid}/references/{assetId}.mp4  style reference videos
+ *   users/{uid}/outputs/{jobId}.mp4       finished edits
+ * Firestore `assets` holds the matching metadata (project, kind, filename, ready).
+ */
+export function objectKeyFor(ownerId: string, kind: VideoAsset["kind"], id: string, contentType: string) {
+  return `users/${ownerId}/${folders[kind]}/${id}${extensions[contentType] ?? ""}`;
+}
 
 function signature(assetId: string, method: string, expiry: string) {
   const key = scope.creatorStudioStorageKey ??= randomBytes(32);
   return createHmac("sha256", key).update(`${assetId}:${method}:${expiry}`).digest();
 }
 
-export function signedMediaUrl(asset: VideoAsset, method: "GET" | "PUT") {
-  if (asset.id === "demo-footage" && method === "GET") return appUrl(sampleVideo);
-  const expiry = String(Date.now() + lifetimeMs);
-  const token = signature(asset.id, method, expiry).toString("hex");
-  return appUrl(`/api/uploads/${asset.id}?expiry=${expiry}&token=${token}`);
+/**
+ * A short-lived URL the browser or worker can use without Firebase credentials.
+ * `sizeLimited` adds a length-range header that the uploader must send (browser uploads only).
+ */
+export async function signedMediaUrl(asset: VideoAsset, method: "GET" | "PUT", options: { sizeLimited?: boolean } = {}) {
+  if (dataMode() === "memory") {
+    if (asset.objectKey === sampleObjectKey && method === "GET") return appUrl(sampleVideo);
+    const expiry = String(Date.now() + lifetimeMs);
+    const token = signature(asset.id, method, expiry).toString("hex");
+    return appUrl(`/api/uploads/${asset.id}?expiry=${expiry}&token=${token}`);
+  }
+  const [url] = await bucket().file(asset.objectKey).getSignedUrl({
+    version: "v4",
+    action: method === "GET" ? "read" : "write",
+    expires: Date.now() + lifetimeMs,
+    ...(method === "PUT" && {
+      contentType: asset.contentType,
+      ...(options.sizeLimited && { extensionHeaders: { "x-goog-content-length-range": `1,${storageMaxBytes}` } }),
+    }),
+  });
+  return url;
 }
 
-export function createUpload(user: User, input: z.infer<typeof uploadInput>) {
-  requireProject(user, input.projectId);
+export async function createUpload(user: User, input: z.infer<typeof uploadInput>) {
+  await requireProject(user, input.projectId);
   const id = randomUUID();
   const asset: VideoAsset = {
-    ...input, id, objectKey: `projects/${input.projectId}/inputs/${id}`, ready: false,
+    ...input, id, objectKey: objectKeyFor(user.id, input.kind, id, input.contentType), ready: false,
   };
-  store().assets.set(id, asset);
-  return { asset, uploadUrl: signedMediaUrl(asset, "PUT"), method: "PUT", headers: { "Content-Type": asset.contentType } };
+  await store().saveAsset(asset, user.id);
+  const firebase = dataMode() === "firebase";
+  const headers: Record<string, string> = { "Content-Type": asset.contentType };
+  if (firebase) headers["x-goog-content-length-range"] = `1,${storageMaxBytes}`;
+  return { asset, uploadUrl: await signedMediaUrl(asset, "PUT", { sizeLimited: firebase }), method: "PUT", headers };
 }
 
+/**
+ * Marks an asset ready once its bytes are in storage. Memory uploads are marked
+ * ready when the PUT finishes; Storage uploads go straight to the bucket, so we
+ * check the object the next time anyone asks.
+ */
+export async function confirmUploaded(asset: VideoAsset, ownerId: string): Promise<VideoAsset> {
+  if (asset.ready || dataMode() === "memory") return asset;
+  const [exists] = await bucket().file(asset.objectKey).exists();
+  if (!exists) return asset;
+  const ready = { ...asset, ready: true };
+  await store().saveAsset(ready, ownerId);
+  return ready;
+}
+
+/** Serves and accepts bytes for the memory demo's signed URLs. */
 export async function serveMedia(request: Request, assetId: string) {
+  if (dataMode() !== "memory") throw new AppError(404, "Media is served from Firebase Storage.");
   const { searchParams } = new URL(request.url);
   const expiry = searchParams.get("expiry") ?? "";
   const token = searchParams.get("token") ?? "";
@@ -41,8 +93,8 @@ export async function serveMedia(request: Request, assetId: string) {
       !timingSafeEqual(signature(assetId, request.method, expiry), Buffer.from(token, "hex"))) {
     throw new AppError(401, "Invalid or expired media URL.");
   }
-  const { assets, media } = store();
-  const asset = assets.get(assetId);
+  const media = memoryMedia();
+  const asset = await store().getAsset(assetId);
   if (!asset) throw new AppError(404, "Asset not found.");
   if (request.method === "GET") {
     const content = media.get(asset.objectKey);
@@ -52,7 +104,7 @@ export async function serveMedia(request: Request, assetId: string) {
 
   if (asset.ready) throw new AppError(409, "This upload is already complete.");
   if (request.headers.get("content-type") !== asset.contentType) throw new AppError(415, "Unexpected media type.");
-  if (!request.body || Number(request.headers.get("content-length")) > maxBytes) {
+  if (!request.body || Number(request.headers.get("content-length")) > memoryMaxBytes) {
     throw new AppError(413, "Mock uploads must be between 1 byte and 32 MiB.");
   }
   const reader = request.body.getReader();
@@ -63,7 +115,7 @@ export async function serveMedia(request: Request, assetId: string) {
       const { value, done } = await reader.read();
       if (done) break;
       size += value.length;
-      if (size > maxBytes) {
+      if (size > memoryMaxBytes) {
         await reader.cancel();
         throw new AppError(413, "Mock uploads are limited to 32 MiB.");
       }
@@ -73,8 +125,8 @@ export async function serveMedia(request: Request, assetId: string) {
     reader.releaseLock();
   }
   if (!size) throw new AppError(400, "The upload is empty.");
-  if (asset.ready) throw new AppError(409, "This upload is already complete.");
+  if ((await store().getAsset(assetId))?.ready) throw new AppError(409, "This upload is already complete.");
   media.set(asset.objectKey, new Uint8Array(Buffer.concat(chunks)));
-  asset.ready = true;
+  await store().saveAsset({ ...asset, ready: true }, "");
   return new Response(null, { status: 204 });
 }

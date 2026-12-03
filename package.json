@@ -10,14 +10,22 @@
     "build": "next build --webpack",
     "start": "next start --hostname 127.0.0.1",
     "typecheck": "next typegen && tsc --noEmit",
-    "edit:mock": "node --import tsx scripts/edit.ts"
+    "edit:mock": "node --import tsx scripts/edit.ts",
+    "edit:boat": "node --env-file-if-exists=.env.local --import tsx scripts/edit-boat.ts",
+    "edit:local": "node --import tsx worker/boat-entry.ts file",
+    "firebase:setup": "node --env-file-if-exists=.env.local --import tsx scripts/firebase-setup.ts",
+    "firebase:import": "node --env-file-if-exists=.env.local --import tsx scripts/firebase-import.ts",
+    "creem:setup": "node --env-file-if-exists=.env.local --import tsx scripts/creem-setup.ts",
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "dependencies": {
+    "@boatdev/sdk": "^1.15.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@tailwindcss/postcss": "^4.3.5",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "firebase": "^13.4.0",
+    "firebase-admin": "^14.5.1",
     "keenable": "^0.5.0",
     "lucide-react": "^1.87.0",
     "next": "^16.5.0",

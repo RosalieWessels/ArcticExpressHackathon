@@ -1,0 +1,33 @@
+# Context docs
+
+Every commit ships with a context doc in this folder. These docs are the team's shared memory: a teammate, Claude Code, or Codex can read them to understand why the code looks the way it does, what was set up outside the repo, and what is still open.
+
+## Rules
+
+1. **One doc per piece of work.** Name it `docs/YYYY-MM-DD-short-topic.md`, for example `docs/2026-12-03-creem-payments.md`.
+2. **Create or update it in the same commit as the code.** Follow-up commits for the same work update the existing doc instead of adding a new one.
+3. **Start from [`_TEMPLATE.md`](_TEMPLATE.md)** and replace every `_TODO_`. The pre-commit hook rejects a doc that still contains `_TODO_`.
+4. **Never put secrets in a doc.** Name the variable and say who can share it, for example "`CREEM_API_KEY`: ask Sangeeths".
+5. **Write for someone with no context**: a teammate tomorrow or an agent in a fresh session.
+
+## Enforcement
+
+`.githooks/pre-commit` blocks a commit unless it stages a new or changed `docs/YYYY-MM-DD-*.md`. Commits that only touch `docs/` and merge commits are allowed. `npm install` or `npm ci` turns the hook on through the `prepare` script. To turn it on by hand, run:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the next commit.
+
+## Index
+
+| Date | Doc | Area |
+| --- | --- | --- |
+| 2026-12-03 | [Creem payments: credit packs and agent payments](2026-12-03-creem-payments.md) | Creem, billing, MCP |
+| 2026-12-03 | [Creem wallet and style marketplace with revenue splits](2026-12-03-creem-wallet-and-style-marketplace.md) | Creem credits, splits, licenses, MCP, dashboard |
+| 2026-12-03 | [Firebase backend: Auth, Firestore and per-creator Storage](2026-12-03-firebase-backend.md) | Firebase, storage, projects, jobs |
+| 2026-12-03 | [Agent architecture plan: from Instagram style to edited reel](2026-12-03-agent-architecture-plan.md) | MCP, worker, agent, Instagram |
+| 2026-12-03 | [Connector-mode MCP tools: analyze, learn a style, render an EditPlan](2026-12-03-agent-mcp-tools.md) | MCP, analysis, jobs, EditPlan |
+| 2026-12-03 | [Connect Claude: personal connector keys for the MCP endpoint](2026-12-03-mcp-connector-keys.md) | MCP auth, dashboard |
+| 2026-12-03 | [Boat editing and automatic upload dispatch](2026-12-03-boat-upload-dispatch.md) | Boat, portal uploads, jobs, editing |

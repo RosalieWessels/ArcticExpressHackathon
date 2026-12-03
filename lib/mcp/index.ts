@@ -1,13 +1,30 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { estimateCost, getCreditBalance } from "@/lib/creem/credits";
-import { errorMessage } from "@/lib/http";
+import { contactSheetImage, demoContactSheet, getAnalysis, startAnalysis } from "@/lib/analysis";
+import { appUrl, editorMode } from "@/lib/config";
+import { createCheckout, getBilling, getCheckoutStatus } from "@/lib/creem";
+import { creditPacks, describePack } from "@/lib/creem/catalog";
+import { estimateCost, getCreditBalance, listCreditTransactions } from "@/lib/creem/credits";
+import { createStyleCheckout, listStyles, refreshStyleSplits } from "@/lib/creem/styles";
+import { AppError, errorMessage } from "@/lib/http";
 import { getJobStatus, getVideo, submitEdit } from "@/lib/jobs";
 import { researchTopic } from "@/lib/keenable";
-import { createProject, listCreatorProfiles } from "@/lib/projects";
-import { createProjectInput, editInput, id, topic, uploadInput } from "@/lib/schemas";
+import { createCreatorProfile, createProject, getProject, listCreatorProfiles, requireProject } from "@/lib/projects";
+import { store } from "@/lib/projects/store";
+import {
+  analyzeInput, checkoutInput, createProjectInput, editInput, editPlan, id, saveStyleInput, topic, uploadInput,
+} from "@/lib/schemas";
 import { createUpload } from "@/lib/storage";
 import type { User } from "@/types";
+
+function failure(error: unknown) {
+  const text = error instanceof AppError && error.status === 402 && error.message.startsWith("Insufficient")
+    ? `${errorMessage(error)} Call list_credit_packs, then request_credits to get a Creem checkout link for the user to pay.`
+    : error instanceof AppError && error.status === 402 && error.message.startsWith("This style is locked")
+      ? `${errorMessage(error)} Call unlock_style with the styleId and give the user the checkout link.`
+      : errorMessage(error);
+  return { isError: true, content: [{ type: "text" as const, text }] };
+}
 
 function tool<Input>(handler: (input: Input) => unknown) {
   return async (input: Input) => {
@@ -15,10 +32,41 @@ function tool<Input>(handler: (input: Input) => unknown) {
       const result = await handler(input);
       return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
     } catch (error) {
-      return { isError: true, content: [{ type: "text" as const, text: errorMessage(error) }] };
+      return failure(error);
     }
   };
 }
+
+/** Like `tool`, but the handler may add one JPEG (base64) that Claude can look at. */
+function imageTool<Input>(handler: (input: Input) => Promise<{ result: unknown; jpeg?: string }>) {
+  return async (input: Input) => {
+    try {
+      const { result, jpeg } = await handler(input);
+      return {
+        content: [
+          { type: "text" as const, text: JSON.stringify(result) },
+          ...(jpeg ? [{ type: "image" as const, data: jpeg, mimeType: "image/jpeg" }] : []),
+        ],
+      };
+    } catch (error) {
+      return failure(error);
+    }
+  };
+}
+
+/** Walks Claude through connector mode. Shown as a prompt (slash command) in clients that support MCP prompts. */
+const createReelPrompt = (goal: string, projectId?: string) => `You are editing a short vertical video with Creator Studio's tools. Goal: ${goal}
+${projectId ? `Use project ${projectId}.` : "Start with create_project, or use an existing project from the user."}
+
+Work in this order and keep the user informed in one short line per step:
+1. get_project: see the footage and style references, with asset IDs and durations. If there is no footage, call get_upload_link and ask the user to add their videos there, then wait.
+2. analyze_media on the reference videos and the footage (one batch of up to 10 videos). Poll get_analysis until each is ready. Look at each contact sheet.
+3. Learn the style from the references: pacing (avgShotSeconds, cutsPerMinute), hook length, captions, text density, music energy, palette, and how the story is built. Save it with save_style_profile (pass the projectId) and tell the user the 3–4 signature moves you found.
+4. Plan the cut of the footage in that style as an EditPlan: strong hook in the first seconds, clips with exact in/out times inside each video's duration, captions and overlays, transitions, audio. Prefer the transcript's best lines.
+5. Check the cost with estimate_cost (kind "render") and the balance with get_credit_balance. Ask the user for a credit limit if they have not given one. Then render_edit_plan with that maxCredits.
+6. Poll get_job_status until completed, then get_preview_frames and review your own cut against the style. If the hook or pacing is off, fix the plan and render again with revisionOf. Finally give the user get_video's link.
+
+If a tool says credits are insufficient, call list_credit_packs, then request_credits, give the user the checkout link, and poll get_checkout_status before retrying. If a style is locked, use unlock_style the same way. Never invent asset IDs, times or results.`;
 
 export function createMcpServer(user: User) {
   const server = new McpServer({ name: "creator-studio", version: "0.1.0" });
@@ -27,14 +75,137 @@ export function createMcpServer(user: User) {
   server.registerTool("list_creator_profiles", { description: "List your creative profiles." }, tool(() => listCreatorProfiles(user)));
   server.registerTool("create_project", { description: "Create a project.", inputSchema: createProjectInput },
     tool((input) => createProject(user, input)));
+  server.registerTool("get_project", {
+    description: "Read a project: its footage, style references and output videos (asset IDs, kinds, readiness, durations), "
+      + "whether each video is analyzed, and its edit jobs.",
+    inputSchema: z.object({ projectId: id }),
+  }, tool(async ({ projectId }) => {
+    const { project, assets, jobs } = await getProject(user, projectId);
+    const analyses = await Promise.all(assets.map((asset) => store().getAnalysis(asset.id)));
+    return {
+      project,
+      assets: assets.map((asset, index) => ({
+        ...asset,
+        durationSeconds: asset.durationSeconds ?? analyses[index]?.durationSeconds,
+        analysis: analyses[index]?.status ?? "not_analyzed",
+      })),
+      jobs,
+    };
+  }));
+  server.registerTool("get_upload_link", {
+    description: "Get a link to the project page where the user can upload footage and style references in the browser. "
+      + "Use it when you cannot upload files yourself, as in claude.ai.",
+    inputSchema: z.object({ projectId: id }),
+  }, tool(async ({ projectId }) => {
+    await requireProject(user, projectId);
+    return {
+      url: appUrl(`/projects/${projectId}`),
+      next: "Ask the user to open the link and upload their videos, then call get_project to see them.",
+    };
+  }));
   server.registerTool("get_upload_url", { description: "Get a signed PUT URL for footage or a style reference.", inputSchema: uploadInput },
     tool((input) => createUpload(user, input)));
   server.registerTool("research_topic", { description: "Find supporting sources for a story topic.", inputSchema: z.object({ topic }) },
     tool((input) => researchTopic(input.topic)));
-  server.registerTool("estimate_cost", { description: "Estimate the production credits for one edit." }, tool(estimateCost));
+  server.registerTool("estimate_cost", {
+    description: "Credits for one job: \"autonomous\" (edit_video, our agent plans the cut), \"render\" (render_edit_plan, "
+      + "you planned it) or \"analyze\" (analyze_media, one batch of up to 10 videos).",
+    inputSchema: z.object({ kind: z.enum(["autonomous", "render", "analyze"]).optional() }),
+  }, tool(({ kind }) => estimateCost(kind)));
+  server.registerTool("analyze_media", {
+    description: "Measure videos for style learning and planning: shots, pacing, transcript, loudness and a contact sheet. "
+      + "Starts a job and returns at once; poll get_analysis. Costs one analyze batch; videos analyzed before are free.",
+    inputSchema: analyzeInput,
+  }, tool((input) => startAnalysis(user, input)));
+  server.registerTool("get_analysis", {
+    description: "Read one video's analysis. When ready it includes shots, avgShotSeconds, cutsPerMinute, transcript with times, "
+      + "loudness, and a contact sheet image of keyframes. source \"mock\" means demo numbers, not a real measurement.",
+    inputSchema: z.object({ assetId: id }),
+  }, imageTool(async ({ assetId }) => {
+    const analysis = await getAnalysis(user, assetId);
+    if (analysis.status !== "ready") return { result: { ...analysis, next: "Not ready yet; call get_analysis again in a few seconds." } };
+    return { result: analysis, jpeg: await contactSheetImage(analysis) };
+  }));
+  server.registerTool("save_style_profile", {
+    description: "Save a creative style learned from reference videos: name, a one-paragraph description, 3–8 traits, and the measured "
+      + "style fingerprint. Pass projectId to use it for that project's edits.",
+    inputSchema: saveStyleInput,
+  }, tool(async ({ projectId, ...profile }) => {
+    const project = projectId ? await requireProject(user, projectId) : undefined;
+    const saved = await createCreatorProfile(user, profile);
+    if (project) await store().saveProject({ ...project, creativeProfileId: saved.id });
+    return { profile: saved, usedByProject: project?.id };
+  }));
   server.registerTool("get_credit_balance", { description: "Get your available production credits." }, tool(() => getCreditBalance(user)));
-  server.registerTool("edit_video", { description: "Queue an edit within the authorized credit limit.", inputSchema: agentEdit },
-    tool((input) => submitEdit(user, input)));
+  server.registerTool("list_credit_packs", {
+    description: "List the production credit packs you can ask the user to buy, with prices in minor currency units, plus the current balance and edit cost.",
+  }, tool(async () => ({ ...(await getCreditBalance(user)), editCost: estimateCost().credits, packs: creditPacks.map(describePack) })));
+  server.registerTool("request_credits", {
+    description: "Create a Creem checkout for a credit pack. You cannot pay yourself: give the returned checkoutUrl to the user, "
+      + "ask them to complete payment, then call get_checkout_status with the requestId until the status is paid.",
+    inputSchema: checkoutInput,
+  }, tool(async (input) => {
+    const checkout = await createCheckout(user, input, "agent");
+    return checkout.mode === "mock"
+      ? { ...checkout, note: "Demo mode: no payment provider is configured, so the pack was added immediately." }
+      : { ...checkout, status: "pending", next: "Ask the user to open checkoutUrl and pay, then call get_checkout_status." };
+  }));
+  server.registerTool("get_checkout_status", {
+    description: "Check whether the user has paid a credit-pack checkout. Credits are added once Creem confirms payment.",
+    inputSchema: z.object({ requestId: id }),
+  }, tool(({ requestId }) => getCheckoutStatus(user, requestId)));
+  server.registerTool("get_billing_history", {
+    description: "List recent credit purchases, edits, restored credits and refunds with the running balance.",
+  }, tool(async () => {
+    const { mode, credits, balanceSource } = await getBilling(user);
+    return { mode, credits, balanceSource, transactions: await listCreditTransactions(user) };
+  }));
+  server.registerTool("list_styles", {
+    description: "List the styles in the marketplace with price (minor currency units), author, author share and whether you may use them. "
+      + "A project can use a locked style, but edits need it unlocked first with unlock_style.",
+  }, tool(async () => {
+    await refreshStyleSplits();
+    return listStyles(user);
+  }));
+  server.registerTool("unlock_style", {
+    description: "Create a Creem checkout for a one-time style license. You cannot pay yourself: give the returned checkoutUrl to the user, "
+      + "ask them to complete payment, then call get_checkout_status with the requestId until the status is paid.",
+    inputSchema: z.object({ styleId: id }),
+  }, tool(async ({ styleId }) => {
+    const checkout = await createStyleCheckout(user, styleId, "agent");
+    return checkout.mode === "mock"
+      ? { ...checkout, note: "Demo mode: no payment provider is configured, so the style was unlocked immediately." }
+      : { ...checkout, status: "pending", next: "Ask the user to open checkoutUrl and pay, then call get_checkout_status with the requestId until the status is paid. Then start the edit again." };
+  }));
+  server.registerTool("edit_video", {
+    description: "Autonomous edit: our agent plans and renders the cut from your instructions, within the authorized credit limit. "
+      + "If you planned the cut yourself, use render_edit_plan instead; it costs less.",
+    inputSchema: agentEdit,
+  }, tool((input) => submitEdit(user, input)));
+  server.registerTool("render_edit_plan", {
+    description: "Render an EditPlan you wrote, exactly as written, within the authorized credit limit. Clip times are seconds inside "
+      + "each source video (see get_project and get_analysis); overlay times are on the output timeline. Returns a job; poll get_job_status. "
+      + "Pass revisionOf with a previous job ID to make a new version.",
+    inputSchema: z.object({
+      projectId: id,
+      plan: editPlan,
+      maxCredits: z.number().int().positive(),
+      notes: z.string().trim().max(2000).optional().describe("Anything the renderer should know beyond the plan"),
+      revisionOf: id.optional(),
+    }),
+  }, tool(({ notes, ...input }) => submitEdit(user, { ...input, instructions: notes || "Render the attached edit plan exactly." })));
+  server.registerTool("get_preview_frames", {
+    description: "Look at keyframes of a completed video as one contact-sheet image, to review the cut before handing it over.",
+    inputSchema: jobIdInput,
+  }, imageTool(async ({ jobId }) => {
+    const job = await getJobStatus(user, jobId);
+    if (job.event.status !== "completed") throw new AppError(409, "The video is not ready yet. Poll get_job_status.");
+    if (editorMode() !== "mock") throw new AppError(501, "Preview frames come from the Boat worker, which is not wired yet.");
+    return {
+      result: { jobId, frames: 8, layout: "4×2, 0.5 s apart", source: "mock", note: "Demo worker: every render returns the sample video." },
+      jpeg: await contactSheetImage({ contactSheet: demoContactSheet }),
+    };
+  }));
   server.registerTool("get_job_status", { description: "Read an editing job's progress.", inputSchema: jobIdInput },
     tool(({ jobId }) => getJobStatus(user, jobId)));
   server.registerTool("get_video", { description: "Get a signed download URL for a completed video.", inputSchema: jobIdInput },
@@ -43,5 +214,15 @@ export function createMcpServer(user: User) {
     description: "Queue a new version of an existing video within the authorized credit limit.",
     inputSchema: agentEdit.extend({ revisionOf: id }),
   }, tool((input) => submitEdit(user, input)));
+  server.registerPrompt("create_reel", {
+    title: "Create a reel in my style",
+    description: "Learn the creator's style from their reference videos, plan a cut of their footage, render it and review it.",
+    argsSchema: {
+      goal: z.string().describe("What the video should be, for example \"a 30-second reel of today's ice dive in my Instagram style\""),
+      projectId: z.string().optional().describe("An existing project ID"),
+    },
+  }, ({ goal, projectId }) => ({
+    messages: [{ role: "user" as const, content: { type: "text" as const, text: createReelPrompt(goal, projectId) } }],
+  }));
   return server;
 }

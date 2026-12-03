@@ -15,6 +15,7 @@ async function main() {
   const job: EditJob = {
     jobId: randomUUID(),
     projectId: "local-demo",
+    mode: "autonomous",
     footageUrls: [],
     referenceVideoUrls: [],
     instructions: "Demonstrate the worker's progress and result contract.",

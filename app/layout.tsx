@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Archivo } from "next/font/google";
+import { PageShell } from "@/components/page-shell";
 import { SiteHeader } from "@/components/site-header";
 import "./globals.css";
 
@@ -25,7 +26,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <body>
         <a href="#main" className="skip-link">Skip to content</a>
         <SiteHeader />
-        <main id="main">{children}</main>
+        <main id="main"><PageShell>{children}</PageShell></main>
       </body>
     </html>
   );

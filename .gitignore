@@ -6,6 +6,7 @@ out/
 !.env.example
 .DS_Store
 worker/.venv/
+worker/inputs/
 worker/renders/
 next-env.d.ts
 .claude/settings.local.json
@@ -16,3 +17,7 @@ public/Edited.mp4
 public/SWE_Roadmap.mov
 public/swe_roadmap.MP4
 __pycache__/
+
+# Firebase service account keys
+service-account*.json
+*-firebase-adminsdk-*.json

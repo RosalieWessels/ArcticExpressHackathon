@@ -9,13 +9,18 @@ import type { JobRecord, Project, ResearchContext, VideoAsset } from "@/types";
 type ProjectData = { project: Project; assets: VideoAsset[]; jobs: JobRecord[] };
 const isActive = ({ event }: JobRecord) => event.status !== "completed" && event.status !== "failed";
 
-export function ProjectEditor({ projectId }: { projectId: string }) {
+export function ProjectEditor({ projectId, autoEditCredits, maxUploadBytes }: {
+  projectId: string;
+  autoEditCredits?: number;
+  maxUploadBytes: number;
+}) {
   const [data, setData] = useState<ProjectData>();
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [research, setResearch] = useState<ResearchContext>();
   const [preview, setPreview] = useState<{ url: string; jobId: string }>();
   const [revisionOf, setRevisionOf] = useState<string>();
+  const [uploadKind, setUploadKind] = useState<"footage" | "reference">("footage");
   const projectPath = `/api/projects/${encodeURIComponent(projectId)}`;
   const hasActive = data?.jobs.some(isActive) ?? false;
 
@@ -55,15 +60,28 @@ export function ProjectEditor({ projectId }: { projectId: string }) {
     const file = fields.get("file");
     if (!(file instanceof File) || !file.size) return;
     void action(async () => {
-      if (file.size > 32 * 1024 * 1024) throw new Error("Mock uploads are limited to 32 MiB.");
-      const type = file.type || (/\.mov$/i.test(file.name) ? "video/quicktime" : "video/mp4");
-      const ticket = await api<{ uploadUrl: string; headers: Record<string, string> }>("/api/uploads", json({
-        projectId, filename: file.name, contentType: type, kind: fields.get("kind"),
+      if (file.size > maxUploadBytes) throw new Error(`Uploads are limited to ${maxUploadBytes / (1024 * 1024)} MiB.`);
+      const contentTypes: Record<string, string> = { mov: "video/quicktime", mp4: "video/mp4", webm: "video/webm" };
+      const extension = file.name.split(".").at(-1)?.toLowerCase();
+      const type = (extension && contentTypes[extension]) || file.type;
+      const ticket = await api<{ asset: VideoAsset; uploadUrl: string; headers: Record<string, string> }>("/api/uploads", json({
+        projectId, filename: file.name, contentType: type, kind: uploadKind,
       }));
       const response = await fetch(mediaUrl(ticket.uploadUrl), { method: "PUT", headers: ticket.headers, body: file });
       if (!response.ok) throw new Error("The video upload failed.");
-      setData(await api<ProjectData>(projectPath));
       form.reset();
+      try {
+        const { asset, job } = await api<{ asset: VideoAsset; job?: JobRecord }>(`/api/uploads/${ticket.asset.id}/complete`, { method: "POST" });
+        setData((current) => current && {
+          ...current,
+          assets: [...current.assets.filter((entry) => entry.id !== asset.id), asset],
+          jobs: job ? [job, ...current.jobs.filter((entry) => entry.id !== job.id)] : current.jobs,
+        });
+      } catch (failure) {
+        const latest = await api<ProjectData>(projectPath).catch(() => undefined);
+        if (latest) setData(latest);
+        throw new Error(`The file uploaded, but the portal could not finish processing it. ${message(failure)}`);
+      }
     });
   }
 
@@ -100,8 +118,10 @@ export function ProjectEditor({ projectId }: { projectId: string }) {
             <h2>Source media</h2>
             <form className="form-stack" onSubmit={upload}>
               <label>Video file<input name="file" type="file" accept="video/mp4,video/webm,video/quicktime,.mov" required /></label>
-              <label>Use as<select name="kind"><option value="footage">Raw footage</option><option value="reference">Style reference</option></select></label>
-              <Button variant="outline" disabled={pending}>Upload video</Button>
+              <label>Use as<select name="kind" value={uploadKind} onChange={(event) => setUploadKind(event.target.value === "reference" ? "reference" : "footage")}><option value="footage">Raw footage</option><option value="reference">Style reference</option></select></label>
+              <Button variant="outline" disabled={pending}>
+                {autoEditCredits !== undefined && uploadKind === "footage" ? `Upload and start edit (${autoEditCredits} credits)` : "Upload video"}
+              </Button>
             </form>
             <ul className="item-list files">
               {data.assets.filter((asset) => asset.ready && asset.kind !== "output").map((asset) => <li key={asset.id}>
