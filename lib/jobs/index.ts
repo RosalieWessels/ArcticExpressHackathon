@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { z } from "zod";
-import { appUrl, autoEditUploads } from "@/lib/config";
+import { appUrl, autoEditUploads, dataMode, editorMode } from "@/lib/config";
 import { estimateCost, restoreCredits, spendCredits } from "@/lib/creem/credits";
 import { assertStyleAccess } from "@/lib/creem/styles";
 import { startEditingJob } from "@/lib/editing";
@@ -9,7 +9,7 @@ import { AppError } from "@/lib/http";
 import { libraryReferencesForEdit } from "@/lib/library";
 import { getProject, requireProject } from "@/lib/projects";
 import { store } from "@/lib/projects/store";
-import { confirmUploaded, objectKeyFor, signedMediaUrl } from "@/lib/storage";
+import { confirmUploaded, objectKeyFor, signedMediaUrl, signedPreviewUrl } from "@/lib/storage";
 import {
   jobStatuses, type CreativeProfile, type EditJob, type EditMode, type EditPlan, type JobEvent, type JobRecord, type User, type VideoAsset,
 } from "@/types";
@@ -28,6 +28,15 @@ async function scopedJob(user: User, jobId: string) {
 
 export async function getJobStatus(user: User, jobId: string) {
   return (await scopedJob(user, jobId)).record;
+}
+
+export async function getEditPreview(user: User, jobId: string) {
+  const { record, ownerId } = await scopedJob(user, jobId);
+  const event = record.event;
+  if (event.status === "completed" || event.status === "failed" || !event.preview || dataMode() !== "firebase") {
+    throw new AppError(404, "A live preview is not available.");
+  }
+  return { preview: event.preview, url: await signedPreviewUrl(ownerId, jobId, event.preview, "GET") };
 }
 
 export async function getVideo(user: User, jobId: string) {
@@ -124,11 +133,17 @@ export async function submitEdit(
     id: jobId, projectId: project.id, kind: "output", filename: "Edit.mp4",
     contentType: "video/mp4", objectKey: objectKeyFor(user.id, "output", jobId, "video/mp4"), ready: false,
   };
-  const [footageUrls, referenceVideoUrls, outputUploadUrl, planUrls] = await Promise.all([
+  const [footageUrls, referenceVideoUrls, outputUploadUrl, planUrls, previewUrls] = await Promise.all([
     Promise.all(footage.map((asset) => signedMediaUrl(asset, "GET"))),
     Promise.all(references.map((asset) => signedMediaUrl(asset, "GET"))),
     signedMediaUrl(output, "PUT"),
     Promise.all(planAssets.map(async (asset) => [asset.id, await signedMediaUrl(asset, "GET")] as const)),
+    mode === "autonomous" && editorMode() === "boat" && dataMode() === "firebase"
+      ? Promise.all([
+          signedPreviewUrl(user.id, jobId, "source", "PUT"),
+          signedPreviewUrl(user.id, jobId, "styled", "PUT"),
+        ]).catch(() => undefined)
+      : undefined,
   ]);
   const job: EditJob = {
     jobId, projectId: project.id, mode, plan: input.plan,
@@ -136,6 +151,7 @@ export async function submitEdit(
     footageUrls, referenceVideoUrls,
     instructions: input.instructions, script: input.script, researchContext: input.researchContext,
     creativeProfile, maxCredits: input.maxCredits, outputObjectKey: output.objectKey, outputUploadUrl,
+    previewUploadUrls: previewUrls && { source: previewUrls[0], styled: previewUrls[1] },
     callbackUrl: appUrl(`/api/jobs/${jobId}/callback`), callbackToken,
   };
   const { credits } = estimateCost(mode);
@@ -211,7 +227,10 @@ export async function applyJobEvent(jobId: string, authorization: string | null,
   if (input.jobId !== jobId) throw new AppError(400, "Callback job ID does not match.");
   if (isTerminal(job.record.event.status)) return;
 
-  const { status, result, ...eventFields } = input;
+  const { status, result, preview, ...eventFields } = input;
+  if ((preview === "source" && status !== "transcribing") || (preview === "styled" && status !== "rendering")) {
+    throw new AppError(400, "The preview does not match the job stage.");
+  }
   const ownerId = job.ownerId;
   let output: VideoAsset | undefined;
   let creativeProfile: CreativeProfile | undefined;
@@ -233,7 +252,9 @@ export async function applyJobEvent(jobId: string, authorization: string | null,
     )) return undefined;
     const event: JobEvent = status === "completed"
       ? { ...eventFields, status, result: { ...result!, creativeProfile } }
-      : { ...eventFields, status, progress: Math.max(input.progress, record.event.progress) };
+      : status === "failed"
+        ? { ...eventFields, status, progress: Math.max(input.progress, record.event.progress) }
+        : { ...eventFields, status, preview: preview ?? ("preview" in record.event ? record.event.preview : undefined) };
     return { ...record, event, updatedAt: new Date().toISOString() };
   });
   if (!after) return;

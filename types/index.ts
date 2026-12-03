@@ -188,6 +188,7 @@ export interface EditJob {
   maxCredits?: number;
   outputObjectKey: string;
   outputUploadUrl: string;
+  previewUploadUrls?: Record<EditPreview, string>;
   callbackUrl: string;
   callbackToken: string;
 }
@@ -205,12 +206,13 @@ export const jobStatuses = [
 ] as const;
 
 export type JobStatus = typeof jobStatuses[number];
+export type EditPreview = "source" | "styled";
 export type JobEvent = {
   jobId: string;
   progress: number;
   message?: string;
 } & (
-  | { status: Exclude<JobStatus, "completed" | "failed"> }
+  | { status: Exclude<JobStatus, "completed" | "failed">; preview?: EditPreview }
   | { status: "completed"; result: EditResult }
   | { status: "failed" }
 );
