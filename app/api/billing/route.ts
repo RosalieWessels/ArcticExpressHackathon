@@ -1,6 +1,5 @@
-import { estimateCost, getCreditBalance } from "@/lib/creem/credits";
+import { getBilling } from "@/lib/creem";
 import { requireUser } from "@/lib/firebase";
 import { route } from "@/lib/http";
 
-export const GET = route(async (request: Request) =>
-  Response.json({ ...getCreditBalance(await requireUser(request)), editCost: estimateCost().credits }));
+export const GET = route(async (request: Request) => Response.json(getBilling(await requireUser(request))));

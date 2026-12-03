@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { z } from "zod";
 import { appUrl } from "@/lib/config";
-import { addCredits, estimateCost, reserveCredits } from "@/lib/creem/credits";
+import { estimateCost, reserveCredits, restoreCredits } from "@/lib/creem/credits";
 import { startEditingJob } from "@/lib/editing";
 import { AppError } from "@/lib/http";
 import { getProject, requireProject } from "@/lib/projects";
@@ -66,7 +66,7 @@ export async function submitEdit(user: User, input: z.infer<typeof editInput>) {
     id: jobId, projectId: project.id, revisionOf: input.revisionOf, credits,
     event: { jobId, status: "queued", progress: 0 }, createdAt: timestamp, updatedAt: timestamp,
   };
-  reserveCredits(user, credits, input.maxCredits === undefined ? undefined : { maxCredits: input.maxCredits });
+  reserveCredits(user, credits, input.maxCredits === undefined ? undefined : { maxCredits: input.maxCredits }, jobId);
   state.assets.set(output.id, output);
   state.jobs.set(jobId, { record, callbackHash: hash(callbackToken).toString("hex"), outputObjectKey: output.objectKey });
 
@@ -108,7 +108,7 @@ export function applyJobEvent(jobId: string, authorization: string | null, input
   } else {
     if (result || input.progress === 100) throw new AppError(400, "Only completed jobs can report a result or 100% progress.");
     event = { ...eventFields, status, progress: Math.max(input.progress, record.event.progress) };
-    if (status === "failed") addCredits(ownerId, record.credits);
+    if (status === "failed") restoreCredits(ownerId, record.credits, jobId);
   }
   record.event = event;
   record.updatedAt = new Date().toISOString();

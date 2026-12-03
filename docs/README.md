@@ -1,0 +1,27 @@
+# Context docs
+
+Every commit ships with a context doc in this folder. These docs are the team's shared memory: a teammate, Claude Code, or Codex can read them to understand why the code looks the way it does, what was set up outside the repo, and what is still open.
+
+## Rules
+
+1. **One doc per piece of work.** Name it `docs/YYYY-MM-DD-short-topic.md`, for example `docs/2026-12-03-creem-payments.md`.
+2. **Create or update it in the same commit as the code.** Follow-up commits for the same work update the existing doc instead of adding a new one.
+3. **Start from [`_TEMPLATE.md`](_TEMPLATE.md)** and replace every `_TODO_`. The pre-commit hook rejects a doc that still contains `_TODO_`.
+4. **Never put secrets in a doc.** Name the variable and say who can share it, for example "`CREEM_API_KEY`: ask Sangeeths".
+5. **Write for someone with no context**: a teammate tomorrow or an agent in a fresh session.
+
+## Enforcement
+
+`.githooks/pre-commit` blocks a commit unless it stages a new or changed `docs/YYYY-MM-DD-*.md`. Commits that only touch `docs/` and merge commits are allowed. `npm install` or `npm ci` turns the hook on through the `prepare` script. To turn it on by hand, run:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the next commit.
+
+## Index
+
+| Date | Doc | Area |
+| --- | --- | --- |
+| 2026-12-03 | [Creem payments: credit packs and agent payments](2026-12-03-creem-payments.md) | Creem, billing, MCP |

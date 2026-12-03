@@ -1,6 +1,9 @@
 import { createCheckout } from "@/lib/creem";
 import { requireUser } from "@/lib/firebase";
-import { route } from "@/lib/http";
+import { body, route } from "@/lib/http";
+import { checkoutInput } from "@/lib/schemas";
 
-export const POST = route(async (request: Request) =>
-  Response.json(await createCheckout(await requireUser(request)), { status: 201 }));
+export const POST = route(async (request: Request) => {
+  const user = await requireUser(request);
+  return Response.json(await createCheckout(user, await body(request, checkoutInput), "dashboard"), { status: 201 });
+});

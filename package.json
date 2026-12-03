@@ -10,7 +10,9 @@
     "build": "next build --webpack",
     "start": "next start --hostname 127.0.0.1",
     "typecheck": "next typegen && tsc --noEmit",
-    "edit:mock": "node --import tsx scripts/edit.ts"
+    "edit:mock": "node --import tsx scripts/edit.ts",
+    "creem:setup": "node --env-file-if-exists=.env.local --import tsx scripts/creem-setup.ts",
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

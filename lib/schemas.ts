@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { creditPackIds } from "@/lib/creem/catalog";
 import { jobStatuses } from "@/types";
 
 export const id = z.string().trim().min(1).max(120);
@@ -47,4 +48,11 @@ export const jobEventInput = z.object({
     durationSeconds: z.number().positive(),
     creativeProfile: createProfileInput.extend({ id, ownerId: id }).optional(),
   }).optional(),
+});
+export const checkoutInput = z.object({
+  packId: z.enum(creditPackIds),
+  discountCode: z.preprocess(
+    (value) => typeof value === "string" && !value.trim() ? undefined : value,
+    z.string().trim().regex(/^[A-Za-z0-9_-]{2,40}$/, "Discount codes use letters, numbers, dashes or underscores.").optional(),
+  ),
 });
