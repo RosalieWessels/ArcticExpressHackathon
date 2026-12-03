@@ -4,7 +4,7 @@ import { dataMode, startingCredits } from "@/lib/config";
 import { firestore } from "@/lib/firebase/admin";
 import { AppError } from "@/lib/http";
 import type {
-  CreativeProfile, CreditCheckout, CreditTransaction, CreditTransactionKind, JobRecord, MediaAnalysis, Project, StyleLicense, User, VideoAsset,
+  CreativeProfile, CreditCheckout, CreditTransaction, CreditTransactionKind, JobRecord, MediaAnalysis, Project, StyleLicense, TrendItem, TrendWatch, User, VideoAsset,
 } from "@/types";
 
 export const sampleVideo = "/demo/sample.mp4";
@@ -88,6 +88,8 @@ function demoListedStyle(): CreativeProfile {
  *   jobs/{id}             JobRecord (+ ownerId, callbackHash, outputObjectKey)
  *   checkouts/{requestId} CreditCheckout (Creem credit-pack purchases)
  *   creemEvents/{id}      Creem webhook/refund IDs already handled
+ *   trendWatches/{id}     TrendWatch (+ webhookSecret, never returned by the store's readers)
+ *   trendItems/{id}       TrendItem (headlines from instant search and Keenable monitors)
  */
 export interface Store {
   ensureUser(user: User): Promise<void>;
@@ -137,6 +139,19 @@ export interface Store {
   getConnectorKey(hash: string): Promise<ConnectorKeyRecord | undefined>;
   getUserConnectorKey(userId: string): Promise<ConnectorKeyRecord | undefined>;
   deleteUserConnectorKey(userId: string): Promise<void>;
+  saveTrendWatch(watch: TrendWatch, webhookSecret?: string): Promise<void>;
+  getTrendWatch(id: string): Promise<TrendWatch | undefined>;
+  /** The Keenable monitor's webhook signing secret. Server-side only. */
+  getTrendWatchSecret(id: string): Promise<string | undefined>;
+  /** Oldest first. */
+  listTrendWatches(ownerId: string): Promise<TrendWatch[]>;
+  /** Deletes the watch and its stored items. */
+  deleteTrendWatch(id: string): Promise<void>;
+  /** Upserts by item ID. */
+  saveTrendItems(items: TrendItem[]): Promise<void>;
+  getTrendItem(id: string): Promise<TrendItem | undefined>;
+  /** Newest first by `foundAt`. */
+  listTrendItems(ownerId: string, options: { watchId?: string; limit: number }): Promise<TrendItem[]>;
 }
 
 const matches = (license: StyleLicense, match: Partial<Record<"userId" | "profileId" | "checkoutRequestId", string>>) =>
@@ -198,6 +213,8 @@ interface MemoryState {
   wallets: Map<string, CreemWallet>;
   analyses: Map<string, MediaAnalysis>;
   connectorKeys: Map<string, ConnectorKeyRecord>;
+  trendWatches: Map<string, { watch: TrendWatch; webhookSecret?: string }>;
+  trendItems: Map<string, TrendItem>;
 }
 
 const processScope = globalThis as typeof globalThis & { creatorStudioV0?: MemoryState };
@@ -207,6 +224,7 @@ function memory(): MemoryState {
     users: new Set(), projects: new Map(), profiles: new Map(), assets: new Map(),
     jobs: new Map(), balances: new Map(), ledger: [], media: new Map(), checkouts: new Map(), creemEvents: new Set(),
     styleLicenses: new Map(), wallets: new Map(), analyses: new Map(), connectorKeys: new Map(),
+    trendWatches: new Map(), trendItems: new Map(),
   };
   // Hot reload keeps state created by older code; add fields introduced since then.
   state.users ??= new Set();
@@ -216,6 +234,8 @@ function memory(): MemoryState {
   state.wallets ??= new Map();
   state.analyses ??= new Map();
   state.connectorKeys ??= new Map();
+  state.trendWatches ??= new Map();
+  state.trendItems ??= new Map();
   if (!state.profiles.has(demoStyleId)) state.profiles.set(demoStyleId, demoListedStyle());
   return state;
 }
@@ -334,6 +354,34 @@ const memoryStore: Store = {
   async deleteUserConnectorKey(userId) {
     const { connectorKeys } = memory();
     for (const [hash, record] of connectorKeys) if (record.userId === userId) connectorKeys.delete(hash);
+  },
+  async saveTrendWatch(watch, webhookSecret) {
+    const previous = memory().trendWatches.get(watch.id);
+    memory().trendWatches.set(watch.id, { watch: { ...watch }, webhookSecret: webhookSecret ?? previous?.webhookSecret });
+  },
+  async getTrendWatch(id) {
+    const entry = memory().trendWatches.get(id);
+    return entry && { ...entry.watch };
+  },
+  async getTrendWatchSecret(id) { return memory().trendWatches.get(id)?.webhookSecret; },
+  async listTrendWatches(ownerId) {
+    return [...memory().trendWatches.values()].map(({ watch }) => ({ ...watch }))
+      .filter((watch) => watch.ownerId === ownerId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  },
+  async deleteTrendWatch(id) {
+    const { trendWatches, trendItems } = memory();
+    trendWatches.delete(id);
+    for (const [itemId, item] of trendItems) if (item.watchId === id) trendItems.delete(itemId);
+  },
+  async saveTrendItems(items) { for (const item of items) memory().trendItems.set(item.id, { ...item }); },
+  async getTrendItem(id) {
+    const item = memory().trendItems.get(id);
+    return item && { ...item };
+  },
+  async listTrendItems(ownerId, { watchId, limit }) {
+    return [...memory().trendItems.values()]
+      .filter((item) => item.ownerId === ownerId && (watchId === undefined || item.watchId === watchId))
+      .sort((a, b) => b.foundAt.localeCompare(a.foundAt)).slice(0, limit).map((item) => ({ ...item }));
   },
 };
 
@@ -515,7 +563,41 @@ const firestoreStore: Store = {
       tx.set(user, { connectorKeyHash: FieldValue.delete() }, { merge: true });
     });
   },
+  async saveTrendWatch(watch, webhookSecret) {
+    await db().collection("trendWatches").doc(watch.id).set(webhookSecret ? { ...watch, webhookSecret } : watch, { merge: true });
+  },
+  async getTrendWatch(id) {
+    const doc = await read<TrendWatch & { webhookSecret?: string }>("trendWatches", id);
+    return doc && withoutSecret(doc);
+  },
+  async getTrendWatchSecret(id) { return (await read<{ webhookSecret?: string }>("trendWatches", id))?.webhookSecret; },
+  async listTrendWatches(ownerId) {
+    return (await query<TrendWatch & { webhookSecret?: string }>("trendWatches", "ownerId", ownerId))
+      .map(withoutSecret).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  },
+  async deleteTrendWatch(id) {
+    const items = await db().collection("trendItems").where("watchId", "==", id).get();
+    const batch = db().batch();
+    items.docs.forEach((doc) => batch.delete(doc.ref));
+    batch.delete(db().collection("trendWatches").doc(id));
+    await batch.commit();
+  },
+  async saveTrendItems(items) {
+    if (!items.length) return;
+    const batch = db().batch();
+    for (const item of items) batch.set(db().collection("trendItems").doc(item.id), item);
+    await batch.commit();
+  },
+  getTrendItem: (id) => read<TrendItem>("trendItems", id),
+  async listTrendItems(ownerId, { watchId, limit }) {
+    // Filter and sort in memory so no composite index is needed.
+    return (await query<TrendItem>("trendItems", "ownerId", ownerId))
+      .filter((item) => watchId === undefined || item.watchId === watchId)
+      .sort((a, b) => b.foundAt.localeCompare(a.foundAt)).slice(0, limit);
+  },
 };
+
+const withoutSecret = ({ webhookSecret: _s, ...watch }: TrendWatch & { webhookSecret?: string }) => watch as TrendWatch;
 
 let demoStyleSeeded: Promise<void> | undefined;
 

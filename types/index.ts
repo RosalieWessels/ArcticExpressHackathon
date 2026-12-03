@@ -10,6 +10,8 @@ export interface Project {
   title: string;
   createdAt: string;
   creativeProfileId?: string;
+  /** Set when the project was started from a trend radar headline. */
+  trend?: { itemId: string; researchContext: ResearchContext; starterPrompt: string };
 }
 
 export interface VideoAsset {
@@ -273,4 +275,57 @@ export interface JobRecord {
   mode?: EditMode;
   /** The plan rendered, in render mode. */
   plan?: EditPlan;
+}
+
+/** How often a trend watch's Keenable monitor runs. */
+export const trendIntervals = ["30m", "1h", "6h", "1d"] as const;
+export type TrendInterval = (typeof trendIntervals)[number];
+
+/**
+ * A creator's standing watch over a niche, backed by one Keenable search monitor.
+ * The monitor's webhook secret is stored next to it server-side and never leaves the server.
+ */
+export interface TrendWatch {
+  id: string;
+  ownerId: string;
+  /** What the creator typed, e.g. "AI, machine learning". */
+  niche: string;
+  /** What we send Keenable, e.g. "breaking news in AI, machine learning". */
+  query: string;
+  interval: TrendInterval;
+  keenableMonitorId: string;
+  status: "active" | "paused" | "disabled";
+  disabledReason?: string;
+  /** "mock" when no KEENABLE_API_KEY is set and the watch is a local demo stand-in. */
+  provider: "mock" | "keenable";
+  createdAt: string;
+  nextRunAt?: string;
+}
+
+/** One headline in the trend radar: from instant search or from a watch's monitor. */
+export interface TrendItem {
+  /** Keenable result ID, or a hash of the URL for search results. */
+  id: string;
+  ownerId: string;
+  /** Missing for instant-search items. */
+  watchId?: string;
+  niche: string;
+  title: string;
+  url: string;
+  /** One line on what the page reports. */
+  summary?: string;
+  /** Hostname of the source. */
+  source: string;
+  image?: string;
+  publishedAt?: string;
+  /** 1 to 5 for the niche, from Keenable monitors. */
+  importance?: number;
+  /** How many more outlets reported the same story. */
+  sameStory?: number;
+  /** Seeded from instant search when the watch was created (no importance score yet). */
+  fromSearch?: boolean;
+  /** Page text excerpt, used as research when a project starts from the item. */
+  excerpt?: string;
+  foundAt: string;
+  provider: "mock" | "keenable";
 }

@@ -37,4 +37,5 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-03 | [Style library and reference links](2026-12-03-reference-links.md) | Library, storage, project page, MCP, analysis |
 | 2026-12-03 | [Use the style library in Boat edits](2026-12-03-boat-style-library.md) | Studio, library, Boat |
 | 2026-12-03 | [Keenable trend monitor: catch breaking stories in a creator's niche first](2026-12-03-keenable-trend-monitor.md) | Keenable monitors, trends, MCP, dashboard (spec) |
+| 2026-12-03 | [Keenable trend radar: built (instant search, watches, Make a video, MCP tools)](2026-12-03-keenable-trend-radar.md) | `lib/keenable`, trend routes, Keenable webhook, MCP, store, dashboard |
 | 2026-12-03 | [Rename to Atelier, with the doorway logo](2026-12-03-atelier-brand.md) | Brand, logo, header, titles |
