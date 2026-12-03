@@ -23,7 +23,9 @@ export function Home() {
   }, []);
 
   return (
-    <div className="mx-auto max-w-6xl">
+    // One column, one rhythm: every section shares the same edges and the same 20px gap.
+    // Order follows what matters most in a video studio: where to aim next, then the work itself, then inputs.
+    <div className="mx-auto grid max-w-6xl gap-5">
       {/* The two hands, almost touching: the creator and the workshop. Framed like a painting on a gallery wall. */}
       <header className="relative isolate overflow-hidden rounded-2xl border border-border bg-card shadow-card">
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -31,22 +33,17 @@ export function Home() {
         <div className="pointer-events-none absolute inset-0 -z-10 bg-[linear-gradient(90deg,#f7f4ee_0%,rgb(247_244_238/0.94)_34%,rgb(247_244_238/0.55)_62%,rgb(247_244_238/0)_100%)]" aria-hidden="true" />
         {/* A gilt mount line just inside the frame. */}
         <div className="pointer-events-none absolute inset-2 rounded-xl border border-gilt/30" aria-hidden="true" />
-        <div className="px-7 pb-9 pt-16 sm:px-11 sm:pb-11 sm:pt-24">
-          <h1 className="font-display text-[clamp(2.25rem,4.4vw,3.25rem)] leading-[1.04] text-foreground">
+        <div className="px-6 py-8 sm:px-10 sm:py-10">
+          <h1 className="font-display text-[clamp(2rem,3.6vw,2.75rem)] leading-[1.05] text-foreground">
             Welcome back{name ? `, ${name}` : ""}
           </h1>
-          <p className="mt-3 max-w-[42ch] text-base leading-relaxed text-[#4d463b]">Find your next story, teach Atelier a style, or pick up a project.</p>
+          <p className="mt-2 max-w-[42ch] text-base leading-relaxed text-[#4d463b]">Find your next story, teach Atelier a style, or pick up a project.</p>
         </div>
       </header>
 
-      <div className="mt-6 grid items-start gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
-        <IdeasPanel />
-        <StyleReference />
-      </div>
-
       <GapsInvite />
 
-      <section aria-labelledby="projects-title" className="surface mt-5 p-6">
+      <section aria-labelledby="projects-title" className="surface p-6">
         <SectionHeader
           id="projects-title"
           title="Projects"
@@ -57,6 +54,12 @@ export function Home() {
         />
         <div className="mt-5"><ProjectsGrid projects={projects} limit={7} /></div>
       </section>
+
+      {/* Stretched row: both panels end on the same line. */}
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+        <IdeasPanel />
+        <StyleReference />
+      </div>
     </div>
   );
 }
@@ -64,7 +67,7 @@ export function Home() {
 /** A small way into Content gaps: a miniature of its topic map beside one line of copy. */
 function GapsInvite() {
   return (
-    <Link href="/gaps" className="surface group mt-5 flex items-center gap-4 px-6 py-5 transition-[border-color,box-shadow] duration-150 hover:border-[#cfc6b5] hover:shadow-raised">
+    <Link href="/gaps" className="surface group flex items-center gap-4 px-6 py-5 transition-[border-color,box-shadow] duration-150 hover:border-[#cfc6b5] hover:shadow-raised">
       <svg viewBox="0 0 48 48" aria-hidden="true" className="size-12 shrink-0 rounded-md border border-border bg-[#faf8f4] p-1">
         <circle cx="24" cy="24" r="21" fill="none" stroke="var(--gilt)" strokeOpacity="0.45" strokeDasharray="1.5 3" />
         <circle cx="24" cy="24" r="12" fill="none" stroke="var(--gilt)" strokeOpacity="0.35" />
@@ -182,7 +185,7 @@ function StyleReference() {
           </AnimatePresence>
         </ul>
       )}
-      <Link href="/library" className="mt-5 self-start rounded-sm text-sm font-medium text-cobalt underline-offset-4 hover:underline">Open style library</Link>
+      <Link href="/library" className="mt-auto self-start rounded-sm pt-5 text-sm font-medium text-cobalt underline-offset-4 hover:underline">Open style library</Link>
     </section>
   );
 }
