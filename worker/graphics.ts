@@ -16,14 +16,26 @@ const color = (value: string, fallback: string) => typeof value === "string" && 
 const logoPath = (logo: string) => Object.hasOwn(logoPaths, logo) ? logoPaths[logo as keyof typeof logoPaths] : undefined;
 const logoMarkup = (path: string) => `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg>`;
 
+/** Height range and minimum width per layer kind, in percent of the overlay. */
+const layerSizes: Record<GraphicLayer["kind"], [number, number, number]> = {
+  shape: [12, 100, 8],
+  text: [30, 45, 12],
+  logo: [22, 55, 6],
+};
+
 function cleanLayers(cue: GraphicCue, validWord: (index: number) => boolean): GraphicLayer[] {
   if (!Array.isArray(cue.layers)) return [];
   return cue.layers.slice(0, graphicLimits.layers).flatMap((layer) => {
     if (!layer || !graphicLayerKinds.includes(layer.kind)) return [];
     const value = cleanText(layer.value, graphicLimits.label);
     if ((layer.kind === "text" && !value) || (layer.kind === "logo" && !logoPath(value))) return [];
-    const x = limit(layer.x, 0, 99);
-    const y = limit(layer.y, 0, 99);
+    // Bold by default: no hairlines or thin strokes, and text and logos large enough to read on a phone
+    // without taking over the graphic. Percentages of the overlay, which is about three times wider than tall.
+    const [minHeight, maxHeight, minWidth] = layerSizes[layer.kind];
+    const width = limit(layer.width, minWidth, 100);
+    const height = limit(layer.height, minHeight, maxHeight);
+    const x = limit(layer.x, 0, 100 - width);
+    const y = limit(layer.y, 0, 100 - height);
     const revealWord = validWord(layer.revealWord) && layer.revealWord >= cue.startWord && layer.revealWord <= cue.endWord
       ? layer.revealWord : cue.startWord;
     const poses = (Array.isArray(layer.poses) ? layer.poses : []).filter((pose) =>
@@ -33,8 +45,7 @@ function cleanLayers(cue: GraphicCue, validWord: (index: number) => boolean): Gr
         scale: limit(pose.scale, 0.1, 2, 1), opacity: limit(pose.opacity, 0, 1, 1),
       }));
     return [{
-      kind: layer.kind, value, x, y,
-      width: limit(layer.width, 1, 100 - x), height: limit(layer.height, 1, 100 - y),
+      kind: layer.kind, value, x, y, width, height,
       radius: limit(layer.radius, 0, 100), color: color(layer.color, "#17151b"), revealWord, poses,
     }];
   });
@@ -91,7 +102,7 @@ export function placeGraphics(cues: GraphicCue[], words: Word[], duration: numbe
     const gap = Math.round(width * 0.026);
     const bottom = Math.min(area.graphicsBottom, Math.floor(face.y) - gap);
     const unitsTall = cue.layers?.length ? 6.37
-      : (cue.items.length ? 3.35 : 0) + (cue.stepCount ? 1.64 : 0) + (cue.items.length && cue.stepCount ? 1.38 : 0);
+      : (cue.items.length ? 3.35 : 0) + (cue.stepCount ? 1.9 : 0) + (cue.items.length && cue.stepCount ? 1 : 0);
     const boxWidth = Math.round((area.right - area.left) * 0.97);
     const center = face.x + face.w / 2;
     const x = Math.round(Math.max(area.left, Math.min(area.right - boxWidth, center - boxWidth / 2)));
@@ -114,8 +125,13 @@ function layerClips(layers: GraphicLayer[], words: Word[], { box, end, unit }: P
     })).filter((pose) => pose.at < end - 0.12);
     const path = layer.kind === "logo" && logoPath(layer.value);
     const content = path ? logoMarkup(path) : layer.kind === "text" ? `<span>${escapeHtml(layer.value)}</span>` : "";
-    const fontSize = Math.min(unit * 1.6, box.h * layer.height / 100 * 0.7);
-    return `<div class="graphic-layer graphic-layer-${layer.kind}" data-on="${start}" data-poses='${JSON.stringify(poses)}' style="left:${layer.x}%;top:${layer.y}%;width:${layer.width}%;height:${layer.height}%;border-radius:${layer.radius}%;color:${layer.color};font-size:${fontSize}px">${content}</div>`;
+    const layerWidth = box.w * layer.width / 100;
+    const layerHeight = box.h * layer.height / 100;
+    const fontSize = Math.min(unit * 1.6, layerHeight * 0.7);
+    // Always rounded: at least 35% of the shorter side, so a bar becomes a pill and a box a soft tile.
+    const side = Math.min(layerWidth, layerHeight);
+    const radius = Math.min(side / 2, Math.max(side * layer.radius / 100, side * 0.35));
+    return `<div class="graphic-layer graphic-layer-${layer.kind}" data-on="${start}" data-poses='${JSON.stringify(poses)}' style="left:${layer.x}%;top:${layer.y}%;width:${layer.width}%;height:${layer.height}%;border-radius:${radius.toFixed(1)}px;color:${layer.color};font-size:${fontSize}px">${content}</div>`;
   }).join("");
 }
 
@@ -140,19 +156,18 @@ export function graphicClips(placements: Placement[], words: Word[]) {
   }).join("");
 }
 
+// Bold and rounded: heavy type, chunky fills and pill shapes, no hairline dividers or thin connectors.
 export const graphicStyles = `
-.graphic{position:absolute;z-index:1;color:var(--ink);font-family:Arial,sans-serif;font-weight:800}
-.graphic-content{display:flex;flex-direction:column;align-items:center;gap:1.38em}
-.graphic-card{box-sizing:border-box;min-height:3.35em;max-width:100%;display:flex;align-items:center;justify-content:center;padding:0.4em 0.88em;background:var(--paper);border-radius:0.78em;box-shadow:0 0.4em 1em #17131f35}
-.graphic-item{position:relative;min-width:0;display:flex;align-items:center;justify-content:center;gap:0.37em;letter-spacing:-0.035em;line-height:1.06}
-.graphic-item + .graphic-item{margin-left:0.56em;padding-left:0.56em}
-.graphic-item + .graphic-item::before{content:"";position:absolute;left:0;height:1.26em;width:0.065em;background:currentColor;opacity:0.14}
-.graphic-item svg{width:1.32em;height:1.32em;flex:none;fill:currentColor}
+.graphic{position:absolute;z-index:1;color:var(--ink);font-family:"Arial Black","Arial Rounded MT Bold",Arial,sans-serif;font-weight:900}
+.graphic-content{display:flex;flex-direction:column;align-items:center;gap:1em}
+.graphic-card{box-sizing:border-box;min-height:3.35em;max-width:100%;display:flex;align-items:center;justify-content:center;gap:0.5em;padding:0.45em 0.6em;background:var(--paper);border-radius:1.68em;box-shadow:0 0.45em 1.2em #17131f40}
+.graphic-item{position:relative;min-width:0;display:flex;align-items:center;justify-content:center;gap:0.4em;padding:0.32em 0.62em;border-radius:1.2em;background:color-mix(in srgb, var(--ink) 7%, transparent);letter-spacing:-0.03em;line-height:1.06}
+.graphic-item svg{width:1.36em;height:1.36em;flex:none;fill:currentColor}
 .graphic-item span{overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-.graphic-item b{flex:none;color:var(--accent)}
-.graphic-steps{position:relative;isolation:isolate;display:flex;justify-content:space-between;align-items:center;gap:0.36em;width:73%;height:1.64em}
-.graphic-steps::before{content:"";position:absolute;z-index:-1;inset-inline:0.82em;height:0.11em;background:var(--paper);opacity:0.85}
-.graphic-step{display:grid;place-items:center;width:1.64em;height:1.64em;border-radius:50%;background:var(--paper);box-shadow:0 0.16em 0.39em #17131f40}
+.graphic-item b{flex:none;padding:0.08em 0.42em;border-radius:1em;background:var(--accent);color:#fffdf9}
+.graphic-steps{position:relative;isolation:isolate;display:flex;justify-content:space-between;align-items:center;gap:0.36em;width:73%;height:1.9em}
+.graphic-steps::before{content:"";position:absolute;z-index:-1;inset-inline:0.95em;height:0.7em;border-radius:1em;background:var(--paper);box-shadow:0 0.12em 0.3em #17131f30}
+.graphic-step{display:grid;place-items:center;width:1.9em;height:1.9em;border-radius:50%;background:var(--paper);box-shadow:0 0.18em 0.45em #17131f45}
 .graphic-step.current{background:var(--accent);color:#fffdf9}
 .graphic-canvas{position:relative;width:100%;overflow:hidden}
 .graphic-layer{position:absolute;display:grid;place-items:center;text-align:center;line-height:1.04;overflow:hidden;opacity:0}

@@ -10,6 +10,8 @@ In the first two seconds, look for one visual idea worth revealing: a named subj
 
 ## Timing and appearance
 
+- Bold and rounded by default: heavy labels, chunky filled shapes, pills and rounded tiles. No thin lines, hairline dividers, underlines, squiggles or outline-only shapes. The renderer enforces it: shapes are at least 12% of the overlay tall and every layer gets rounded corners; text is 30–45% and logos 22–55% tall.
+
 - Anchor scenes to zero-based transcript indices with startWord and endWord. Keep scenes under 12 seconds and leave a short gap between them. Start on the first relevant spoken beat. End after the last change has time to read.
 - Use literal #RRGGBB colors. Match the reference and keep the text legible. Pick pop, slide, fade or none for the motion. Use none for a static or reduced-motion request.
 - With the reference's comparison card, use rounded warm white, bold dark labels and logos, a small accent counter where supported, and connected white step circles with an orange active marker.
@@ -23,4 +25,4 @@ Build custom artwork from layers when the reference or subject needs a different
 - Layer order goes from back to front. Each layer is a solid shape, text, or a catalog logo. Set value to the exact short label, a supported logo slug, or an empty string for a shape. Name unsupported brands with text.
 - x, y, width and height are percentages of the entire transparent overlay. x and y set the top-left corner. radius is the CSS border radius in percent of the layer's size. The overlay is roughly three times wider than it is tall, so a circle needs roughly three times as much height percentage as width percentage. Use heights around 28–40% for text and logos for phone readability. Leave margins for moving layers.
 - Choose a hex color for each shape, text or logo. Set revealWord to the transcript index for that element's entrance. Each pose lands on a later word and gives x/y offsets as percentages of the canvas relative to the original position, scale from 0.1 to 2, and opacity from 0 to 1. The initial pose is x: 0, y: 0, scale: 1, opacity: 1. Every subsequent pose should make a visible change. An empty poses list keeps the layer in place.
-- For example, to grow an accent line to the right on a spoken milestone, start with a shape 20% wide and 3% tall. At the milestone index use a pose of x: 10, y: 0, scale: 2, opacity: 1. The x offset keeps the left edge anchored as it scales. To move a highlight from a marker at x: 18 to one at x: 48, use a pose at the next spoken step with x: 30, y: 0, scale: 1, opacity: 1.
+- For example, to grow a progress bar to the right on a spoken milestone, start with a shape 20% wide and 14% tall. At the milestone index use a pose of x: 10, y: 0, scale: 2, opacity: 1. The x offset keeps the left edge anchored as it scales. To move a highlight from a marker at x: 18 to one at x: 48, use a pose at the next spoken step with x: 30, y: 0, scale: 1, opacity: 1.
