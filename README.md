@@ -15,7 +15,7 @@ npm run dev
 
 Open [Creator Studio](http://localhost:3000/dashboard). Open **Arctic field notes** and start an edit with its sample footage, or create a project and upload an MP4, WebM, or MOV. Add footage and style references separately. Write editing instructions and optionally attach a script and research results. The mock worker reports progress, uploads a four-second sample, and creates a version you can preview or revise.
 
-The default demo needs no credentials or FFmpeg installation. It uses one demo identity, 40 starting credits, 5 credits per edit or revision, and a 20-credit demo pack. State, uploaded bytes, and billing records live in a single Next.js process and reset on restart. Each upload is capped at 256 MiB in this in-memory demo and 2 GiB with Firebase Storage (`DATA_MODE=firebase`). The built-in scripts bind to loopback for local use. Use `.env.example` as the template for `.env.local` when changing settings. `APP_BASE_URL` must match the address reachable by the mock worker. For example, set it explicitly when changing ports.
+The default demo needs no credentials or FFmpeg installation. It uses one demo identity, 500 starting credits, 5 credits per edit or revision, and a 20-credit demo pack. State, uploaded bytes, and billing records live in a single Next.js process and reset on restart. Each upload is capped at 256 MiB in this in-memory demo and 2 GiB with Firebase Storage (`DATA_MODE=firebase`). The built-in scripts bind to loopback for local use. Use `.env.example` as the template for `.env.local` when changing settings. `APP_BASE_URL` must match the address reachable by the mock worker. For example, set it explicitly when changing ports.
 
 ```sh
 npm run typecheck
