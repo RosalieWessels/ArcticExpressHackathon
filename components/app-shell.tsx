@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Clapperboard, Coins, Film, House, Library, Lightbulb, Network, Search, UserRound, type LucideIcon } from "lucide-react";
+import { Clapperboard, Coins, Film, House, Library, Lightbulb, Network, Search, Store, UserRound, type LucideIcon } from "lucide-react";
 import { api } from "@/components/api";
 import { Logo } from "@/components/brand/logo";
 import { CommandPalette, useGoShortcuts } from "@/components/command-palette";
@@ -28,6 +28,7 @@ const sections: { label: string; items: NavItem[] }[] = [
     items: [
       { href: "/content", label: "Content library", icon: Film, keys: "G C" },
       { href: "/library", label: "Style library", icon: Library, keys: "G S" },
+      { href: "/marketplace", label: "Style marketplace", icon: Store },
     ],
   },
   {
@@ -71,7 +72,7 @@ function NavLink({ item, active, compact, layoutId, reduceMotion }: {
   );
 }
 
-/** App pages: a slim sidebar instead of the marketing header. Pricing, Claude and the marketplace live under Account. */
+/** App pages: a slim sidebar instead of the marketing header. Pricing and Claude live under Account; the marketplace has its own page (also shown on Account). */
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const reduceMotion = useReducedMotion() ?? false;
