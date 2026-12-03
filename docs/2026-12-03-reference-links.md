@@ -34,7 +34,7 @@ Link import (shared by the library and projects):
 - `types/index.ts`: `VideoAsset` gains optional `sourceUrl` and `error`.
 - `lib/storage/index.ts`: `confirmUploaded` leaves link imports alone, so it can't overwrite their title.
 - `lib/mcp/index.ts`: new `add_reference_link` tool for agents.
-- `components/editor/project-editor.tsx`: "Add a style reference from a link" box, per-file status (Downloading… / Failed with reason), polling while a link imports. The client upload cap is now 1 GB to match Firebase Storage.
+- `components/editor/project-editor.tsx`: "Add a style reference from a link" box, per-file status (Downloading… / Failed with reason), polling while a link imports. The client upload cap now matches Firebase Storage (2 GB).
 
 ## How to run and test
 
