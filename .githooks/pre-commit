@@ -1,0 +1,39 @@
+#!/bin/sh
+# Requires every commit to include a context doc: docs/YYYY-MM-DD-topic.md (see docs/README.md).
+# Applies to everyone, including Claude Code and Codex, because they commit through git too.
+
+# Merge commits keep the docs of the branches they merge.
+git_dir=$(git rev-parse --git-dir)
+[ -f "$git_dir/MERGE_HEAD" ] && exit 0
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+[ -z "$staged" ] && exit 0
+
+# Commits that only touch docs/ need no extra doc.
+if ! printf '%s\n' "$staged" | grep -qv '^docs/'; then
+  exit 0
+fi
+
+docs=$(printf '%s\n' "$staged" | grep -E '^docs/[0-9]{4}-[0-9]{2}-[0-9]{2}-[^/]+\.md$')
+if [ -z "$docs" ]; then
+  cat >&2 <<'MSG'
+✋ Commit blocked: add a context doc for this change.
+
+  1. cp docs/_TEMPLATE.md docs/$(date +%F)-short-topic.md
+     (or update the existing doc for this piece of work)
+  2. Fill in every _TODO_ (no secrets; name env vars only)
+  3. git add docs/ and commit again
+
+See docs/README.md. Emergency only: git commit --no-verify
+MSG
+  exit 1
+fi
+
+status=0
+for doc in $docs; do
+  if git show ":$doc" | grep -q '_TODO_'; then
+    echo "✋ Commit blocked: $doc still contains _TODO_ placeholders from the template." >&2
+    status=1
+  fi
+done
+exit $status

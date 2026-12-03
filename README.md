@@ -47,6 +47,10 @@ Put the config from the Firebase console's web app settings into the `NEXT_PUBLI
 | Sangeeths | `lib/keenable/`, `lib/creem/`, `lib/mcp/`, sponsor routes | Keenable research and source review, Creem checkout and webhooks, durable production credits and budgets, agent access and paid MCP tools |
 | Christian | `app/` pages, `components/`, `app/globals.css` | Branding, dashboard, creator onboarding, uploads, script, job status, video preview and revisions, demo and creator testing |
 
+## Contributing
+
+Every commit includes a context doc in [`docs/`](docs/README.md), so teammates, Claude Code and Codex share the same context. Copy `docs/_TEMPLATE.md` to `docs/YYYY-MM-DD-topic.md`, fill it in, and commit it with your code. A pre-commit hook enforces this; `npm install` turns it on. Agent rules live in [`AGENTS.md`](AGENTS.md), which Codex reads directly and [`CLAUDE.md`](CLAUDE.md) imports for Claude Code.
+
 ## Integration contracts
 
 `types/index.ts` defines the shared application and worker types. `lib/schemas.ts` validates HTTP and MCP input. API errors use `{"error":"message"}`.
@@ -61,8 +65,9 @@ Put the config from the Firebase console's web app settings into the `NEXT_PUBLI
 | `GET /api/jobs/:jobId` | Read the latest progress |
 | `POST /api/jobs/:jobId/callback` | Deliver authenticated worker events |
 | `GET /api/jobs/:jobId/video` | Read result metadata and get a signed preview URL |
-| `GET /api/billing` | Read balance and current edit estimate |
-| `POST /api/billing/checkout` | Add demo credits or create a Creem test checkout |
+| `GET /api/billing` | Read balance, edit cost, credit packs, and recent credit activity |
+| `POST /api/billing/checkout` | Buy a credit pack `{"packId","discountCode?"}`: demo grant or Creem test checkout |
+| `GET /api/billing/checkouts/:requestId` | Read a checkout and confirm payment with Creem while it is pending |
 | `POST /api/research` | Find sources for a topic |
 | `POST /api/webhooks/creem` | Receive and verify Creem test webhooks |
 | `POST /api/mcp` | Serve stateless MCP |
@@ -77,16 +82,21 @@ Put the config from the Firebase console's web app settings into the `NEXT_PUBLI
 
 ### MCP
 
-Configure a Streamable HTTP MCP client with `http://localhost:3000/api/mcp` and run tool discovery. The local endpoint uses the demo user. It exposes `list_creator_profiles`, `create_project`, `get_upload_url`, `research_topic`, `estimate_cost`, `get_credit_balance`, `edit_video`, `get_job_status`, `get_video`, and `revise_video`.
+Configure a Streamable HTTP MCP client with `http://localhost:3000/api/mcp` and run tool discovery. The local endpoint uses the demo user. It exposes `list_creator_profiles`, `create_project`, `get_upload_url`, `research_topic`, `estimate_cost`, `get_credit_balance`, `list_credit_packs`, `request_credits`, `get_checkout_status`, `get_billing_history`, `edit_video`, `get_job_status`, `get_video`, and `revise_video`.
 
-For an agent flow, get an estimate and balance, create a project, call `get_upload_url` and PUT the source file using the returned headers, then call `edit_video` with the authorized `maxCredits`. Poll `get_job_status` and call `get_video` once complete. Both edit tools return a job ID after dispatch. MCP is the tool transport. The application owns checkout, account balances and consumption. Live agent access needs identity verification and server-side budget delegation.
+For an agent flow, get an estimate and balance, create a project, call `get_upload_url` and PUT the source file using the returned headers, then call `edit_video` with the authorized `maxCredits`. Poll `get_job_status` and call `get_video` once complete. Both edit tools return a job ID after dispatch. When the balance runs out, `edit_video` returns a 402 that points the agent to `list_credit_packs` and `request_credits`. `request_credits` returns a Creem checkout URL for the user to pay; the agent cannot pay by itself. It then polls `get_checkout_status` until the pack is credited and retries the edit. MCP is the tool transport. The application owns checkout, account balances and consumption. Live agent access needs identity verification and server-side budget delegation.
 
 ## Arctic Express main-track paths
 
 Main-track judging requires working contributions from both Creem and Keenable. The no-key local demo uses mock sponsor data. The optional paths below let the team demo the provider calls with their hackathon accounts.
 
 - **Keenable.** Set `KEENABLE_API_KEY` and restart. **Find sources** and `research_topic` use the official SDK and return ranked sources and excerpts. The dashboard can attach those sources to an edit brief. Source review and full fact-checking remain part of the research workstream. [Official Keenable SDK](https://github.com/keenableai/keenable-sdk)
-- **Creem.** Set `CREEM_API_KEY` to a test key, `CREEM_PRODUCT_ID` to a one-time test product, and `CREEM_WEBHOOK_SECRET` to the signing secret. Forward `/api/webhooks/creem` to the running local process via a reachable webhook URL and register it in the test dashboard. **Add credits** creates a test checkout. A verified paid `checkout.completed` for the pending request grants the app-owned credit pack at most once per checkout. Return to or refresh the dashboard after webhook delivery to see the balance. This V0 uses the documented checkout and webhook APIs and keeps the production-credit ledger in the app. [Creem API reference](https://docs.creem.io/skills/creem-api/REFERENCE), [webhook reference](https://docs.creem.io/skills/creem-api/WEBHOOKS)
+- **Creem.** Creator Studio sells production credits (5 per edit or revision) as three one-time packs defined in `lib/creem/catalog.ts`: Starter 20 credits for €5, Creator 60 for €12, Studio 150 for €25. Without `CREEM_API_KEY` the dashboard and `request_credits` grant packs immediately for the demo. For Creem test mode:
+  1. Turn on test mode in the Creem dashboard, create a test API key, and set `CREEM_API_KEY` (it must start with `creem_test_`; live keys are refused).
+  2. Run `npm run creem:setup`. It creates the three packs (linked by `external_id`) and the `ARCTIC25` discount code (25% off once), and is safe to rerun. Restart the dev server.
+  3. Optionally register `https://<public-url>/api/webhooks/creem` as a test webhook (for example via `creem listen` or a tunnel) and set `CREEM_WEBHOOK_SECRET`. The handler accepts both Standard Webhooks (`webhook-signature`) and legacy `creem-signature` HMACs, ignores replayed event IDs, grants credits on a paid `checkout.completed`, and removes credits proportionally on `refund.created`.
+
+  The app keeps a pending record per checkout, keyed by the `request_id` sent to Creem. After payment Creem returns the buyer to `/dashboard?checkout=<requestId>`, and the dashboard polls until the pack is credited. While a checkout is pending, the status route reads it back from Creem's API, so payments are confirmed even when no webhook can reach a local machine. Both paths grant at most once and check the request ID, checkout ID, product, test mode, and paid order. Pay with test card `4111 1111 1111 1111`. Balances and the credit ledger live in memory in V0; production should move them to Firestore transactions. [Creem docs](https://docs.creem.io), [webhooks](https://docs.creem.io/code/webhooks)
 - **Boat and HyperFrames.** The adapter and worker folders document where to wire provisioning and compositions. Start from Boat's TypeScript example and a HyperFrames local render. [Boat SDK docs](https://docs.boat.dev/sdks/overview), [HyperFrames CLI](https://github.com/heygen-com/hyperframes/blob/main/docs/packages/cli.mdx)
 
 The mock MP4 was generated from FFmpeg's synthetic `testsrc2` filter. Use creator-approved media when preparing the public demo. The event brief lists the submission deadline as **18:00 EET on Thursday, December 3**, with a public GitHub link, short description, and a two-minute YouTube demo.

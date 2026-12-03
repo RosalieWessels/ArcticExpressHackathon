@@ -81,6 +81,40 @@ export type JobEvent = {
   | { status: "failed" }
 );
 
+export type CreditTransactionKind = "welcome" | "purchase" | "edit" | "restore" | "refund";
+
+export interface CreditTransaction {
+  id: string;
+  userId: string;
+  kind: CreditTransactionKind;
+  /** Signed change: positive adds credits, negative spends or removes them. */
+  credits: number;
+  balanceAfter: number;
+  description: string;
+  reference?: string;
+  createdAt: string;
+}
+
+export type CheckoutSource = "dashboard" | "agent";
+
+export interface CreditCheckout {
+  requestId: string;
+  userId: string;
+  packId: string;
+  productId: string;
+  credits: number;
+  source: CheckoutSource;
+  status: "pending" | "paid" | "refunded";
+  checkoutId?: string;
+  checkoutUrl?: string;
+  orderId?: string;
+  amountPaid?: number;
+  currency?: string;
+  creditsRefunded?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface JobRecord {
   id: string;
   projectId: string;

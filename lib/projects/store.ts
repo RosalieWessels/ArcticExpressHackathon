@@ -1,8 +1,11 @@
-import { FieldValue, type Firestore } from "firebase-admin/firestore";
+import { randomUUID } from "node:crypto";
+import type { Firestore } from "firebase-admin/firestore";
 import { dataMode, startingCredits } from "@/lib/config";
 import { firestore } from "@/lib/firebase/admin";
 import { AppError } from "@/lib/http";
-import type { CreativeProfile, JobRecord, Project, User, VideoAsset } from "@/types";
+import type {
+  CreativeProfile, CreditCheckout, CreditTransaction, CreditTransactionKind, JobRecord, Project, User, VideoAsset,
+} from "@/types";
 
 export const sampleVideo = "/demo/sample.mp4";
 /** Object key of the shared sample footage in the Storage bucket (uploaded by `npm run firebase:setup`). */
@@ -15,10 +18,15 @@ export interface StoredJob {
   outputObjectKey: string;
 }
 
-export interface Checkout {
+export interface CreditChange {
   userId: string;
-  productId: string;
-  credited: boolean;
+  kind: CreditTransactionKind;
+  /** Signed: positive adds credits, negative spends or removes them. */
+  credits: number;
+  description: string;
+  reference?: string;
+  /** Refuse the change (HTTP 402) if it would leave a negative balance. Used for spending. */
+  requireFunds?: boolean;
 }
 
 /**
@@ -31,8 +39,10 @@ export interface Checkout {
  *   profiles/{id}         CreativeProfile
  *   assets/{id}           VideoAsset (+ ownerId). objectKey points into
  *                         users/{uid}/raw|references|outputs/ in Storage
+ *   users/{uid}/ledger/{id} CreditTransaction history (welcome, purchase, edit, restore, refund)
  *   jobs/{id}             JobRecord (+ ownerId, callbackHash, outputObjectKey)
- *   checkouts/{requestId} Creem checkout requests
+ *   checkouts/{requestId} CreditCheckout (Creem credit-pack purchases)
+ *   creemEvents/{id}      Creem webhook/refund IDs already handled
  */
 export interface Store {
   ensureUser(user: User): Promise<void>;
@@ -51,14 +61,26 @@ export interface Store {
   /** Atomically replace a job's record. `change` returns undefined to leave it untouched. */
   updateJob(id: string, change: (job: StoredJob) => JobRecord | undefined): Promise<{ before: StoredJob; after?: JobRecord }>;
   getBalance(userId: string): Promise<number>;
-  /** Atomically add `delta` (may be negative). Throws 402 if the balance would drop below zero. */
-  changeBalance(userId: string, delta: number): Promise<number>;
-  getCheckout(requestId: string): Promise<Checkout | undefined>;
-  saveCheckout(requestId: string, checkout: Checkout): Promise<void>;
+  /** Atomically applies a credit change and appends it to the ledger. Returns the new balance. */
+  recordCredits(change: CreditChange): Promise<number>;
+  /** Newest first. */
+  listCreditTransactions(userId: string, limit: number): Promise<CreditTransaction[]>;
+  getCheckout(requestId: string): Promise<CreditCheckout | undefined>;
+  findCheckout(match: { checkoutId?: string; orderId?: string }): Promise<CreditCheckout | undefined>;
+  saveCheckout(checkout: CreditCheckout): Promise<void>;
   deleteCheckout(requestId: string): Promise<void>;
-  /** Marks a checkout credited. Returns false if it was already credited. */
-  claimCheckout(requestId: string): Promise<boolean>;
+  /** Atomically replace a checkout. `change` returns undefined to leave it untouched. */
+  updateCheckout(requestId: string, change: (checkout: CreditCheckout) => CreditCheckout | undefined): Promise<CreditCheckout | undefined>;
+  /** Records a Creem event ID. Returns false if it was already handled. */
+  claimEvent(id: string): Promise<boolean>;
 }
+
+function insufficient(needed: number, balance: number) {
+  return new AppError(402, `Insufficient production credits: this edit needs ${needed} and the balance is ${balance}. Buy a credit pack to continue.`);
+}
+
+const welcome = (user: User): CreditChange =>
+  ({ userId: user.id, kind: "welcome", credits: startingCredits, description: "Welcome credits" });
 
 const newestFirst = <T extends { createdAt: string }>(items: T[]) =>
   items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -101,17 +123,24 @@ interface MemoryState {
   assets: Map<string, VideoAsset>;
   jobs: Map<string, StoredJob>;
   balances: Map<string, number>;
+  ledger: CreditTransaction[];
   media: Map<string, Uint8Array<ArrayBuffer>>;
-  checkouts: Map<string, Checkout>;
+  checkouts: Map<string, CreditCheckout>;
+  creemEvents: Set<string>;
 }
 
 const processScope = globalThis as typeof globalThis & { creatorStudioV0?: MemoryState };
 
 function memory(): MemoryState {
-  return processScope.creatorStudioV0 ??= {
+  const state = processScope.creatorStudioV0 ??= {
     users: new Set(), projects: new Map(), profiles: new Map(), assets: new Map(),
-    jobs: new Map(), balances: new Map(), media: new Map(), checkouts: new Map(),
+    jobs: new Map(), balances: new Map(), ledger: [], media: new Map(), checkouts: new Map(), creemEvents: new Set(),
   };
+  // Hot reload keeps state created by older code; add fields introduced since then.
+  state.users ??= new Set();
+  state.ledger ??= [];
+  state.creemEvents ??= new Set();
+  return state;
 }
 
 /** Uploaded bytes for the memory demo. Only used when DATA_MODE=memory. */
@@ -126,7 +155,7 @@ const memoryStore: Store = {
     state.projects.set(project.id, project);
     state.profiles.set(profile.id, profile);
     state.assets.set(asset.id, asset);
-    state.balances.set(user.id, startingCredits);
+    await memoryStore.recordCredits(welcome(user));
   },
   async getProject(id) { return memory().projects.get(id); },
   async listProjects(ownerId) { return newestFirst([...memory().projects.values()].filter((p) => p.ownerId === ownerId)); },
@@ -154,20 +183,39 @@ const memoryStore: Store = {
     return { before, after };
   },
   async getBalance(userId) { return memory().balances.get(userId) ?? 0; },
-  async changeBalance(userId, delta) {
-    const { balances } = memory();
-    const next = (balances.get(userId) ?? 0) + delta;
-    if (next < 0) throw new AppError(402, "Insufficient production credits.");
-    balances.set(userId, next);
+  async recordCredits({ requireFunds, ...change }) {
+    const { balances, ledger } = memory();
+    const balance = balances.get(change.userId) ?? 0;
+    const balanceAfter = balance + change.credits;
+    if (requireFunds && balanceAfter < 0) throw insufficient(-change.credits, balance);
+    balances.set(change.userId, balanceAfter);
+    ledger.push({ ...change, id: randomUUID(), balanceAfter, createdAt: new Date().toISOString() });
+    return balanceAfter;
+  },
+  async listCreditTransactions(userId, limit) {
+    return memory().ledger.filter((entry) => entry.userId === userId).slice(-limit).reverse();
+  },
+  async getCheckout(requestId) {
+    const checkout = memory().checkouts.get(requestId);
+    return checkout && { ...checkout };
+  },
+  async findCheckout({ checkoutId, orderId }) {
+    const checkout = [...memory().checkouts.values()].find((candidate) =>
+      (checkoutId && candidate.checkoutId === checkoutId) || (orderId && candidate.orderId === orderId));
+    return checkout && { ...checkout };
+  },
+  async saveCheckout(checkout) { memory().checkouts.set(checkout.requestId, { ...checkout }); },
+  async deleteCheckout(requestId) { memory().checkouts.delete(requestId); },
+  async updateCheckout(requestId, change) {
+    const current = memory().checkouts.get(requestId);
+    const next = current && change({ ...current });
+    if (next) memory().checkouts.set(requestId, { ...next });
     return next;
   },
-  async getCheckout(requestId) { return memory().checkouts.get(requestId); },
-  async saveCheckout(requestId, checkout) { memory().checkouts.set(requestId, checkout); },
-  async deleteCheckout(requestId) { memory().checkouts.delete(requestId); },
-  async claimCheckout(requestId) {
-    const checkout = memory().checkouts.get(requestId);
-    if (!checkout || checkout.credited) return false;
-    checkout.credited = true;
+  async claimEvent(id) {
+    const { creemEvents } = memory();
+    if (creemEvents.has(id)) return false;
+    creemEvents.add(id);
     return true;
   },
 };
@@ -205,10 +253,11 @@ const firestoreStore: Store = {
     const ref = db().collection("users").doc(user.id);
     const created = await db().runTransaction(async (tx) => {
       if ((await tx.get(ref)).exists) return false;
-      tx.set(ref, { displayName: user.displayName, email: user.email, credits: startingCredits, createdAt: new Date().toISOString() });
+      tx.set(ref, { displayName: user.displayName, email: user.email, credits: 0, createdAt: new Date().toISOString() });
       return true;
     });
     if (!created) return;
+    await firestoreStore.recordCredits(welcome(user));
     const { project, profile, asset } = sampleData(user);
     await Promise.all([firestoreStore.saveProject(project), firestoreStore.saveProfile(profile), firestoreStore.saveAsset(asset, user.id)]);
   },
@@ -247,25 +296,48 @@ const firestoreStore: Store = {
     });
   },
   async getBalance(userId) { return (await read<{ credits?: number }>("users", userId))?.credits ?? 0; },
-  async changeBalance(userId, delta) {
-    const ref = db().collection("users").doc(userId);
+  async recordCredits({ requireFunds, ...change }) {
+    const user = db().collection("users").doc(change.userId);
+    const entry = user.collection("ledger").doc();
     return db().runTransaction(async (tx) => {
-      const current = ((await tx.get(ref)).data()?.credits as number | undefined) ?? 0;
-      const next = current + delta;
-      if (next < 0) throw new AppError(402, "Insufficient production credits.");
-      tx.set(ref, { credits: FieldValue.increment(delta) }, { merge: true });
+      const balance = ((await tx.get(user)).data()?.credits as number | undefined) ?? 0;
+      const balanceAfter = balance + change.credits;
+      if (requireFunds && balanceAfter < 0) throw insufficient(-change.credits, balance);
+      tx.set(user, { credits: balanceAfter }, { merge: true });
+      tx.set(entry, { ...change, id: entry.id, balanceAfter, createdAt: new Date().toISOString() });
+      return balanceAfter;
+    });
+  },
+  async listCreditTransactions(userId, limit) {
+    const snapshot = await db().collection("users").doc(userId).collection("ledger")
+      .orderBy("createdAt", "desc").limit(limit).get();
+    return snapshot.docs.map((doc) => doc.data() as CreditTransaction);
+  },
+  getCheckout: (requestId) => read<CreditCheckout>("checkouts", requestId),
+  async findCheckout({ checkoutId, orderId }) {
+    for (const [field, value] of [["checkoutId", checkoutId], ["orderId", orderId]] as const) {
+      if (!value) continue;
+      const [match] = await query<CreditCheckout>("checkouts", field, value);
+      if (match) return match;
+    }
+    return undefined;
+  },
+  async saveCheckout(checkout) { await db().collection("checkouts").doc(checkout.requestId).set(checkout); },
+  async deleteCheckout(requestId) { await db().collection("checkouts").doc(requestId).delete(); },
+  async updateCheckout(requestId, change) {
+    const ref = db().collection("checkouts").doc(requestId);
+    return db().runTransaction(async (tx) => {
+      const snapshot = await tx.get(ref);
+      const next = snapshot.exists ? change(snapshot.data() as CreditCheckout) : undefined;
+      if (next) tx.set(ref, next);
       return next;
     });
   },
-  getCheckout: (requestId) => read<Checkout>("checkouts", requestId),
-  async saveCheckout(requestId, checkout) { await db().collection("checkouts").doc(requestId).set(checkout); },
-  async deleteCheckout(requestId) { await db().collection("checkouts").doc(requestId).delete(); },
-  async claimCheckout(requestId) {
-    const ref = db().collection("checkouts").doc(requestId);
+  async claimEvent(id) {
+    const ref = db().collection("creemEvents").doc(id.replace(/\//g, "_"));
     return db().runTransaction(async (tx) => {
-      const checkout = (await tx.get(ref)).data() as Checkout | undefined;
-      if (!checkout || checkout.credited) return false;
-      tx.update(ref, { credited: true });
+      if ((await tx.get(ref)).exists) return false;
+      tx.set(ref, { handledAt: new Date().toISOString() });
       return true;
     });
   },

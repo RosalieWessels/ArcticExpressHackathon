@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { z } from "zod";
 import { appUrl } from "@/lib/config";
-import { addCredits, estimateCost, reserveCredits } from "@/lib/creem/credits";
+import { estimateCost, reserveCredits, restoreCredits } from "@/lib/creem/credits";
 import { startEditingJob } from "@/lib/editing";
 import { AppError } from "@/lib/http";
 import { getProject, requireProject } from "@/lib/projects";
@@ -68,12 +68,12 @@ export async function submitEdit(user: User, input: z.infer<typeof editInput>) {
     id: jobId, projectId: project.id, revisionOf: input.revisionOf, credits,
     event: { jobId, status: "queued", progress: 0 }, createdAt: timestamp, updatedAt: timestamp,
   };
-  await reserveCredits(user, credits, input.maxCredits === undefined ? undefined : { maxCredits: input.maxCredits });
+  await reserveCredits(user, credits, input.maxCredits === undefined ? undefined : { maxCredits: input.maxCredits }, jobId);
   try {
     await state.saveAsset(output, user.id);
     await state.saveJob({ record, ownerId: user.id, callbackHash: hash(callbackToken).toString("hex"), outputObjectKey: output.objectKey });
   } catch (error) {
-    await addCredits(user.id, credits);
+    await restoreCredits(user.id, credits, jobId);
     throw error;
   }
 
@@ -134,6 +134,6 @@ export async function applyJobEvent(jobId: string, authorization: string | null,
       state.saveAsset({ ...output!, durationSeconds: result!.durationSeconds }, ownerId),
     ]);
   } else if (status === "failed") {
-    await addCredits(ownerId, after.credits);
+    await restoreCredits(ownerId, after.credits, jobId);
   }
 }

@@ -12,7 +12,9 @@
     "typecheck": "next typegen && tsc --noEmit",
     "edit:mock": "node --import tsx scripts/edit.ts",
     "firebase:setup": "node --env-file-if-exists=.env.local --import tsx scripts/firebase-setup.ts",
-    "firebase:import": "node --env-file-if-exists=.env.local --import tsx scripts/firebase-import.ts"
+    "firebase:import": "node --env-file-if-exists=.env.local --import tsx scripts/firebase-import.ts",
+    "creem:setup": "node --env-file-if-exists=.env.local --import tsx scripts/creem-setup.ts",
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

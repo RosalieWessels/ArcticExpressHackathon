@@ -1,30 +1,35 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Film } from "lucide-react";
 import { api, json, message } from "@/components/api";
 import { Button } from "@/components/ui/button";
+import { BillingPanel, type Billing } from "./billing-panel";
 import type { CreativeProfile, Project } from "@/types";
 
 export function Dashboard() {
   const router = useRouter();
   const [projects, setProjects] = useState<Project[]>();
   const [profiles, setProfiles] = useState<CreativeProfile[]>([]);
-  const [billing, setBilling] = useState<{ credits: number; editCost: number }>();
+  const [billing, setBilling] = useState<Billing>();
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
     Promise.all([
       api<Project[]>("/api/projects"), api<CreativeProfile[]>("/api/profiles"),
-      api<{ credits: number; editCost: number }>("/api/billing"),
+      api<Billing>("/api/billing"),
     ]).then(([nextProjects, nextProfiles, nextBilling]) => {
       setProjects(nextProjects);
       setProfiles(nextProfiles);
       setBilling(nextBilling);
     }).catch((failure) => setError(message(failure)));
+  }, []);
+
+  const refreshBilling = useCallback(async () => {
+    setBilling(await api<Billing>("/api/billing"));
   }, []);
 
   async function create(event: FormEvent<HTMLFormElement>) {
@@ -45,29 +50,13 @@ export function Dashboard() {
     }
   }
 
-  async function checkout() {
-    setPending(true);
-    setError("");
-    try {
-      const result = await api<{ mode: "mock"; credits: number } | { mode: "test"; checkoutUrl: string }>(
-        "/api/billing/checkout", { method: "POST" },
-      );
-      if (result.mode === "test") window.location.assign(result.checkoutUrl);
-      else setBilling((current) => current && { ...current, credits: result.credits });
-    } catch (failure) {
-      setError(message(failure));
-    } finally {
-      setPending(false);
-    }
-  }
-
   return (
     <>
       <div className="page-head">
         <h1>Projects</h1>
         {billing && <div className="credit-summary">
           <span role="status">{billing.credits} credits</span>
-          <Button variant="outline" type="button" onClick={checkout} disabled={pending}>Add credits</Button>
+          <a className="studio-button studio-button-outline" href="#billing">Add credits</a>
         </div>}
       </div>
       {error && <p role="alert" className="error">{error}</p>}
@@ -99,6 +88,7 @@ export function Dashboard() {
           </form>
         </section>
       </div>
+      {billing && <BillingPanel billing={billing} onRefresh={refreshBilling} />}
     </>
   );
 }
