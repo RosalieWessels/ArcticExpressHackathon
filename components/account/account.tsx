@@ -23,7 +23,7 @@ export function Account() {
 
   return (
     <div className="mx-auto max-w-5xl">
-      <h1 className="font-wide text-[clamp(2rem,4vw,3rem)] font-[780] leading-[1.05] tracking-[-0.02em]">Account</h1>
+      <h1 className="font-display text-[clamp(2rem,4vw,3rem)] leading-[1.05] tracking-[-0.005em]">Account</h1>
       <nav aria-label="On this page" className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground">
         <a href="#billing" className="hover:text-ink">Credits</a>
         <a href="#connect-claude" className="hover:text-ink">Connect Claude</a>

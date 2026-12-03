@@ -54,12 +54,12 @@ export function Features() {
 
   return (
     <section id="features" className="border-y border-border bg-card">
-      <div className="mx-auto max-w-6xl px-5 py-24 sm:py-32">
-        <Reveal as="h2" className="max-w-[20ch] font-wide text-[clamp(2rem,4.4vw,3.5rem)] font-[760] leading-[1.02] tracking-[-0.02em]">
+      <div className="mx-auto max-w-6xl px-5 py-14 sm:py-20">
+        <Reveal as="h2" className="max-w-[20ch] font-display text-[clamp(2rem,4.4vw,3.5rem)] leading-[1.02] tracking-[-0.005em]">
           What the studio handles for you
         </Reveal>
 
-        <div className="mt-10 grid grid-cols-1 gap-10 md:mt-4 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] md:gap-16">
+        <div className="mt-8 grid grid-cols-1 gap-8 md:mt-2 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] md:gap-16">
           <ol className="min-w-0">
             {features.map((feature, index) => (
               <li
@@ -67,12 +67,12 @@ export function Features() {
                 ref={(element) => { items.current[index] = element; }}
                 data-index={index}
                 className={cn(
-                  "flex flex-col justify-center py-8 transition-opacity duration-300 md:min-h-[62vh] md:py-0",
+                  "flex flex-col justify-center py-8 transition-opacity duration-300 md:min-h-[44vh] md:py-0",
                   active === index ? "md:opacity-100" : "md:opacity-35",
                 )}
               >
                 <Reveal>
-                  <h3 className="font-semiwide text-[1.65rem] font-bold leading-tight tracking-[-0.01em]">{feature.title}</h3>
+                  <h3 className="font-display text-[1.65rem] leading-tight tracking-[-0.005em]">{feature.title}</h3>
                   <p className="mt-3 max-w-[40ch] text-lg leading-relaxed text-muted-foreground">{feature.body}</p>
                 </Reveal>
                 {/* On small screens each demo sits under its text. */}
@@ -84,7 +84,7 @@ export function Features() {
           </ol>
 
           <div className="relative hidden md:block" aria-hidden="true">
-            <div className="sticky top-[calc(50vh-13rem)] h-[26rem]">
+            <div className="sticky top-[calc(50vh-10.5rem)] h-[21rem]">
               <Reveal variant="rise" className="relative h-full">
                 {features.map((feature, index) => (
                   <div
@@ -108,7 +108,7 @@ export function Features() {
 }
 
 function DemoFrame({ children }: { children: ReactNode }) {
-  return <div className="flex h-full min-h-[22rem] flex-col justify-center rounded-[22px] bg-snow p-5 sm:p-8">{children}</div>;
+  return <div className="flex h-full min-h-[18rem] flex-col justify-center rounded-[22px] bg-snow p-5 sm:p-8">{children}</div>;
 }
 
 function StyleDemo() {
@@ -118,7 +118,7 @@ function StyleDemo() {
       <img src="/media/swe-edited-10-5.jpg" alt="" className="h-40 w-[90px] shrink-0 rounded-xl object-cover" />
       <div className="min-w-0">
         <p className="text-sm text-muted-foreground">Style</p>
-        <p className="mt-0.5 font-semiwide text-xl font-bold">Roadmap explainer</p>
+        <p className="mt-0.5 font-display text-xl">Roadmap explainer</p>
         <ul className="mt-3 flex flex-wrap gap-1.5 text-sm">
           {["Keyword captions", "B-roll cutaways", "Progress roadmap", "Tool cards"].map((trait) => (
             <li key={trait} className="rounded-full border border-border px-2.5 py-0.5">{trait}</li>
