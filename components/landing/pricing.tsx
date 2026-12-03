@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { Check } from "lucide-react";
-import { Reveal } from "@/components/reveal";
 import { buttonVariants } from "@/components/ui/button";
 import { startingCredits } from "@/lib/config";
+import { creditPacks, describePack, editCredits } from "@/lib/creem/catalog";
+import { cn } from "@/lib/utils";
 
 const included = [
   `${startingCredits} credits to start`,
@@ -11,31 +12,73 @@ const included = [
   "Spending limits for agents",
 ];
 
+/** Prices are in minor units; show whole amounts without decimals and per-edit prices with cents. */
+function money(minor: number, currency: string) {
+  return new Intl.NumberFormat("en", { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(minor / 100);
+}
+
 export function Pricing() {
+  // The packs come from the server-owned catalog Creem checkout uses, so the page can't drift from what's sold.
+  const packs = creditPacks.map(describePack);
+
   return (
-    <section id="pricing" className="mx-auto max-w-6xl px-5 py-14 sm:py-20">
-      <div className="grid gap-12 md:grid-cols-2 md:items-end">
-        <div>
-          <Reveal as="h2" className="font-display text-[clamp(2rem,4.4vw,3.5rem)] leading-[1.02] tracking-[-0.005em]">Pay per edit</Reveal>
-          <Reveal as="p" delay={100} className="mt-5 max-w-[40ch] text-lg leading-relaxed text-muted-foreground">
-            No subscription. Every edit and every revision costs 5 credits. When you need more, buy a pack: 20 credits for €5, up to 150 for €25.
-          </Reveal>
-        </div>
-        <Reveal variant="rise" delay={150} className="rounded-[22px] border border-border bg-card p-7">
-          <ul className="flex flex-col gap-3.5">
-            {included.map((item, index) => (
-              <Reveal as="li" key={item} delay={350 + index * 80} className="flex items-center gap-3">
-                <Check size={18} className="shrink-0 text-cobalt" aria-hidden="true" />
+    <section id="pricing" className="mx-auto max-w-6xl px-5 py-16 sm:py-24">
+      <div className="max-w-2xl">
+        <h2 className="landing-h2">Pay per edit</h2>
+        <p className="landing-lede mt-5 max-w-[52ch]">
+          No subscription. Every edit and every revision costs 5 credits. When you need more, buy a pack: 20 credits for €5, up to 150 for €25.
+        </p>
+      </div>
+
+      <div className="mt-12 grid gap-4 md:grid-cols-2 lg:grid-cols-[minmax(0,1.25fr)_repeat(3,minmax(0,1fr))]">
+        {/* The way in: welcome credits, highlighted with a gold-leaf hairline. */}
+        <article className="gilt-edge flex flex-col rounded-xl p-6 sm:p-7">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-[1.0625rem] font-semibold tracking-tight">Start free</h3>
+            <span className="rounded-sm bg-lamp/15 px-1.5 py-0.5 text-xs font-medium text-ochre">Welcome credits</span>
+          </div>
+          <p className="mt-5 flex items-baseline gap-2">
+            <span className="text-[2.75rem] font-semibold leading-none tracking-[-0.035em] tabular-nums">{startingCredits}</span>
+            <span className="text-sm text-muted-foreground">credits</span>
+          </p>
+          <p className="mt-2 text-sm text-muted-foreground">Enough for {Math.floor(startingCredits / editCredits)} edits or revisions.</p>
+          <ul className="mt-6 flex flex-col gap-2.5 border-t border-border pt-6 text-[0.9375rem]">
+            {included.map((item) => (
+              <li key={item} className="flex items-start gap-2.5">
+                <Check size={16} className="mt-[3px] shrink-0 text-aurora" aria-hidden="true" />
                 {item}
-              </Reveal>
+              </li>
             ))}
           </ul>
-          <div className="mt-7 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-6">
-            <Link href="/dashboard" className={buttonVariants()}>Start a project</Link>
-            <span className="text-sm text-muted-foreground">Checkout by Creem</span>
+          <div className="mt-auto pt-7">
+            <Link href="/dashboard" className={cn(buttonVariants(), "w-full")}>Start a project</Link>
           </div>
-        </Reveal>
+        </article>
+
+        {packs.map((pack) => (
+          <article key={pack.id} className="gallery-wall flex flex-col rounded-xl p-6">
+            <h3 className="text-[1.0625rem] font-semibold tracking-tight">{pack.name}</h3>
+            <p className="mt-5 text-[2.75rem] font-semibold leading-none tracking-[-0.035em] tabular-nums">{money(pack.price, pack.currency)}</p>
+            <p className="mt-2 text-sm text-muted-foreground">One-time pack</p>
+            <dl className="mt-6 flex flex-col gap-2.5 border-t border-border pt-6 text-[0.9375rem]">
+              <PackRow term="Credits" value={String(pack.credits)} />
+              <PackRow term="Edits or revisions" value={String(pack.edits)} />
+              <PackRow term="Per edit" value={money(pack.pricePerEdit, pack.currency)} />
+            </dl>
+            <p className="mt-6 text-sm leading-relaxed text-muted-foreground">{pack.description}</p>
+          </article>
+        ))}
       </div>
+      <p className="mt-6 text-sm text-muted-foreground">Buy packs from your account page whenever your balance runs low. Checkout by Creem.</p>
     </section>
+  );
+}
+
+function PackRow({ term, value }: { term: string; value: string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <dt className="text-muted-foreground">{term}</dt>
+      <dd className="font-medium tabular-nums">{value}</dd>
+    </div>
   );
 }

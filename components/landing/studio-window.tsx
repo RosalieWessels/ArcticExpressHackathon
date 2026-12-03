@@ -7,14 +7,15 @@ import { ComparePlayer } from "./reel-player";
  */
 export function StudioWindow() {
   return (
-    <div className="overflow-hidden rounded-[18px] border border-gilt/40 bg-card text-ink">
+    <div className="overflow-hidden rounded-xl border border-border bg-card text-ink">
       {/* Top bar */}
-      <div className="flex items-center gap-3 border-b border-border px-4 py-3 text-sm">
+      <div className="flex items-center gap-3 border-b border-border bg-[#fcfbf9] px-4 py-2.5 text-sm">
         <span className="flex items-center gap-1 text-muted-foreground"><ChevronLeft size={16} aria-hidden="true" />Projects</span>
-        <span className="font-semibold">Student email perks</span>
-        <span className="hidden text-muted-foreground sm:inline">Tech explainer style</span>
-        <span className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
-          <span className="size-2 rounded-full bg-lamp shadow-[0_0_0_3px_rgb(201_160_80/0.2)]" />
+        <span className="text-border" aria-hidden="true">/</span>
+        <span className="font-medium">Student email perks</span>
+        <span className="hidden rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground sm:inline">Tech explainer style</span>
+        <span className="ml-auto flex items-center gap-1.5 rounded-sm bg-lamp/15 px-2 py-0.5 text-xs font-medium text-ochre">
+          <span className="size-1.5 rounded-full bg-lamp" />
           Version 2 rendering
         </span>
       </div>
@@ -22,11 +23,11 @@ export function StudioWindow() {
       <div className="grid md:grid-cols-[15rem_minmax(0,1fr)_15rem]">
         {/* Brief and inputs */}
         <aside className="hidden flex-col border-r border-border p-5 text-sm md:flex">
-          <p className="text-muted-foreground">Brief</p>
+          <p className="text-[0.8125rem] font-medium text-muted-foreground">Brief</p>
           <p className="mt-2 leading-relaxed text-ink/90">
             Hook in the first second. Pop each tool&rsquo;s logo in as I name it, and put the sites behind me while I explain.
           </p>
-          <dl className="mt-auto divide-y divide-border border-y border-border">
+          <dl className="mt-auto divide-y divide-border border-y border-border text-[0.8125rem]">
             <Detail term="Footage" value="Raw.MP4, 0:42" />
             <Detail term="Style" value="last_reel.mp4" />
             <Detail term="Script" value="Attached" />
@@ -43,7 +44,7 @@ export function StudioWindow() {
 
         {/* Versions */}
         <aside className="flex flex-col border-t border-border p-5 text-sm md:border-l md:border-t-0">
-          <p className="text-muted-foreground">Versions</p>
+          <p className="text-[0.8125rem] font-medium text-muted-foreground">Versions</p>
           <ol className="mt-2">
             <li className="border-b border-border py-3">
               <p className="flex items-baseline justify-between">
@@ -51,7 +52,7 @@ export function StudioWindow() {
                 <span className="text-xs tabular-nums text-ochre">78%</span>
               </p>
               <p className="mt-1 leading-snug text-muted-foreground">Bigger hook captions, hold the logos a beat longer.</p>
-              <span className="mt-3 block h-0.5 rounded-full bg-ink/10"><span className="block h-full w-[78%] rounded-full bg-lamp" /></span>
+              <span className="mt-3 block h-1 rounded-full bg-ink/10"><span className="block h-full w-[78%] rounded-full bg-lamp" /></span>
             </li>
             <li className="relative border-b border-border py-3 pl-3">
               <span className="absolute inset-y-3 left-0 w-0.5 rounded-full bg-ink" aria-hidden="true" />
@@ -62,9 +63,9 @@ export function StudioWindow() {
               <p className="mt-1 text-muted-foreground">Playing now</p>
             </li>
           </ol>
-          <div className="mt-5 flex items-center gap-2 rounded-full border border-border py-1 pl-4 pr-1 md:mt-auto">
-            <span className="flex-1 truncate text-[13px] text-ink/40">Ask for a change</span>
-            <span className="rounded-full bg-ink px-3 py-1.5 text-xs font-semibold text-card">Revise</span>
+          <div className="mt-5 flex items-center gap-2 rounded-md border border-input bg-card py-1 pl-3 pr-1 shadow-xs md:mt-auto">
+            <span className="flex-1 truncate text-[0.8125rem] text-ink/40">Ask for a change</span>
+            <span className="rounded-[6px] bg-ink px-2.5 py-1.5 text-xs font-medium text-card">Revise</span>
           </div>
         </aside>
       </div>

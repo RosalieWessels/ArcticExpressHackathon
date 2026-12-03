@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Check, ChevronDown, Loader2, Search, X } from "lucide-react";
+import { Check, ChevronDown, Loader2, Plus, Search, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { Button } from "@/components/ui/button";
 import { api, json, message } from "@/components/api";
 import { cn } from "@/lib/utils";
 import type { ResearchContext } from "@/types";
@@ -14,6 +16,7 @@ const editChips = [
   "Fade in each caption",
   "Show pictures of what I mention",
 ];
+const ease = [0.16, 1, 0.3, 1] as const;
 const revisionChips = ["Bigger captions", "Use shorter caption phrases", "Remove the opening label", "Show pictures of what I mention"];
 
 export interface DirectionInput {
@@ -90,14 +93,14 @@ export function DirectionPanel({ revising, styleName, credits, editCost, blocked
   }
 
   return (
-    <form onSubmit={submit} className="flex h-full flex-col gap-5">
+    <form onSubmit={submit} className="flex h-full flex-col gap-4">
       <div>
-        <div className="flex items-baseline justify-between gap-3">
+        <div className="flex min-h-7 items-center justify-between gap-3">
           <label htmlFor="studio-prompt" className="text-sm font-semibold">
             {revising ? `What should change in version ${revising}?` : "Describe your video"}
           </label>
           {revising && (
-            <button type="button" onClick={onCancelRevision} className="text-xs text-muted-foreground hover:text-ink">Cancel</button>
+            <button type="button" onClick={onCancelRevision} className="rounded-sm px-1.5 py-0.5 text-[0.8125rem] text-muted-foreground hover:bg-secondary hover:text-ink">Cancel</button>
           )}
         </div>
         <textarea
@@ -110,13 +113,13 @@ export function DirectionPanel({ revising, styleName, credits, editCost, blocked
           placeholder={revising
             ? "For example: make the captions bigger and use a soft fade."
             : "For example: match my references, make the captions white, and highlight the spoken word in yellow."}
-          className="mt-2 w-full resize-none rounded-xl border border-input bg-white/70 px-3.5 py-3 text-[0.95rem] leading-relaxed text-ink placeholder:text-ink/40 focus:border-ink/40 focus:outline-none"
+          className="studio-field mt-1.5 resize-none px-3 py-2.5 leading-relaxed"
         />
-        <ul className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Add to the description">
+        <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Add to the description">
           {(revising ? revisionChips : editChips).map((chip) => (
             <li key={chip}>
-              <button type="button" onClick={() => addChip(chip)} className="rounded-full border border-input px-2.5 py-1 text-xs text-ink/75 transition-colors hover:border-ink/40 hover:bg-ink/[0.05] hover:text-ink">
-                {chip}
+              <button type="button" onClick={() => addChip(chip)} className="flex min-h-7 items-center gap-1 rounded-sm border border-border bg-card px-2 text-[0.8125rem] text-muted-foreground transition-colors hover:border-input hover:bg-secondary hover:text-ink">
+                <Plus size={12} aria-hidden="true" className="opacity-60" />{chip}
               </button>
             </li>
           ))}
@@ -124,29 +127,44 @@ export function DirectionPanel({ revising, styleName, credits, editCost, blocked
       </div>
 
       {!revising && (
-        <div className="border-t border-border pt-4">
-          <button type="button" onClick={() => setShowScript((value) => !value)} aria-expanded={showScript} className="flex w-full items-center justify-between text-sm font-semibold">
-            Script <span className="flex items-center gap-1 text-xs font-normal text-muted-foreground">{script.trim() ? "Added" : "Optional"}<ChevronDown size={14} className={cn("transition-transform", showScript && "rotate-180")} aria-hidden="true" /></span>
+        <div className="border-t border-border pt-3">
+          <button type="button" onClick={() => setShowScript((value) => !value)} aria-expanded={showScript} className="-mx-1.5 flex min-h-9 w-[calc(100%+0.75rem)] items-center justify-between rounded-md px-1.5 text-sm font-semibold transition-colors hover:bg-muted/70">
+            Script
+            <span className="flex items-center gap-2 font-normal">
+              <span className={cn("rounded-sm px-1.5 py-px text-xs", script.trim() ? "bg-aurora/10 text-aurora" : "bg-muted text-muted-foreground")}>{script.trim() ? "Added" : "Optional"}</span>
+              <ChevronDown size={15} className={cn("text-muted-foreground transition-transform duration-200", showScript && "rotate-180")} aria-hidden="true" />
+            </span>
           </button>
-          {showScript && (
-            <textarea
-              value={script}
-              onChange={(event) => setScript(event.target.value)}
-              rows={4}
-              maxLength={10000}
-              aria-label="Script"
-              placeholder="Paste what you say, so captions and cuts follow it exactly."
-              className="mt-2 w-full resize-y rounded-xl border border-input bg-white/70 px-3.5 py-3 text-sm leading-relaxed text-ink placeholder:text-ink/40 focus:border-ink/40 focus:outline-none"
-            />
-          )}
+          <AnimatePresence initial={false}>
+            {showScript && (
+              <motion.div
+                key="script"
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: "auto", opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{ duration: 0.22, ease }}
+                className="-mx-1 overflow-hidden px-1"
+              >
+                <textarea
+                  value={script}
+                  onChange={(event) => setScript(event.target.value)}
+                  rows={4}
+                  maxLength={10000}
+                  aria-label="Script"
+                  placeholder="Paste what you say, so captions and cuts follow it exactly."
+                  className="studio-field mb-1 mt-2 resize-y px-3 py-2.5 leading-relaxed"
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       )}
 
       {!revising && (
-        <div className="border-t border-border pt-4">
+        <div className="border-t border-border pt-3">
           <p className="text-sm font-semibold">Research</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">Find sources so facts in the video are backed up. Search by Keenable.</p>
-          <div className="mt-2 flex items-center gap-2 rounded-full border border-input bg-white/70 py-1 pl-3.5 pr-1 focus-within:border-ink/40">
+          <p className="mt-0.5 text-[0.8125rem] text-muted-foreground">Find sources so facts in the video are backed up. Search by Keenable.</p>
+          <div className="studio-field mt-2 flex h-9 items-center gap-2 pl-2.5 pr-1">
             <Search size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
             <input
               value={topic}
@@ -155,35 +173,35 @@ export function DirectionPanel({ revising, styleName, credits, editCost, blocked
               maxLength={300}
               aria-label="Research topic"
               placeholder="Topic, e.g. GitHub Student Pack"
-              className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-ink placeholder:text-ink/40 focus:outline-none"
+              className="min-w-0 flex-1 bg-transparent py-1 text-sm text-ink focus:outline-none"
             />
-            <button type="button" onClick={search} disabled={searching || !topic.trim()} className="rounded-full bg-ink/[0.08] px-3 py-1.5 text-xs font-semibold hover:bg-ink/15 disabled:opacity-40">
+            <button type="button" onClick={search} disabled={searching || !topic.trim()} className="grid h-7 min-w-12 place-items-center rounded-[6px] bg-secondary px-2.5 text-[0.8125rem] font-medium text-ink transition-colors hover:bg-[#e6e0d4] disabled:opacity-40">
               {searching ? <Loader2 size={13} className="animate-spin" aria-label="Searching" /> : "Find"}
             </button>
           </div>
-          {researchError && <p role="alert" className="mt-2 text-xs text-destructive">{researchError}</p>}
+          {researchError && <p role="alert" className="mt-2 text-[0.8125rem] text-destructive">{researchError}</p>}
           {research && (
-            <ul className="mt-2">
-              {research.sources.map((source) => {
+            <ul className="-mx-1.5 mt-2">
+              {research.sources.map((source, index) => {
                 const on = picked.has(source.url);
                 return (
-                  <li key={source.url} className="border-t border-border first:border-t-0">
+                  <motion.li key={source.url} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2, delay: Math.min(index, 6) * 0.03, ease }}>
                     <button
                       type="button"
                       onClick={() => setPicked((current) => { const next = new Set(current); if (on) next.delete(source.url); else next.add(source.url); return next; })}
                       aria-pressed={on}
-                      className="flex w-full items-start gap-2.5 py-2 text-left"
+                      className="flex w-full items-start gap-2.5 rounded-md px-1.5 py-1.5 text-left transition-colors hover:bg-muted/70"
                     >
-                      <span className={cn("mt-0.5 grid size-4 shrink-0 place-items-center rounded border", on ? "border-aurora bg-aurora text-night" : "border-ink/30")}>
+                      <span className={cn("mt-0.5 grid size-4 shrink-0 place-items-center rounded-[4px] border transition-colors", on ? "border-cobalt bg-cobalt text-white" : "border-input bg-card")}>
                         {on && <Check size={11} strokeWidth={3} />}
                       </span>
                       <span title={source.title} className={cn("line-clamp-2 text-sm leading-snug", on ? "text-ink" : "text-muted-foreground")}>{source.title}</span>
                     </button>
-                  </li>
+                  </motion.li>
                 );
               })}
-              <li className="pt-1">
-                <button type="button" onClick={() => { setResearch(undefined); setPicked(new Set()); }} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-ink">
+              <li className="px-1.5 pt-1">
+                <button type="button" onClick={() => { setResearch(undefined); setPicked(new Set()); }} className="flex items-center gap-1 rounded-sm py-0.5 text-[0.8125rem] text-muted-foreground hover:text-ink">
                   <X size={12} aria-hidden="true" />Clear sources
                 </button>
               </li>
@@ -192,11 +210,11 @@ export function DirectionPanel({ revising, styleName, credits, editCost, blocked
         </div>
       )}
 
-      <div className="mt-auto border-t border-border pt-4">
-        <dl className="flex flex-col gap-1.5 text-sm">
-          <div className="flex justify-between"><dt className="text-muted-foreground">Style</dt><dd className="truncate text-right">{styleName ?? "From your description"}</dd></div>
+      <div className="mt-auto pt-2">
+        <dl className="divide-y divide-border rounded-lg border border-border bg-[#fbfaf7] text-sm">
+          <div className="flex min-h-9 items-center justify-between gap-3 px-3"><dt className="text-muted-foreground">Style</dt><dd className="truncate text-right font-medium">{styleName ?? "From your description"}</dd></div>
           {styleLibrary && (
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex min-h-9 items-center justify-between gap-3 px-3">
               <dt className="text-muted-foreground">Style library</dt>
               <dd>
                 {styleLibrary.count > 0 ? (
@@ -207,29 +225,29 @@ export function DirectionPanel({ revising, styleName, credits, editCost, blocked
                     onClick={() => styleLibrary.onToggle(!styleLibrary.enabled)}
                     className="flex items-center gap-2 text-sm"
                   >
-                    <span className="tabular-nums text-ink/75">Match {styleLibrary.count}</span>
-                    <span className={cn("relative h-5 w-9 rounded-full transition-colors", styleLibrary.enabled ? "bg-aurora" : "bg-ink/20")}>
-                      <span className={cn("absolute top-0.5 size-4 rounded-full bg-white transition-[left]", styleLibrary.enabled ? "left-[18px]" : "left-0.5")} />
+                    <span className="tabular-nums text-muted-foreground">Match {styleLibrary.count}</span>
+                    <span className={cn("relative h-5 w-9 rounded-full transition-colors", styleLibrary.enabled ? "bg-aurora" : "bg-input")}>
+                      <span className={cn("absolute top-0.5 size-4 rounded-full bg-white shadow-[0_1px_2px_rgb(23_20_15/0.25)] transition-[left] duration-200", styleLibrary.enabled ? "left-[18px]" : "left-0.5")} />
                     </span>
                   </button>
                 ) : (
-                  <a href="/library" className="text-sm text-ink/75 underline underline-offset-4 hover:text-ink">Add references</a>
+                  <a href="/library" className="text-sm font-medium text-cobalt underline decoration-cobalt/30 underline-offset-4 hover:decoration-cobalt">Add references</a>
                 )}
               </dd>
             </div>
           )}
-          <div className="flex justify-between"><dt className="text-muted-foreground">Cost</dt><dd className="tabular-nums">{editCost ?? "…"} credits</dd></div>
-          <div className="flex justify-between"><dt className="text-muted-foreground">Balance</dt><dd className={cn("tabular-nums", short && "text-ochre")}>{credits ?? "…"} credits</dd></div>
+          <div className="flex min-h-9 items-center justify-between gap-3 px-3"><dt className="text-muted-foreground">Cost</dt><dd className="text-muted-foreground"><span className="font-medium tabular-nums text-ochre">{editCost ?? "…"}</span> credits</dd></div>
+          <div className="flex min-h-9 items-center justify-between gap-3 px-3"><dt className="text-muted-foreground">Balance</dt><dd className="text-muted-foreground"><span className={cn("font-medium tabular-nums", short ? "text-destructive" : "text-ochre")}>{credits ?? "…"}</span> credits</dd></div>
         </dl>
-        <button
+        <Button
           type="submit"
           disabled={submitting || Boolean(blockedReason) || short || !prompt.trim()}
-          className="mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-ink px-4 py-3 text-sm font-semibold text-card transition-colors hover:bg-[#3a3128] disabled:cursor-not-allowed disabled:opacity-40"
+          className="mt-3 min-h-10 w-full"
         >
           {submitting && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}
           {revising ? `Queue revision of version ${revising}` : "Start edit"}
-        </button>
-        <p className="mt-2 min-h-4 text-center text-xs text-muted-foreground">
+        </Button>
+        <p className="mt-2 min-h-4 text-center text-[0.8125rem] text-muted-foreground">
           {blockedReason ?? (short ? "Not enough credits. Add a pack on the Projects page." : "Credits come back if the edit fails.")}
         </p>
       </div>

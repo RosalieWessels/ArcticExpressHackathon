@@ -3,8 +3,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Loader2, X } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { Film, Loader2, X } from "lucide-react";
 import { api, json, message } from "@/components/api";
+import { PageHeader } from "@/components/home/page-header";
+import { buttonVariants, Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ClipGrid, maxClipsPerImport, RoleFilterTabs, roleOf, type RoleFilter } from "./clip-grid";
 import type { ContentLibraryItem, FootageRole, Project, VideoAsset } from "@/types";
 
@@ -19,6 +23,7 @@ export function ContentLibrary() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
+  const reduce = useReducedMotion();
 
   useEffect(() => {
     api<ContentLibraryItem[]>("/api/content").then(setItems).catch((failure) => { setItems([]); setError(message(failure)); });
@@ -68,29 +73,43 @@ export function ContentLibrary() {
 
   return (
     <div className="mx-auto max-w-6xl pb-28">
-      <h1 className="font-display text-[clamp(2rem,4vw,3rem)] leading-[1.05]">Content library</h1>
-      <p className="mt-3 max-w-[52ch] text-lg text-muted-foreground">
-        Every clip and B-roll you&rsquo;ve uploaded, from all your projects. Select clips to start a new project with them.
-      </p>
+      <PageHeader
+        title="Content library"
+        description={<>Every clip and B-roll you&rsquo;ve uploaded, from all your projects. Select clips to start a new project with them.</>}
+      />
 
       {items && items.length > 0 && (
-        <div className="mt-8"><RoleFilterTabs items={items} value={filter} onChange={setFilter} /></div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <RoleFilterTabs items={items} value={filter} onChange={setFilter} />
+          <p className="text-[0.8125rem] text-muted-foreground">Hover a clip to preview it.</p>
+        </div>
       )}
 
-      {error && <p role="alert" className="mt-4 text-sm text-destructive">{error}</p>}
+      {error && <p role="alert" className="error mt-4">{error}</p>}
 
       <div className="mt-5">
-        {!items && <p className="text-sm text-muted-foreground">Loading your clips…</p>}
+        {!items && (
+          <div>
+            <p className="sr-only" role="status">Loading your clips…</p>
+            <div aria-hidden="true" className="grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))]">
+              {[0, 1, 2, 3, 4].map((index) => (
+                <div key={index}><Skeleton className="aspect-[4/5] rounded-lg" /><Skeleton className="mt-2 h-4 w-3/4" /></div>
+              ))}
+            </div>
+          </div>
+        )}
         {items && !items.length && !error && (
-          <div className="rounded-2xl border border-dashed border-foreground/25 px-6 py-12 text-center">
-            <p className="font-semibold">No clips yet</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Clips and B-roll you upload to any project show up here. <Link href="/projects" className="underline underline-offset-2 hover:text-foreground">Open a project</Link>
-            </p>
+          <div className="surface flex flex-col items-center px-6 py-14 text-center">
+            <span className="grid size-11 place-items-center rounded-md border border-border bg-[#f7f4ee] text-muted-foreground" aria-hidden="true">
+              <Film size={20} />
+            </span>
+            <p className="mt-4 text-[1.0625rem] font-semibold tracking-tight">No clips yet</p>
+            <p className="mt-1 text-sm text-muted-foreground">Clips and B-roll you upload to any project show up here.</p>
+            <Link href="/projects" className={buttonVariants({ className: "mt-5" })}>Open a project</Link>
           </div>
         )}
         {items && items.length > 0 && !shown.length && (
-          <p className="text-sm text-muted-foreground">Nothing marked as {filter === "broll" ? "B-roll" : "a clip"} yet.</p>
+          <p className="surface px-6 py-10 text-center text-sm text-muted-foreground">Nothing marked as {filter === "broll" ? "B-roll" : "a clip"} yet.</p>
         )}
         <ClipGrid
           items={shown}
@@ -100,7 +119,7 @@ export function ContentLibrary() {
             <button
               type="button"
               onClick={() => void changeRole(item, roleOf(item) === "broll" ? "clip" : "broll")}
-              className="mt-0.5 self-start text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+              className="mt-1 self-start rounded-sm text-[0.8125rem] text-cobalt underline-offset-2 hover:underline"
             >
               {roleOf(item) === "broll" ? "Mark as clip" : "Mark as B-roll"}
             </button>
@@ -108,28 +127,35 @@ export function ContentLibrary() {
         />
       </div>
 
-      {selected.size > 0 && (
-        <form
-          onSubmit={startProject}
-          className="fixed inset-x-3 bottom-4 z-50 mx-auto flex max-w-2xl flex-wrap items-center gap-2 rounded-2xl border border-border bg-card p-2.5 pl-4 shadow-[0_24px_60px_-30px_rgb(29_25_21/0.5)] sm:flex-nowrap"
-        >
-          <span className="shrink-0 text-sm font-semibold tabular-nums">{selected.size} selected</span>
-          <button type="button" onClick={() => setSelected(new Set())} aria-label="Clear selection" className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground">
-            <X size={15} />
-          </button>
-          <input
-            name="title"
-            required
-            maxLength={120}
-            aria-label="New project name"
-            placeholder="Name the new project"
-            className="min-w-0 flex-1 rounded-full border border-input bg-background px-3.5 py-1.5 text-sm placeholder:text-muted-foreground focus:border-foreground/50 focus:outline-none"
-          />
-          <button type="submit" disabled={creating} className="flex shrink-0 items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-sm font-semibold text-primary-foreground disabled:opacity-50">
-            {creating && <Loader2 size={13} className="animate-spin" aria-hidden="true" />}Start project
-          </button>
-        </form>
-      )}
+      <AnimatePresence>
+        {selected.size > 0 && (
+          <motion.form
+            key="start-project"
+            onSubmit={startProject}
+            initial={reduce ? false : { opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reduce ? undefined : { opacity: 0, y: 16 }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            className="fixed inset-x-3 bottom-4 z-50 mx-auto flex max-w-2xl flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-2 pl-3.5 shadow-raised sm:flex-nowrap"
+          >
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-sm bg-cobalt/[0.08] px-2 py-1 text-[0.8125rem] font-medium tabular-nums text-cobalt">{selected.size} selected</span>
+            <button type="button" onClick={() => setSelected(new Set())} aria-label="Clear selection" className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground">
+              <X size={15} />
+            </button>
+            <input
+              name="title"
+              required
+              maxLength={120}
+              aria-label="New project name"
+              placeholder="Name the new project"
+              className="h-10 min-w-0 flex-1 rounded-md border border-input bg-card px-3 text-sm shadow-xs transition-[border-color,box-shadow] placeholder:text-[#a39a8b] hover:border-[#c9bfad] focus-visible:border-cobalt focus-visible:shadow-[var(--shadow-xs),var(--shadow-focus)] focus-visible:outline-none!"
+            />
+            <Button type="submit" disabled={creating} className="min-h-10 shrink-0">
+              {creating && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}Start project
+            </Button>
+          </motion.form>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

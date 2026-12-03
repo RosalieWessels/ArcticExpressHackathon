@@ -1,13 +1,20 @@
 import type { Metadata } from "next";
-import { Archivo, Marcellus } from "next/font/google";
+import { Geist, Geist_Mono, Marcellus } from "next/font/google";
 import { PageShell } from "@/components/page-shell";
 import { SiteHeader } from "@/components/site-header";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
 
-const archivo = Archivo({
+// Interface face: a precise, neutral grotesk with tabular figures, so the classical display type can carry the character.
+const geist = Geist({
   subsets: ["latin"],
-  axes: ["wdth"],
-  variable: "--font-archivo",
+  variable: "--font-geist",
+  display: "swap",
+});
+
+const geistMono = Geist_Mono({
+  subsets: ["latin"],
+  variable: "--font-geist-mono",
   display: "swap",
 });
 
@@ -26,15 +33,17 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${archivo.variable} ${marcellus.variable}`} suppressHydrationWarning>
+    <html lang="en" className={`${geist.variable} ${geistMono.variable} ${marcellus.variable}`} suppressHydrationWarning>
       <head>
         {/* Entrance animations only hide content once JavaScript is running (see components/reveal.tsx). */}
         <script dangerouslySetInnerHTML={{ __html: "document.documentElement.classList.add('reveal-ready')" }} />
       </head>
       <body>
         <a href="#main" className="skip-link">Skip to content</a>
-        <SiteHeader />
-        <PageShell>{children}</PageShell>
+        <TooltipProvider delayDuration={300}>
+          <SiteHeader />
+          <PageShell>{children}</PageShell>
+        </TooltipProvider>
       </body>
     </html>
   );

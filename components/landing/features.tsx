@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Search } from "lucide-react";
-import { Reveal } from "@/components/reveal";
 import { cn } from "@/lib/utils";
 
 type Feature = { title: string; body: string; demo: (active: boolean) => ReactNode };
@@ -54,12 +53,10 @@ export function Features() {
 
   return (
     <section id="features" className="border-y border-border bg-card">
-      <div className="mx-auto max-w-6xl px-5 py-14 sm:py-20">
-        <Reveal as="h2" className="max-w-[20ch] font-display text-[clamp(2rem,4.4vw,3.5rem)] leading-[1.02] tracking-[-0.005em]">
-          What the studio handles for you
-        </Reveal>
+      <div className="mx-auto max-w-6xl px-5 py-16 sm:py-24">
+        <h2 className="landing-h2 max-w-[20ch]">What the studio handles for you</h2>
 
-        <div className="mt-8 grid grid-cols-1 gap-8 md:mt-2 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] md:gap-16">
+        <div className="mt-6 grid grid-cols-1 gap-8 md:mt-2 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] md:gap-16">
           <ol className="min-w-0">
             {features.map((feature, index) => (
               <li
@@ -67,38 +64,38 @@ export function Features() {
                 ref={(element) => { items.current[index] = element; }}
                 data-index={index}
                 className={cn(
-                  "flex flex-col justify-center py-8 transition-opacity duration-300 md:min-h-[44vh] md:py-0",
-                  active === index ? "md:opacity-100" : "md:opacity-35",
+                  "flex flex-col justify-center border-t border-border py-8 transition-opacity duration-300 first:border-t-0 md:min-h-[44vh] md:border-t-0 md:py-0",
+                  active === index ? "md:opacity-100" : "md:opacity-40",
                 )}
               >
-                <Reveal>
-                  <h3 className="font-display text-[1.65rem] leading-tight tracking-[-0.005em]">{feature.title}</h3>
-                  <p className="mt-3 max-w-[40ch] text-lg leading-relaxed text-muted-foreground">{feature.body}</p>
-                </Reveal>
+                <div className="md:border-l-2 md:pl-6 md:transition-colors md:duration-300" style={{ borderColor: active === index ? "var(--gilt)" : "var(--border)" }}>
+                  <h3 className="text-[1.375rem] font-semibold leading-snug tracking-[-0.02em]">{feature.title}</h3>
+                  <p className="mt-2.5 max-w-[44ch] text-[1.0625rem] leading-relaxed text-muted-foreground">{feature.body}</p>
+                </div>
                 {/* On small screens each demo sits under its text. */}
-                <Reveal variant="rise" delay={120} className="mt-6 md:hidden" aria-hidden="true">
+                <div className="mt-6 md:hidden" aria-hidden="true">
                   <DemoFrame>{feature.demo(true)}</DemoFrame>
-                </Reveal>
+                </div>
               </li>
             ))}
           </ol>
 
           <div className="relative hidden md:block" aria-hidden="true">
             <div className="sticky top-[calc(50vh-10.5rem)] h-[21rem]">
-              <Reveal variant="rise" className="relative h-full">
+              <div className="relative h-full">
                 {features.map((feature, index) => (
                   <div
                     key={feature.title}
                     className={cn(
-                      "absolute inset-0 transition-[opacity,transform,filter] duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]",
+                      "absolute inset-0 transition-[opacity,transform] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]",
                       active === index ? "opacity-100" : "pointer-events-none opacity-0",
-                      active !== index && (index < active ? "-translate-y-4 blur-sm" : "translate-y-4 blur-sm"),
+                      active !== index && (index < active ? "-translate-y-3" : "translate-y-3"),
                     )}
                   >
                     <DemoFrame>{feature.demo(active === index)}</DemoFrame>
                   </div>
                 ))}
-              </Reveal>
+              </div>
             </div>
           </div>
         </div>
@@ -108,20 +105,20 @@ export function Features() {
 }
 
 function DemoFrame({ children }: { children: ReactNode }) {
-  return <div className="flex h-full min-h-[18rem] flex-col justify-center rounded-[22px] bg-snow p-5 sm:p-8">{children}</div>;
+  return <div className="flex h-full min-h-[18rem] flex-col justify-center rounded-2xl border border-border bg-background p-5 shadow-[inset_0_1px_2px_rgb(23_20_15/0.04)] sm:p-8">{children}</div>;
 }
 
 function StyleDemo() {
   return (
-    <div className="mx-auto flex w-full max-w-md gap-5 rounded-2xl border border-border bg-card p-5">
+    <div className="mx-auto flex w-full max-w-md gap-5 rounded-xl border border-border bg-card p-5 shadow-card">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/media/swe-edited-10-5.jpg" alt="" className="h-40 w-[90px] shrink-0 rounded-xl object-cover" />
+      <img src="/media/swe-edited-10-5.jpg" alt="" className="h-40 w-[90px] shrink-0 rounded-lg object-cover" />
       <div className="min-w-0">
         <p className="text-sm text-muted-foreground">Style</p>
-        <p className="mt-0.5 font-display text-xl">Roadmap explainer</p>
+        <p className="mt-0.5 text-lg font-semibold tracking-tight">Roadmap explainer</p>
         <ul className="mt-3 flex flex-wrap gap-1.5 text-sm">
           {["Keyword captions", "B-roll cutaways", "Progress roadmap", "Tool cards"].map((trait) => (
-            <li key={trait} className="rounded-full border border-border px-2.5 py-0.5">{trait}</li>
+            <li key={trait} className="rounded-sm bg-muted px-2 py-0.5 text-[0.8125rem] text-foreground/80">{trait}</li>
           ))}
         </ul>
         <p className="mt-4 text-sm text-muted-foreground">Learned from 3 of her reels</p>
@@ -135,15 +132,15 @@ function ResearchDemo() {
   const sources = ["GitHub Student Developer Pack", "GitHub Student Developer Pack: How to Get It and What's Free in 2026", "Student-Dev-Perks: free tools for school emails"];
   return (
     <div className="mx-auto w-full max-w-md">
-      <div className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-3">
-        <Search size={17} className="text-muted-foreground" />
+      <div className="flex h-10 items-center gap-2 rounded-md border border-input bg-card px-3 text-sm shadow-xs">
+        <Search size={16} className="text-muted-foreground" />
         <span>Free tools with a student email</span>
       </div>
       <ul className="mt-4 flex flex-col gap-2">
         {sources.map((source) => (
-          <li key={source} className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-sm">
+          <li key={source} className="flex items-center justify-between gap-3 rounded-md border border-border bg-card px-3.5 py-2.5 text-sm shadow-xs">
             <span className="font-medium">{source}</span>
-            <Check size={16} className="shrink-0 text-cobalt" />
+            <Check size={16} className="shrink-0 text-aurora" />
           </li>
         ))}
       </ul>
@@ -177,10 +174,10 @@ function ProgressDemo({ active }: { active: boolean }) {
 
   const done = current >= steps.length;
   return (
-    <div className="mx-auto w-full max-w-md rounded-2xl border border-border bg-card p-6">
+    <div className="mx-auto w-full max-w-md rounded-xl border border-border bg-card p-6 shadow-card">
       <p className="flex justify-between font-semibold">
         <span>Version 1</span>
-        <span className="tabular-nums text-muted-foreground">{done ? "Ready" : `${Math.round(((current + 1) / (steps.length + 1)) * 100)}%`}</span>
+        <span className={cn("text-sm tabular-nums", done ? "text-aurora" : "text-ochre")}>{done ? "Ready" : `${Math.round(((current + 1) / (steps.length + 1)) * 100)}%`}</span>
       </p>
       <ol className="mt-5 flex flex-col gap-3">
         {steps.map((step, index) => {
@@ -196,7 +193,7 @@ function ProgressDemo({ active }: { active: boolean }) {
                 )}
               >
                 {state === "done" && <Check size={12} strokeWidth={3} />}
-                {state === "now" && <span className="size-1.5 animate-pulse rounded-full bg-[#b9771a]" />}
+                {state === "now" && <span className="size-1.5 animate-pulse rounded-full bg-ochre" />}
               </span>
               {step}
             </li>
@@ -210,7 +207,7 @@ function ProgressDemo({ active }: { active: boolean }) {
 function ReviseDemo() {
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-3 text-sm">
-      <div className="flex items-center gap-4 rounded-2xl border border-border bg-card p-3">
+      <div className="flex items-center gap-4 rounded-xl border border-border bg-card p-3 shadow-card">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/media/swe-edited-6.jpg" alt="" className="h-24 w-[54px] shrink-0 rounded-lg object-cover" />
         <div className="flex-1">
@@ -218,8 +215,8 @@ function ReviseDemo() {
           <p className="mt-1 text-muted-foreground">Ready to watch</p>
         </div>
       </div>
-      <p className="ml-10 rounded-2xl rounded-br-sm bg-ink px-4 py-3 text-white">Add the hackathon clip when I mention projects, and slow the roadmap down.</p>
-      <div className="flex items-center gap-4 rounded-2xl border border-border bg-card p-3">
+      <p className="ml-10 rounded-xl rounded-br-sm bg-ink px-4 py-3 text-white">Add the hackathon clip when I mention projects, and slow the roadmap down.</p>
+      <div className="flex items-center gap-4 rounded-xl border border-border bg-card p-3 shadow-card">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/media/swe-edited-28-5.jpg" alt="" className="h-24 w-[54px] shrink-0 rounded-lg object-cover" />
         <div className="flex-1">
@@ -233,7 +230,7 @@ function ReviseDemo() {
 
 function AgentDemo() {
   return (
-    <div className="mx-auto w-full max-w-md overflow-hidden rounded-2xl bg-night text-[0.82rem] leading-relaxed text-white/85">
+    <div className="mx-auto w-full max-w-md overflow-hidden rounded-xl bg-night shadow-raised text-[0.82rem] leading-relaxed text-white/85">
       <p className="border-b border-white/10 px-4 py-2.5 text-xs text-white/50">MCP server</p>
       <pre className="overflow-x-auto px-4 py-4 font-mono">
 {`url  https://your-studio/api/mcp

@@ -79,7 +79,7 @@ function Controls({ playing, time, toggle, tone, label }: {
         onClick={toggle}
         aria-label={playing ? `Pause ${label}` : `Play ${label}`}
         className={cn(
-          "grid size-8 shrink-0 place-items-center rounded-full transition-colors",
+          "grid size-9 shrink-0 place-items-center rounded-md transition-colors",
           dark ? "bg-white/90 text-ink hover:bg-white" : "bg-ink text-white hover:bg-[#3a3128]",
         )}
       >
@@ -91,7 +91,7 @@ function Controls({ playing, time, toggle, tone, label }: {
           style={{ width: `${time.duration ? (time.current / time.duration) * 100 : 0}%` }}
         />
       </span>
-      <span className={cn("font-mono text-xs tabular-nums", dark ? "text-white/75" : "text-muted-foreground")}>
+      <span className={cn("text-xs tabular-nums", dark ? "text-white/75" : "text-muted-foreground")}>
         {clock(time.current)} / {clock(time.duration)}
       </span>
     </div>
