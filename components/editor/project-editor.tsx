@@ -55,7 +55,7 @@ export function ProjectEditor({ projectId }: { projectId: string }) {
     const file = fields.get("file");
     if (!(file instanceof File) || !file.size) return;
     void action(async () => {
-      if (file.size > 32 * 1024 * 1024) throw new Error("Mock uploads are limited to 32 MiB.");
+      if (file.size > 2 * 1024 * 1024 * 1024) throw new Error("Videos can be up to 2 GB.");
       const type = file.type || (/\.mov$/i.test(file.name) ? "video/quicktime" : "video/mp4");
       const ticket = await api<{ uploadUrl: string; headers: Record<string, string> }>("/api/uploads", json({
         projectId, filename: file.name, contentType: type, kind: fields.get("kind"),
