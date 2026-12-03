@@ -47,7 +47,8 @@ The V0 sold a single hard-coded 20-credit pack, had no history, and only accepte
   - Demo-mode API, MCP and dashboard work.
   - A real Creem test purchase completed, and credits were granted once.
   - A test script with Creem's API faked passed for both signature formats, replays, wrong product or mode, read-back, and partial, full and discounted refunds. That script isn't in the repo yet.
-- **Not verified:** real webhook delivery from Creem, since no public URL was registered.
+  - **Real webhook delivery:** a test-mode refund of that order through Creem's API (`POST /v1/refunds`) made Creem send `refund.created` through the tunnel. The app removed the 20 credits within 5 seconds, with Creem refund ID `ref_6Su14waPM7u3nhx3zmIIbf`.
+  - Signed requests in both signature formats are accepted through the tunnel with the real secret. Unsigned requests get 401.
 
 ## Setup outside the repo
 
@@ -59,7 +60,12 @@ The V0 sold a single hard-coded 20-credit pack, had no history, and only accepte
   - `CREEM_WEBHOOK_SECRET` (optional).
   - `CREEM_CURRENCY` (optional, used by setup, default EUR).
   - `CREEM_PRODUCT_ID` was removed.
-- No webhook is registered yet.
+- **Webhook** "Creator Studio local (tunnel)", `wh_test_1ARYJpxeX68yOE2RlDt95C`, subscribed to all 19 event types.
+  - It points to a Cloudflare quick tunnel on Sangeeths' laptop: `cloudflared tunnel --no-autoupdate --url http://127.0.0.1:3000`, then `https://<random>.trycloudflare.com/api/webhooks/creem`.
+  - The tunnel address changes every time `cloudflared` restarts. Update it in Creem under Einstellungen → Webhooks → Bearbeiten.
+  - While the tunnel runs, the dev server is public. Stop it when you're not demoing.
+- `CREEM_WEBHOOK_SECRET` (`whsec_…`) belongs to that webhook. Ask Sangeeths for it privately.
+- Teammates' local servers don't receive webhooks; payments still confirm through the read-back. For your own webhook, start your own tunnel and add a second webhook in Creem.
 
 ## Decisions and trade-offs
 
@@ -71,7 +77,7 @@ The V0 sold a single hard-coded 20-credit pack, had no history, and only accepte
 
 ## Open issues and next steps
 
-- Register a webhook through a tunnel or `creem listen` and set `CREEM_WEBHOOK_SECRET` to test real delivery.
+- For a stable webhook address, deploy the app, or use a named Cloudflare tunnel instead of a quick tunnel.
 - Move balances, the ledger and checkouts to Firestore transactions (Oljen's area).
 - Stretch goals:
   - A monthly creator subscription with credits, plus a customer portal link (`POST /v1/customers/billing`).
@@ -84,5 +90,6 @@ The V0 sold a single hard-coded 20-credit pack, had no history, and only accepte
 - `store()` keeps state on `globalThis` across hot reloads. When you add a field to the store, also backfill it in `store()` (see `lib/projects/store.ts`).
 - In a Creem order, `amount` is the list price. With a discount the customer pays `amount_due` / `amount_paid`. Use those for refund maths.
 - `getCheckoutStatus` returns `credits` (the pack size) and `balance` (the account total). Don't merge them; that bug already happened once.
+- `POST /v1/refunds` takes `{ transaction_id }` (from `order.transaction`) and answers only `{ status: "pending" }`. The refund details arrive in the `refund.created` webhook.
 - The dashboard UI lives in Christian's area (`components/`, `app/globals.css`). Coordinate UI changes with him.
 - Creem's docs pages for endpoints were partly unreachable. The `creem` npm package source (`src/funcs`, `src/models/components`) is the reliable reference for paths and snake_case fields.
