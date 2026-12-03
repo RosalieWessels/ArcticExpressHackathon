@@ -7,7 +7,7 @@ import { ComparePlayer } from "./reel-player";
  */
 export function StudioWindow() {
   return (
-    <div className="overflow-hidden rounded-[18px] border border-white/10 bg-[#0c1530] text-white shadow-[0_50px_120px_-40px_rgb(6_14_36/0.9)]">
+    <div className="overflow-hidden rounded-[18px] border border-white/10 bg-night text-white">
       {/* Top bar */}
       <div className="flex items-center gap-3 border-b border-white/10 px-4 py-3 text-sm">
         <span className="flex items-center gap-1 text-white/55"><ChevronLeft size={16} aria-hidden="true" />Projects</span>

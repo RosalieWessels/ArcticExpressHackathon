@@ -20,16 +20,16 @@ export function BeforeAfter() {
   useFollower(edited, raw);
 
   return (
-    <section id="example" className="mx-auto max-w-6xl px-5 py-24 sm:py-32">
+    <section id="example" className="mx-auto max-w-6xl px-5 py-14 sm:py-20">
       <div className="grid items-center gap-14 md:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] md:gap-16">
         <div>
-          <Reveal as="h2" className="max-w-[16ch] font-wide text-[clamp(2rem,4.4vw,3.5rem)] font-[760] leading-[1.02] tracking-[-0.02em]">
+          <Reveal as="h2" className="max-w-[16ch] font-display text-[clamp(2rem,4.4vw,3.5rem)] leading-[1.02] tracking-[-0.005em]">
             Another creator, another style
           </Reveal>
           <Reveal as="p" delay={100} className="mt-5 max-w-[42ch] text-lg leading-relaxed text-muted-foreground">
             The same take can be cut many ways. This creator explains a software engineering roadmap, and her edit leans on B-roll and on-screen cards rather than logos and big captions.
           </Reveal>
-          <ul className="mt-9 flex flex-col">
+          <ul className="mt-6 flex flex-col">
             {changes.map((change, index) => (
               <Reveal as="li" key={change.title} delay={200 + index * 90} className="border-t border-border py-3.5 last:border-b">
                 <p className="font-semibold">{change.title}</p>

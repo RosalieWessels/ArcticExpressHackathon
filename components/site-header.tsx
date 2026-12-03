@@ -9,78 +9,42 @@ import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const homeLinks = [
+  { href: "#studio", label: "The studio" },
   { href: "#how", label: "How it works" },
-  { href: "#features", label: "Features" },
   { href: "#pricing", label: "Pricing" },
 ];
 
+/** Marketing header for the homepage only; app pages have their own sidebar (components/app-shell.tsx). */
 export function SiteHeader() {
   const pathname = usePathname();
-  const isHome = pathname === "/";
-  const [overSky, setOverSky] = useState(isHome);
   const [scrolled, setScrolled] = useState(false);
 
-  // On the homepage the header sits on the night sky until the hero scrolls past.
   useEffect(() => {
-    if (!isHome) {
-      setOverSky(false);
-      return;
-    }
-    const update = () => {
-      const hero = document.getElementById("hero");
-      // Switch to the light header once the bright horizon (bottom of the hero) reaches it.
-      const limit = hero ? hero.offsetHeight - 320 : 400;
-      setOverSky(window.scrollY < limit);
-      setScrolled(window.scrollY > 8);
-    };
+    const update = () => setScrolled(window.scrollY > 8);
     update();
     window.addEventListener("scroll", update, { passive: true });
-    window.addEventListener("resize", update);
-    return () => {
-      window.removeEventListener("scroll", update);
-      window.removeEventListener("resize", update);
-    };
-  }, [isHome]);
+    return () => window.removeEventListener("scroll", update);
+  }, []);
 
-  // App pages have their own sidebar (components/app-shell.tsx).
-  if (!isHome) return null;
+  if (pathname !== "/") return null;
 
   return (
-    <header
-      className={cn(
-        "fixed inset-x-0 top-0 z-50 transition-colors duration-300",
-        overSky
-          ? cn("on-night border-b text-white", scrolled ? "border-white/10 bg-night-deep/55 backdrop-blur-md" : "border-transparent")
-          : "border-b border-border/70 bg-snow/80 text-ink backdrop-blur-md",
-      )}
-    >
+    <header className={cn(
+      "fixed inset-x-0 top-0 z-50 border-b transition-colors duration-300",
+      scrolled ? "border-border/80 bg-background/85 backdrop-blur-md" : "border-transparent",
+    )}>
       <Reveal className="mx-auto flex h-[4.5rem] max-w-6xl items-center justify-between gap-4 px-5">
-        <Link href="/" aria-label="Atelier home" className="flex shrink-0 items-center text-[1.2rem]">
-          <Logo height={24} />
+        <Link href="/" aria-label="Atelier home" className="flex shrink-0 items-center text-[1.45rem]">
+          <Logo height={25} />
         </Link>
-        <nav
-          aria-label="Main navigation"
-          className={cn(
-            "hidden items-center gap-1 rounded-full border p-1 text-[0.94rem] md:flex",
-            overSky ? "border-white/15 bg-white/[0.07] backdrop-blur-md" : "border-border bg-card",
-          )}
-        >
-          {homeLinks.map((link) => {
-            return (
-              <Link
-                key={link.href}
-                href={link.href}
-                className={cn(
-                  "rounded-full px-4 py-1.5 transition-colors",
-                  overSky ? "text-white/80 hover:bg-white/10 hover:text-white" : "text-muted-foreground hover:bg-secondary hover:text-ink",
-                )}
-              >
-                {link.label}
-              </Link>
-            );
-          })}
+        <nav aria-label="Main navigation" className="hidden items-center gap-1 text-[0.95rem] md:flex">
+          {homeLinks.map((link) => (
+            <Link key={link.href} href={link.href} className="rounded-full px-4 py-1.5 text-muted-foreground transition-colors hover:text-foreground">
+              {link.label}
+            </Link>
+          ))}
         </nav>
-        <Link href="/dashboard" className={buttonVariants({ variant: overSky ? "snow" : "default" })}>Open studio</Link>
+        <Link href="/dashboard" className={buttonVariants()}>Open studio</Link>
       </Reveal>
     </header>
   );

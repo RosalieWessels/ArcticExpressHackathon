@@ -87,7 +87,7 @@ export function IdeasPanel() {
   return (
     <section aria-labelledby="ideas-title" className="flex flex-col rounded-[22px] border border-border bg-card p-6">
       <div className="flex items-baseline justify-between gap-3">
-        <h2 id="ideas-title" className="font-semiwide text-xl font-bold tracking-[-0.01em]">Ideas</h2>
+        <h2 id="ideas-title" className="font-display text-xl tracking-[-0.005em]">Ideas</h2>
         <span className="text-xs text-muted-foreground">Fresh stories by Keenable</span>
       </div>
       <p className="mt-1 text-muted-foreground">New stories in the niches you follow. Be first to make the video.</p>
@@ -132,13 +132,13 @@ export function IdeasPage() {
 
   return (
     <div className="mx-auto max-w-5xl">
-      <h1 className="font-wide text-[clamp(2rem,4vw,3rem)] font-[780] leading-[1.05] tracking-[-0.02em]">Ideas</h1>
+      <h1 className="font-display text-[clamp(2rem,4vw,3rem)] leading-[1.05] tracking-[-0.005em]">Ideas</h1>
       <p className="mt-3 max-w-[52ch] text-lg text-muted-foreground">Follow up to {maxNiches} niches. Atelier checks them for new stories and turns any of them into a video.</p>
 
       {error && <p role="alert" className="mt-6 flex items-center gap-2 text-sm text-destructive"><AlertCircle size={15} aria-hidden="true" />{error}</p>}
 
       <section aria-labelledby="niches-title" className="mt-8 rounded-[22px] border border-border bg-card p-6">
-        <h2 id="niches-title" className="font-semiwide text-lg font-bold">Your niches</h2>
+        <h2 id="niches-title" className="font-display text-lg">Your niches</h2>
         <ul className="mt-3">
           {niches.map((watch) => <NicheRow key={watch.id} watch={watch} onStatus={setStatus} onRemove={removeNiche} />)}
         </ul>
@@ -155,7 +155,7 @@ export function IdeasPage() {
 
       <section aria-labelledby="stories-title" className="mt-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="stories-title" className="font-semiwide text-lg font-bold">Stories</h2>
+          <h2 id="stories-title" className="font-display text-lg">Stories</h2>
           {niches.length > 1 && (
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by niche">
               {[{ id: undefined, niche: "All" }, ...niches].map((entry) => (
