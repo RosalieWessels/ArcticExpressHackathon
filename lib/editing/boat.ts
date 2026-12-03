@@ -96,7 +96,9 @@ export async function startBoatEditingJob(job: EditJob): Promise<string> {
   if (needsClaude && !styleApiKey) {
     throw new Error("Set ANTHROPIC_API_KEY to use creator instructions or references in a Boat edit.");
   }
-  for (const url of [...job.footageUrls, ...job.referenceVideoUrls, job.outputUploadUrl, job.callbackUrl]) requireRemoteUrl(url);
+  for (const url of [
+    ...job.footageUrls, ...job.referenceVideoUrls, ...Object.values(job.previewUploadUrls ?? {}), job.outputUploadUrl, job.callbackUrl,
+  ]) requireRemoteUrl(url);
   const api = boatClient();
   const sandboxId = await prepareSandbox(api);
   try {

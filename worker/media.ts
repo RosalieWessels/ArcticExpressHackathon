@@ -22,14 +22,14 @@ export async function downloadMedia(url: string, path: string, limits?: { timeou
   await pipeline(source, cap, destination);
 }
 
-export async function uploadMedia(url: string, path: string, method = "PUT", contentType?: string) {
+export async function uploadMedia(url: string, path: string, method = "PUT", contentType?: string, timeoutMs = transferTimeoutMs) {
   const body = await openAsBlob(path);
   const response = await fetch(url, {
     method,
     headers: contentType ? { "Content-Type": contentType } : undefined,
     body,
     redirect: "error",
-    signal: AbortSignal.timeout(transferTimeoutMs),
+    signal: AbortSignal.timeout(timeoutMs),
   }).catch(() => undefined);
   if (!response?.ok) throw new Error("Media upload failed.");
 }
