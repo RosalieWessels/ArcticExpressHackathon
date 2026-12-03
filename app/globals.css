@@ -436,3 +436,13 @@ small { font-size: 0.85rem; }
 .connect-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
 .connect-steps { list-style: decimal; padding-left: 1.3rem; display: grid; gap: 0.35rem; }
 .connect-claude code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; }
+
+/* Style library and reference links */
+.link-form { margin-top: 1.2rem; padding-top: 1.2rem; border-top: 1px solid var(--border); }
+.file-error { display: block; color: #ffd1c6; }
+.library-list > li { align-items: flex-start; }
+.library-actions { display: flex; align-items: center; gap: 0.75rem; flex: none; }
+.library-actions .back-link { margin: 0; background: none; border: 0; cursor: pointer; }
+.library-note { margin-top: 0.4rem; }
+.check-row { display: flex !important; align-items: center; gap: 0.5rem; }
+.check-row input { width: auto !important; min-height: 0 !important; }

@@ -124,7 +124,7 @@ Rules for every tool: return in a few seconds, start jobs and poll for anything 
 
 ## Instagram
 
-Use Instagram's official API with Instagram Login for the creator's **own** Business or Creator account. It returns their posts and media URLs. During the hackathon, the Meta app can stay in development mode with our test accounts added as testers. Do not scrape or download other people's reels: that breaks Instagram's terms and copies their content. For an outside style reference, the creator uploads a file they have rights to. Store Instagram tokens server-side only.
+Use Instagram's official API with Instagram Login for the creator's **own** Business or Creator account. It returns their posts and media URLs. During the hackathon, the Meta app can stay in development mode with our test accounts added as testers. Do not scrape or download other people's reels: that breaks Instagram's terms and copies their content. *(Update, Oljen: for the hackathon demo the style library does download public reels by link; see `2026-12-03-reference-links.md`.)* For an outside style reference, the creator uploads a file they have rights to. Store Instagram tokens server-side only.
 
 ## Brain B: the agent in the VM
 

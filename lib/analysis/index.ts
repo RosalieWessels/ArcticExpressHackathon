@@ -5,6 +5,7 @@ import type { z } from "zod";
 import { editorMode } from "@/lib/config";
 import { estimateCost, spendCredits } from "@/lib/creem/credits";
 import { AppError } from "@/lib/http";
+import { libraryId, listStyleLibrary } from "@/lib/library";
 import { getProject, requireProject } from "@/lib/projects";
 import { sampleObjectKey, store } from "@/lib/projects/store";
 import type { analyzeInput } from "@/lib/schemas";
@@ -26,16 +27,23 @@ const mockDelayMs = 1500;
 async function ownedAsset(user: User, assetId: string) {
   const asset = await store().getAsset(assetId);
   if (!asset) throw new AppError(404, "Asset not found.");
-  await requireProject(user, asset.projectId);
+  // Style library videos belong to the creator's account rather than a project.
+  if (asset.projectId !== libraryId(user.id)) await requireProject(user, asset.projectId);
   return asset;
 }
 
-/** Starts analysis of up to 10 ready videos in a project. Already analyzed videos are skipped and not charged. */
+/**
+ * Starts analysis of up to 10 ready videos from a project and the creator's style library, so Claude
+ * can learn a style from saved reels. Already analyzed videos are skipped and not charged.
+ */
 export async function startAnalysis(user: User, input: z.infer<typeof analyzeInput>) {
-  const { assets } = await getProject(user, input.projectId);
+  const [project, library] = await Promise.all([
+    input.projectId ? getProject(user, input.projectId) : undefined, listStyleLibrary(user),
+  ]);
+  const assets = [...(project?.assets ?? []), ...library];
   const chosen = [...new Set(input.assetIds)].map((assetId) => {
     const asset = assets.find((candidate) => candidate.id === assetId);
-    if (!asset) throw new AppError(404, `Asset ${assetId} is not in this project.`);
+    if (!asset) throw new AppError(404, `Asset ${assetId} is not in ${input.projectId ? "this project or " : ""}your style library.`);
     if (!asset.ready) throw new AppError(409, `Asset ${assetId} has not finished uploading.`);
     return asset;
   });
