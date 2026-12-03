@@ -22,7 +22,7 @@ Atelier is an artist's workshop, and the Creation of Adam is a direct picture of
 - **Ornaments** (`components/brand/ornaments.tsx`): `Meander` (Greek key band), `Column` (Ionic column) and `Laurel` (sprig), thin gold line SVGs using `currentColor`.
 - **Homepage:** `hero.tsx` is the painting itself: a full-screen crop of the Creation of Adam (`public/art/creation-hero.webp`) with the headline and buttons set in ink on the plaster sky, a light plaster wash behind the text, and a museum caption. The image and its hand labels ("You: the idea", "Atelier: the craft") share one wrapper that covers the screen and is shifted so the touch point (41.5% across, 73% down the image) stays centred; labels are positioned in image percentages so they stay on the hands at every width. Phones get a separate inset row of labels so nothing is clipped. `StudioShowcase` follows with a Greek key band and `StudioShowcase` (the studio window in a gilded frame). How it works uses Roman numerals on a gold track over a faint sheet of Leonardo's studies. `closing.tsx` is the School of Athens fading into the wall, with a plaque between two columns and a credits line for the paintings. `night-sky.tsx` and `horizon.tsx` were removed.
 - **Studio (light):** `studio.tsx`, `media-bin.tsx`, `monitor.tsx` and `direction-panel.tsx` moved from white-on-umber to the light palette: card surface, ink text, `border-border`/`border-input` lines, ink primary buttons, the empty preview stage in `bg-muted`, and only the rendered video on black. Errors use `text-destructive`. A new token, `--ochre` (`#85631f`, `text-ochre`), is the darker gold for progress percentages and low-balance text, because gold leaf is too faint on plaster.
-- **App:** the shell drops the night theme; Home's banner is the near-touching fingers on plaster; the Projects page hangs Vermeer's *The Art of Painting*; the studio window and its landing copy use `bg-night` (umber) instead of hard-coded navy.
+- **App:** the shell drops the night theme; Home's banner is the near-touching fingers on plaster; the Projects page hangs Vermeer's *The Art of Painting*; the homepage studio mock (`components/landing/studio-window.tsx`) sits on a mid walnut brown (`--walnut`, `#5e4938`, `bg-walnut`) so it stands out from the plaster without going near-black; its faint text was lifted to stay readable.
 - **Spacing:** landing sections use `py-14 sm:py-20`; gaps between headings, copy and demos were tightened across the studio, how-it-works, features (shorter sticky demo frame), before-after, pricing and closing sections.
 - **Images** (`public/art/`, WebP, about 1 MB in total): crops of the Creation of Adam, the School of Athens, Vermeer's *The Art of Painting* and a Leonardo study sheet. The 2.1 MB original upload was replaced by these crops.
 
@@ -45,7 +45,6 @@ None.
 ## Open issues and next steps
 
 - Account, Style library and Creative profiles keep their older layouts in the new palette.
-- The landing page's studio mock (`components/landing/studio-window.tsx`) is still the dark version; switch it if the team wants it to match the light studio.
 - The aurora WebGL shader is gone; if anyone wants it back for the venue, it's in git history (`components/landing/night-sky.tsx`).
 
 ## Notes for the next agent

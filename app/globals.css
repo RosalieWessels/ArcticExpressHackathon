@@ -18,6 +18,7 @@
   --ink: #1d1915;          /* warm ink */
   --lamp: #c9a050;         /* gold leaf: live states */
   --gilt: #b08a45;         /* gold hairlines and ornaments */
+  --walnut: #5e4938;       /* mid brown: the studio mock on the homepage */
   --ochre: #85631f;        /* gold for text on light surfaces */
 
   --background: var(--snow);
@@ -56,6 +57,7 @@
   --color-lamp: var(--lamp);
   --color-gilt: var(--gilt);
   --color-ochre: var(--ochre);
+  --color-walnut: var(--walnut);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
