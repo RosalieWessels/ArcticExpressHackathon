@@ -39,24 +39,27 @@ export async function stopBoatExecution(executionId: string) {
   await closeBoatTunnel(match[1]);
 }
 
-export async function boatExitMessage(executionId: string) {
+export async function inspectBoatExecution(executionId: string) {
   const match = /^boat:([^:]+):(\d+)$/.exec(executionId);
   if (!match) return;
   const [, sandboxId, processId] = match;
   const api = boatClient(4000);
   try {
     const command = await api.commandStatus({ sandboxId, processId: Number(processId) });
+    const event = command.stdout?.split("\n").findLast((line) => line.startsWith("Studio job event: "));
+    const fallback = event?.slice("Studio job event: ".length);
+    if (fallback) return { fallback, exited: !command.running && command.status === "exited" };
     if (command.running || command.status !== "exited") return;
-    if (command.oomKilled) return "The editing machine ran out of memory. Try a shorter clip.";
+    if (command.oomKilled) return { exited: true, message: "The editing machine ran out of memory. Try a shorter clip." };
     if (command.stderr?.includes("Editing progress callback was rejected or unavailable.")) {
-      return "The editing machine could not report progress. Your clip is still uploaded.";
+      return { exited: true, message: "The editing machine could not report progress. Your clip is still uploaded." };
     }
-    return "The editing machine stopped before the video was ready. Your clip is still uploaded.";
+    return { exited: true };
   } catch {
     // The status call needs a live VM. Check whether the machine was stopped.
     const { sandbox } = await api.get({ sandboxId });
     if (["archived", "error", "cancelled"].includes(sandbox.state)) {
-      return "The editing machine stopped before the video was ready. Your clip is still uploaded.";
+      return { exited: true };
     }
   }
 }
