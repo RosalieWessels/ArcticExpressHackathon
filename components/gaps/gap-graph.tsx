@@ -3,6 +3,7 @@
 import { useId, useMemo, type CSSProperties, type KeyboardEvent } from "react";
 import type { GapAnalysis, GapPeer, GapTopic } from "@/types";
 import { formatCount, initials, truncate } from "./format";
+import { useImageStatus } from "./photo";
 
 /** What the pointer or keyboard is on in the graph (or the similar creators list). */
 export type GraphFocus = { kind: "topic"; id: string } | { kind: "peer"; handle: string };
@@ -18,6 +19,8 @@ const GAP_PUSH = 1.17;
 const PEER_RX = 382;
 const PEER_RY = 284;
 const AVATAR_R = 46;
+/** Radius of a similar creator's photo on the outer ring. */
+const PHOTO_R = 16;
 /** More peers than this crowd the outer ring; the list beside the graph still shows them all. */
 const MAX_PEERS = 24;
 /** Above this many peers, their labels only show when highlighted. */
@@ -165,20 +168,25 @@ function vars(values: Record<string, string | number>) {
   return Object.fromEntries(Object.entries(values).map(([key, value]) => [`--${key}`, typeof value === "number" ? `${value}px` : value])) as CSSProperties;
 }
 
-export function GapGraph({ analysis, focus, selectedTopicId, avatarFailed, onFocusChange, onSelectTopic, onAvatarError }: {
+export function GapGraph({ analysis, focus, selectedTopicId, selectedPeer, avatarFailed, onFocusChange, onSelectTopic, onSelectPeer, onAvatarError }: {
   analysis: GapAnalysis;
   focus: GraphFocus | null;
   selectedTopicId: string | null;
+  /** Key (peerKey) of the creator whose card is open. */
+  selectedPeer: string | null;
   avatarFailed: boolean;
   onFocusChange: (focus: GraphFocus | null) => void;
   onSelectTopic: (topicId: string) => void;
+  onSelectPeer: (key: string) => void;
   onAvatarError: () => void;
 }) {
   const uid = useId().replace(/:/g, "");
   const { topics, peers, edges, links } = useMemo(() => layout(analysis), [analysis]);
+  const photos = useImageStatus(peers.map((node) => node.peer.image));
 
-  // Hover or keyboard focus wins; otherwise the selected topic stays lit.
-  const highlight: GraphFocus | null = focus ?? (selectedTopicId ? { kind: "topic", id: selectedTopicId } : null);
+  // Hover or keyboard focus wins; then the open creator card; then the selected topic.
+  const highlight: GraphFocus | null = focus
+    ?? (selectedPeer ? { kind: "peer", handle: selectedPeer } : selectedTopicId ? { kind: "topic", id: selectedTopicId } : null);
   const litTopics = new Set<string>();
   const litPeers = new Set<string>();
   if (highlight?.kind === "topic") {
@@ -219,6 +227,8 @@ export function GapGraph({ analysis, focus, selectedTopicId, avatarFailed, onFoc
           <stop offset="100%" stopColor="#46637f" stopOpacity="0" />
         </radialGradient>
         <clipPath id={`${uid}-avatar`}><circle cx={CX} cy={CY} r={AVATAR_R} /></clipPath>
+        {/* Peers are drawn around their own origin, so one clip serves them all. */}
+        <clipPath id={`${uid}-peer`}><circle r={PHOTO_R} /></clipPath>
       </defs>
 
       <g className="gaps-astrolabe" aria-hidden="true">
@@ -263,28 +273,39 @@ export function GapGraph({ analysis, focus, selectedTopicId, avatarFailed, onFoc
       <g>
         {peers.map((node, index) => {
           const on = litPeers.has(node.key);
-          const label = labelPlacement(node.angle, node.r + 7, node.x, node.y, 1, 16);
+          const selected = selectedPeer === node.key;
+          const photo = photos.loaded(node.peer.image) ? node.peer.image : undefined;
+          const r = photo ? PHOTO_R : node.r + 2;
+          const label = labelPlacement(node.angle, r + 7, node.x, node.y, 1, 16);
           const peerTopicNames = topics.filter((topic) => links.get(topic.topic.id)?.has(node.key)).map((topic) => topic.topic.name);
+          const select = () => onSelectPeer(node.key);
           return (
             <g key={node.key} transform={`translate(${node.x.toFixed(1)} ${node.y.toFixed(1)})`} className={`gaps-dimmable${lit(on)}`}>
-              <a href={node.peer.url || `https://www.instagram.com/${node.key}/`} target="_blank" rel="noopener noreferrer"
-                className="gaps-peer"
-                aria-label={`@${node.key}${node.peer.followers ? `, ${formatCount(node.peer.followers)} followers` : ""}. Posts about ${peerTopicNames.join(", ") || "related topics"}. Opens Instagram in a new tab.`}
+              <g role="button" tabIndex={0} aria-pressed={selected}
+                className={`gaps-peer${photo ? " gaps-peer-has-photo" : ""}${selected ? " is-selected" : ""}`}
+                aria-label={`@${node.key}${node.peer.followers ? `, ${formatCount(node.peer.followers)} followers` : ""}. Posts about ${peerTopicNames.join(", ") || "related topics"}. ${selected ? "Press to close their card." : "Press to see their reels."}`}
                 onMouseEnter={() => onFocusChange({ kind: "peer", handle: node.key })}
                 onMouseLeave={() => onFocusChange(null)}
                 onFocus={() => onFocusChange({ kind: "peer", handle: node.key })}
-                onBlur={() => onFocusChange(null)}>
+                onBlur={() => onFocusChange(null)}
+                onClick={select}
+                onKeyDown={(event) => keyActivate(event, select)}>
                 <g className="gaps-pop" style={vars({ "from-x": CX - node.x, "from-y": CY - node.y, delay: `${900 + index * 45}ms` })}>
-                  <circle r={node.r + 10} className="gaps-hit" />
-                  <circle r={node.r + 5} className="gaps-focus-ring" />
-                  <circle r={node.r} className="gaps-peer-dot" />
+                  <circle r={r + 10} className="gaps-hit" />
+                  <circle r={r + 5} className="gaps-focus-ring" />
+                  <circle r={r} className="gaps-peer-dot" />
+                  {photo && (
+                    <image href={photo} x={-PHOTO_R} y={-PHOTO_R} width={PHOTO_R * 2} height={PHOTO_R * 2} className="gaps-peer-photo"
+                      preserveAspectRatio="xMidYMid slice" clipPath={`url(#${uid}-peer)`} onError={() => photos.fail(photo)} />
+                  )}
+                  {photo && <circle r={PHOTO_R} className="gaps-peer-ring" />}
                   {(showAllPeerLabels || on) && (
                     <text x={label.x - node.x} y={label.firstY - node.y} textAnchor={label.anchor} className="gaps-peer-label">
                       @{truncate(node.key, 16)}
                     </text>
                   )}
                 </g>
-              </a>
+              </g>
             </g>
           );
         })}
