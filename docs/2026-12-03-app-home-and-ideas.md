@@ -46,6 +46,7 @@ None. Following a niche creates a real Keenable monitor when `KEENABLE_API_KEY` 
 - Account, Style library and Creative profiles are dark but keep their older layouts; restyle them to match Home.
 - The homepage may move to an art direction (Renaissance paintings) instead of the aurora; the app theme would follow.
 - **Sangeeths:** `trend-radar.tsx` is replaced by `components/ideas/*`; the trend endpoints are unchanged.
+- **Merge with trend sources and the Boat studio prompt (same day):** Sangeeths' Sources setting (web news, research, Instagram, TikTok, X, YouTube Shorts; `GET`/`PUT /api/trends/settings`) now lives on the Ideas page under Your niches, and stories show a platform badge and the posting account. Rosalie's change moved the studio prompt into `Studio` state (`prompt`, `onPromptChange`); the trend prefill sets that prompt and the direction panel keeps attaching the research.
 
 ## Notes for the next agent
 

@@ -4,8 +4,8 @@ import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { AlertCircle, Loader2, Pause, Play, Plus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ago, intervalLabels, maxNiches, useIdeas } from "./use-ideas";
-import { trendIntervals, type TrendInterval, type TrendItem, type TrendWatch } from "@/types";
+import { ago, intervalLabels, maxNiches, sourceGroups, sourceLabels, useIdeas } from "./use-ideas";
+import { trendIntervals, type TrendInterval, type TrendItem, type TrendSource, type TrendWatch } from "@/types";
 
 const suggestions = ["AI", "Tech", "Machine learning", "Startups", "Science"];
 
@@ -17,8 +17,9 @@ function StoryRow({ item, making, onMake, showNiche }: { item: TrendItem; making
         <a href={item.url} target="_blank" rel="noreferrer" className="line-clamp-2 font-semibold leading-snug hover:underline">{item.title}</a>
         <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
           {big && <span className="rounded-full bg-lamp/15 px-2 py-0.5 text-xs font-semibold text-lamp">Big story</span>}
+          {item.sourceType && item.sourceType !== "news" && <span className="rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-foreground">{sourceLabels[item.sourceType].replace(" Shorts", "")}</span>}
           {showNiche && <span className="rounded-full border border-border px-2 py-0.5 text-xs">{item.niche}</span>}
-          <span>{item.source}{item.publishedAt ? `, ${ago(item.publishedAt)}` : ""}{item.sameStory ? ` (+${item.sameStory} outlets)` : ""}</span>
+          <span>{item.author ?? item.source}{item.publishedAt ? `, ${ago(item.publishedAt)}` : ""}{item.sameStory ? ` (+${item.sameStory} outlets)` : ""}</span>
         </p>
       </div>
       <button
@@ -124,7 +125,7 @@ export function IdeasPanel() {
 
 /** Ideas page: manage the niches you follow and browse every story. */
 export function IdeasPage() {
-  const { watches, items, adding, making, error, addNiche, setStatus, removeNiche, makeVideo } = useIdeas(60);
+  const { watches, items, adding, making, error, sources, toggleSource, addNiche, setStatus, removeNiche, makeVideo } = useIdeas(60);
   const [filter, setFilter] = useState<string>();
   const niches = watches ?? [];
   const shown = (items ?? []).filter((item) => !filter || item.watchId === filter);
@@ -149,6 +150,7 @@ export function IdeasPage() {
         ) : (
           <p className="mt-4 text-sm text-muted-foreground">You follow {maxNiches} niches, the most for now. Remove one to add another.</p>
         )}
+        <SourcePicker sources={sources} onToggle={(source) => void toggleSource(source)} />
       </section>
 
       <section aria-labelledby="stories-title" className="mt-8">
@@ -194,5 +196,32 @@ function NicheRow({ watch, onStatus, onRemove }: { watch: TrendWatch; onStatus: 
         <X size={15} />
       </button>
     </li>
+  );
+}
+
+function SourcePicker({ sources, onToggle }: { sources?: TrendSource[]; onToggle: (source: TrendSource) => void }) {
+  return (
+    <div className="mt-6 border-t border-border pt-5">
+      <p className="font-semibold">Sources</p>
+      <p className="mt-0.5 text-sm text-muted-foreground">Where new stories come from. Applies to niches you follow from now on.</p>
+      <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:gap-8">
+        {sourceGroups.map((group) => (
+          <div key={group.label} role="group" aria-label={group.label}>
+            <p className="text-xs text-muted-foreground">{group.label}</p>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {group.sources.map((source) => {
+                const on = sources?.includes(source) ?? false;
+                return (
+                  <button key={source} type="button" onClick={() => onToggle(source)} aria-pressed={on} disabled={!sources}
+                    className={cn("rounded-full border px-3 py-1 text-sm transition-colors disabled:opacity-50", on ? "border-foreground bg-primary text-primary-foreground" : "border-border hover:border-foreground/50")}>
+                    {sourceLabels[source]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

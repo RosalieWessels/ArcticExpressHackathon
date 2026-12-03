@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, json, message } from "@/components/api";
 import { savePrefill } from "@/components/studio/prefill";
-import type { Project, ResearchContext, TrendInterval, TrendItem, TrendWatch } from "@/types";
+import { trendSources, type Project, type ResearchContext, type TrendInterval, type TrendItem, type TrendSettings, type TrendSource, type TrendWatch } from "@/types";
 
 export const maxNiches = 3;
 
@@ -19,6 +19,7 @@ export function useIdeas(limit = 30) {
   const [adding, setAdding] = useState(false);
   const [making, setMaking] = useState<string>();
   const [error, setError] = useState("");
+  const [sources, setSources] = useState<TrendSource[]>();
 
   const refresh = useCallback(async () => {
     const [nextWatches, nextItems] = await Promise.all([
@@ -31,7 +32,24 @@ export function useIdeas(limit = 30) {
 
   useEffect(() => {
     refresh().catch((failure) => setError(message(failure)));
+    api<TrendSettings>("/api/trends/settings").then((settings) => setSources(settings.sources)).catch(() => setSources([...trendSources]));
   }, [refresh]);
+
+  /** Where stories come from (Sangeeths' sources setting). New watches and searches use it; at least one. */
+  const toggleSource = (source: TrendSource) => run(async () => {
+    const current = sources ?? [];
+    const next = current.includes(source) ? current.filter((value) => value !== source) : trendSources.filter((value) => value === source || current.includes(value));
+    if (!next.length) throw new Error("Choose at least one source.");
+    const previous = current;
+    setSources(next);
+    try {
+      const saved = await api<TrendSettings>("/api/trends/settings", { ...json({ sources: next }), method: "PUT" });
+      setSources(saved.sources?.length ? saved.sources : next);
+    } catch (failure) {
+      setSources(previous);
+      throw failure;
+    }
+  });
 
   async function run(work: () => Promise<void>) {
     setError("");
@@ -76,7 +94,7 @@ export function useIdeas(limit = 30) {
     }
   });
 
-  return { watches, items, adding, making, error, addNiche, setStatus, removeNiche, makeVideo, refresh };
+  return { watches, items, adding, making, error, sources, toggleSource, addNiche, setStatus, removeNiche, makeVideo, refresh };
 }
 
 export function ago(iso?: string) {
@@ -93,3 +111,16 @@ export const intervalLabels: Record<TrendInterval, string> = {
   "6h": "Every 6 hours",
   "1d": "Once a day",
 };
+
+export const sourceLabels: Record<TrendSource, string> = {
+  news: "Web news",
+  research: "Research",
+  instagram: "Instagram",
+  tiktok: "TikTok",
+  x: "X",
+  youtube: "YouTube Shorts",
+};
+export const sourceGroups: { label: string; sources: TrendSource[] }[] = [
+  { label: "Web", sources: ["news", "research"] },
+  { label: "Social", sources: ["instagram", "tiktok", "x", "youtube"] },
+];

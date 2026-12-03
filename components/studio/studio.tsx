@@ -35,6 +35,7 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
   const [submitting, setSubmitting] = useState(false);
   const [libraryCount, setLibraryCount] = useState(0);
   const [useStyleLibrary, setUseStyleLibrary] = useState(true);
+  const [prompt, setPrompt] = useState("");
   const [addingReference, setAddingReference] = useState(false);
   const [prefill, setPrefill] = useState<StudioPrefill>();
   const projectPath = `/api/projects/${encodeURIComponent(projectId)}`;
@@ -58,7 +59,10 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
     setMeta(metaRef.current);
     // Only set when found: React's dev double-mount reads again after the brief was consumed.
     const found = takePrefill(projectId);
-    if (found) setPrefill(found);
+    if (found) {
+      setPrefill(found);
+      if (found.prompt) setPrompt(found.prompt);
+    }
     loadBilling();
     api<VideoAsset[]>("/api/library").then((assets) => setLibraryCount(assets.filter((asset) => asset.ready).length)).catch(() => undefined);
   }, [projectId, loadBilling]);
@@ -123,7 +127,10 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
       }));
       await putWithProgress(mediaUrl(ticket.uploadUrl), ticket.headers, file, (progress) => patchUpload(key, { progress }));
       patchUpload(key, { status: "processing", progress: 1 });
-      const { asset, job } = await api<{ asset: VideoAsset; job?: JobRecord }>(`/api/uploads/${ticket.asset.id}/complete`, { method: "POST" });
+      const { asset, job } = await api<{ asset: VideoAsset; job?: JobRecord }>(`/api/uploads/${ticket.asset.id}/complete`,
+        role !== "reference" && autoEditCredits !== undefined
+          ? json({ instructions: revisionOf ? undefined : prompt.trim(), useStyleLibrary })
+          : { method: "POST" });
       const { thumb, duration } = await preview;
       rememberMeta(asset.id, { role, thumb, duration });
       setUploads((current) => current.filter((upload) => upload.key !== key));
@@ -225,7 +232,7 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
             <aside aria-label="Media" className="border-b border-white/10 p-5 lg:border-b-0 lg:border-r">
               {autoEditCredits !== undefined && (
                 <p className="mb-4 rounded-lg bg-lamp/10 px-3 py-2 text-xs leading-relaxed text-lamp">
-                  On this server, uploading a clip also starts an edit right away ({autoEditCredits} credits).
+                  Uploading a clip starts an edit ({autoEditCredits} credits). Enter your direction before uploading to use it in that edit.
                 </p>
               )}
               <MediaBin
@@ -266,6 +273,8 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
                 editCost={billing?.editCost}
                 blockedReason={blockedReason}
                 submitting={submitting}
+                prompt={prompt}
+                onPromptChange={setPrompt}
                 initial={prefill}
                 styleLibrary={{ count: libraryCount, enabled: useStyleLibrary, onToggle: setUseStyleLibrary }}
                 onSubmit={startEdit}

@@ -91,9 +91,10 @@ export async function startBoatEditingJob(job: EditJob): Promise<string> {
   if (job.footageUrls.length !== 1) {
     throw new Error("Boat edits accept one footage clip.");
   }
-  const styleApiKey = job.referenceVideoUrls.length || job.creativeProfile?.style ? process.env.ANTHROPIC_API_KEY : undefined;
-  if ((job.referenceVideoUrls.length || job.creativeProfile?.style) && !styleApiKey) {
-    throw new Error("Set ANTHROPIC_API_KEY to match a style in a Boat edit.");
+  const needsClaude = Boolean(job.instructions.trim() || job.referenceVideoUrls.length || job.creativeProfile?.style);
+  const styleApiKey = needsClaude ? process.env.ANTHROPIC_API_KEY : undefined;
+  if (needsClaude && !styleApiKey) {
+    throw new Error("Set ANTHROPIC_API_KEY to use creator instructions or references in a Boat edit.");
   }
   for (const url of [...job.footageUrls, ...job.referenceVideoUrls, job.outputUploadUrl, job.callbackUrl]) requireRemoteUrl(url);
   const api = boatClient();
