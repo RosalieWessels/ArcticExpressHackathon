@@ -26,6 +26,8 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
   maxUploadBytes: number;
 }) {
   const [data, setData] = useState<ProjectData>();
+  const [refreshKey, setRefreshKey] = useState(0);
+  const refreshSequence = useRef(0);
   const [error, setError] = useState("");
   const [billing, setBilling] = useState<{ credits: number; editCost: number }>();
   const [styleName, setStyleName] = useState<string>();
@@ -33,7 +35,6 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
   const [uploads, setUploads] = useState<PendingUpload[]>([]);
   const [selectedId, setSelectedId] = useState<string>();
   const [chosenClipId, setChosenClipId] = useState<string>();
-  const [videoUrls, setVideoUrls] = useState<Record<string, string>>({});
   const [revisionOf, setRevisionOf] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const [libraryCount, setLibraryCount] = useState(0);
@@ -46,6 +47,10 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
   const hasActive = data?.jobs.some(isActive) ?? false;
   const hasImports = data?.assets.some((asset) => asset.sourceUrl && !asset.ready && !asset.error) ?? false;
   const metaRef = useRef(meta);
+
+  function refreshProject() {
+    setRefreshKey(++refreshSequence.current);
+  }
 
   const rememberMeta = useCallback((assetId: string, entry: ClipMeta) => {
     const next = { ...metaRef.current, [assetId]: { ...metaRef.current[assetId], ...entry } };
@@ -78,19 +83,19 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
     async function refresh() {
       try {
         const next = await api<ProjectData>(projectPath);
-        if (cancelled) return;
+        if (cancelled || refreshKey !== refreshSequence.current) return;
         setData(next);
         if (next.jobs.some(isActive) || next.assets.some((asset) => asset.sourceUrl && !asset.ready && !asset.error)) timer = setTimeout(refresh, 1000);
         else loadBilling();
       } catch (failure) {
-        if (cancelled) return;
+        if (cancelled || refreshKey !== refreshSequence.current) return;
         setError(message(failure));
         if (hasActive || hasImports) timer = setTimeout(refresh, 2500);
       }
     }
     void refresh();
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [projectPath, hasActive, hasImports, loadBilling]);
+  }, [projectPath, refreshKey, hasActive, hasImports, loadBilling]);
 
   // The project's style, by name.
   const profileId = data?.project.creativeProfileId;
@@ -106,9 +111,7 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
     if (!selectedId && data?.jobs.length) setSelectedId(data.jobs[0].id);
   }, [data, selectedId]);
 
-  // Load the playable URL once the selected version is done.
   const selected = data?.jobs.find((job) => job.id === selectedId);
-  const selectedDone = selected?.event.status === "completed";
   const footage = (data?.assets ?? [])
     .filter((asset) => asset.ready && asset.kind === "footage")
     .sort((first, second) => (second.createdAt ?? "").localeCompare(first.createdAt ?? ""));
@@ -123,13 +126,6 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
       ?? footage.find((asset) => roleOf(asset, meta) !== "broll")
       ?? footage[0]
     : retryClip;
-  useEffect(() => {
-    if (!selectedId || !selectedDone || videoUrls[selectedId]) return;
-    api<{ url: string }>(`/api/jobs/${selectedId}/video`)
-      .then((result) => setVideoUrls((current) => ({ ...current, [selectedId]: mediaUrl(result.url) })))
-      .catch((failure) => setError(message(failure)));
-  }, [selectedId, selectedDone, videoUrls]);
-
   const patchUpload = (key: string, patch: Partial<PendingUpload>) =>
     setUploads((current) => current.map((upload) => (upload.key === key ? { ...upload, ...patch } : upload)));
 
@@ -163,6 +159,7 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
         setSelectedId(job.id);
         setChosenClipId(undefined);
       }
+      refreshProject();
       void preview.then((frame) => {
         const current = metaRef.current[asset.id];
         if (current) rememberMeta(asset.id, { ...current, ...frame });
@@ -202,6 +199,7 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
     try {
       const asset = await api<VideoAsset>("/api/references", json({ projectId, url }));
       setData((current) => current && { ...current, assets: [...current.assets, asset] });
+      refreshProject();
       form.reset();
     } catch (failure) {
       setError(message(failure));
@@ -233,6 +231,7 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
       setData((current) => current && { ...current, jobs: [job, ...current.jobs.filter((entry) => entry.id !== job.id)] });
       setSelectedId(job.id);
       setRevisionOf(undefined);
+      refreshProject();
       loadBilling();
       return true;
     } catch (failure) {
@@ -246,7 +245,10 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
   const hasFootage = footage.length > 0;
   const busyUploads = uploads.some((upload) => upload.status !== "failed");
   const revisingNumber = revisionOf && data ? data.jobs.length - data.jobs.findIndex((job) => job.id === revisionOf) : undefined;
-  const blockedReason = !hasFootage ? "Add at least one clip first." : busyUploads ? "Wait for the uploads to finish." : undefined;
+  const blockedReason = !hasFootage ? "Add at least one clip first."
+    : busyUploads ? "Wait for the uploads to finish."
+    : hasImports || addingReference ? "Wait for the project reference to finish importing."
+    : undefined;
 
   return (
     <div>
@@ -274,7 +276,7 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
             <aside aria-label="Media" className="border-b border-border p-5 lg:border-b-0 lg:border-r">
               {autoEditCredits !== undefined && (
                 <p className="mb-4 rounded-lg bg-lamp/15 px-3 py-2 text-xs leading-relaxed text-ochre">
-                  Uploading a clip starts an edit ({autoEditCredits} credits). Enter your direction before uploading to use it in that edit.
+                  Uploading a clip starts an edit ({autoEditCredits} credits). Add your references and direction before uploading the clip.
                 </p>
               )}
               <MediaBin
@@ -298,7 +300,6 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
               <Monitor
                 jobs={data.jobs}
                 selectedId={selectedId}
-                videoUrl={selectedId ? videoUrls[selectedId] : undefined}
                 hasFootage={hasFootage}
                 onSelect={(jobId) => {
                   setSelectedId(jobId);

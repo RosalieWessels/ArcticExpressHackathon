@@ -10,7 +10,7 @@ import { downloadMedia, uploadMedia } from "../../worker/media";
 import { appNeedsTunnel, closeBoatTunnel, openBoatTunnel, tunnelTarget } from "./boat-tunnel";
 
 const directory = "creator-studio";
-const workerFiles = ["baseline.ts", "boat-entry.ts", "callback.ts", "analysis.ts", "claude-preview.ts", "editing-rules.ts", "media.ts", "pictures.ts", "reference-preview.ts"] as const;
+const workerFiles = ["baseline.ts", "boat-entry.ts", "callback.ts", "caption-plan.ts", "analysis.ts", "claude-preview.ts", "editing-rules.ts", "media.ts", "pictures.ts", "reference-preview.ts"] as const;
 const ttlSeconds = 1800;
 const nodeCommand = "node --experimental-strip-types boat-entry.ts";
 
@@ -119,7 +119,7 @@ export async function startBoatEditingJob(job: EditJob): Promise<string> {
   if (job.footageUrls.length !== 1) {
     throw new Error("Boat edits accept one footage clip.");
   }
-  const needsClaude = Boolean(job.instructions.trim() || job.referenceVideoUrls.length || job.creativeProfile?.style);
+  const needsClaude = Boolean(job.instructions.trim() || job.referenceVideoUrls.length || job.creativeProfile?.style || job.captionRevision);
   const styleApiKey = needsClaude ? process.env.ANTHROPIC_API_KEY : undefined;
   if (needsClaude && !styleApiKey) {
     throw new Error("Set ANTHROPIC_API_KEY to use creator instructions or references in a Boat edit.");
@@ -129,8 +129,10 @@ export async function startBoatEditingJob(job: EditJob): Promise<string> {
   const tunnel = appNeedsTunnel();
   const { appOrigin } = tunnelTarget();
   const isAppUrl = (url: string) => tunnel && new URL(url).origin === appOrigin;
+  const previousCut = job.captionRevision && "videoUrl" in job.captionRevision ? job.captionRevision : undefined;
   const urls = [
     ...job.footageUrls, ...job.referenceVideoUrls, ...Object.values(job.previewUploadUrls ?? {}), job.outputUploadUrl, job.callbackUrl,
+    ...(previousCut ? [previousCut.videoUrl] : []),
   ];
   for (const url of urls) if (!isAppUrl(url)) requireRemoteUrl(url);
   const api = boatClient();
@@ -146,6 +148,7 @@ export async function startBoatEditingJob(job: EditJob): Promise<string> {
       };
       sent = {
         ...job, footageUrls: job.footageUrls.map(via), referenceVideoUrls: job.referenceVideoUrls.map(via),
+        captionRevision: previousCut ? { videoUrl: via(previousCut.videoUrl) } : job.captionRevision,
         outputUploadUrl: via(job.outputUploadUrl), callbackUrl: via(job.callbackUrl),
         previewUploadUrls: job.previewUploadUrls && Object.fromEntries(
           Object.entries(job.previewUploadUrls).map(([kind, url]) => [kind, via(url)])) as EditJob["previewUploadUrls"],

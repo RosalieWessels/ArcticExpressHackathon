@@ -35,11 +35,12 @@ async function runJob(jobPath: string) {
       editing: [50, "Planning the edit with Claude."],
       rendering: [65, "Rendering captions with HyperFrames."],
     } as const;
-    const durationSeconds = await renderCaptionedEdit(input, output, (stage) => {
+    const result = await renderCaptionedEdit(input, output, (stage) => {
       const [percent, message] = stages[stage];
       return report(stage, percent, message);
     }, {
       apiKey: styleApiKey, instructions: job.instructions, referenceUrls: job.referenceVideoUrls, fingerprint: job.creativeProfile?.style,
+      revision: job.captionRevision,
     }, previewUploadUrls && (async (preview, jpeg) => {
       await uploadMedia(previewUploadUrls[preview], jpeg, "PUT", "image/jpeg", 8000);
       const status = preview === "source" ? "transcribing" : "rendering";
@@ -50,11 +51,11 @@ async function runJob(jobPath: string) {
     await uploadMedia(job.outputUploadUrl, output, "PUT", "video/mp4");
     const completed: JobEvent = {
       jobId: job.jobId, status: "completed", progress: 100,
-      result: { jobId: job.jobId, durationSeconds, outputObjectKey: job.outputObjectKey },
+      result: { ...result, jobId: job.jobId, outputObjectKey: job.outputObjectKey },
     };
     await publishEvent(completed);
   } catch (error) {
-    const message = error instanceof Error && /^(Could not sample any saved style references|Claude style matching|Claude request failed)/.test(error.message)
+    const message = error instanceof Error && /^(Could not analyze|The revision produced|Claude )/.test(error.message)
       ? error.message : "The Boat editor could not finish this edit.";
     await publishEvent({
       jobId: job.jobId, status: "failed", progress, message,

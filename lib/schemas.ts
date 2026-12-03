@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { creditPackIds } from "@/lib/creem/catalog";
 import { jobStatuses, trendIntervals, trendSources } from "@/types";
+import { captionColor, captionOptions, maxStyleReferences } from "@/worker/caption-plan";
 
 export const id = z.string().trim().min(1).max(120);
 export const topic = z.string().trim().min(1).max(300);
@@ -167,6 +168,25 @@ export const jobEventInput = z.object({
     outputObjectKey: z.string().min(1).max(500),
     durationSeconds: z.number().positive(),
     creativeProfile: createProfileInput.extend({ id, ownerId: id }).optional(),
+    captions: z.object({
+      plan: z.object({
+        captions: z.enum(captionOptions.captions),
+        treatment: z.enum(captionOptions.treatment),
+        letterCase: z.enum(captionOptions.letterCase),
+        motion: z.enum(captionOptions.motion),
+        layout: z.enum(captionOptions.layout),
+        scale: z.enum(captionOptions.scale),
+        weight: z.enum(captionOptions.weight),
+        color: z.string().regex(captionColor),
+        background: z.string().regex(captionColor),
+        accent: z.string().regex(captionColor),
+        wordsPerLine: z.number().int().min(1).max(3),
+        openingLabel: z.string().max(36),
+        pictures: z.array(z.object({ word: z.string().max(60), query: z.string().max(100) })).max(4),
+      }),
+      referencesAnalyzed: z.number().int().min(0).max(maxStyleReferences),
+      referencesRequested: z.number().int().min(0).max(maxStyleReferences),
+    }).refine(({ referencesAnalyzed, referencesRequested }) => referencesAnalyzed <= referencesRequested).optional(),
   }).optional(),
 });
 export const checkoutInput = z.object({

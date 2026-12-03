@@ -10,6 +10,7 @@ import { libraryReferencesForEdit } from "@/lib/library";
 import { getProject, requireProject } from "@/lib/projects";
 import { store, type StoredJob } from "@/lib/projects/store";
 import { confirmUploaded, objectKeyFor, signedMediaUrl, signedPreviewUrl } from "@/lib/storage";
+import { maxStyleReferences } from "@/worker/caption-plan";
 import {
   jobStatuses, type CreativeProfile, type EditJob, type EditMode, type EditPlan, type JobEvent, type JobRecord, type User, type VideoAsset,
 } from "@/types";
@@ -44,7 +45,7 @@ export async function getVideo(user: User, jobId: string) {
   const { record } = await scopedJob(user, jobId);
   const asset = await store().getAsset(jobId);
   if (record.event.status !== "completed" || !asset?.ready) throw new AppError(409, "The video is not ready.");
-  return { asset, result: record.event.result, url: await signedMediaUrl(asset, "GET") };
+  return { asset, result: record.event.result, url: await signedMediaUrl(asset, "GET"), sourceAssetId: record.sourceAssetId };
 }
 
 const tolerance = 0.05;
@@ -108,22 +109,23 @@ export async function submitEdit(
   const creativeProfile = !automatic && project.creativeProfileId ? await state.getProfile(project.creativeProfileId) : undefined;
   await assertStyleAccess(user, creativeProfile);
   const mode: EditMode = input.plan ? "render" : "autonomous";
-  const sourceAssetId = automatic?.asset.id ?? input.sourceAssetId;
+  let previous: Awaited<ReturnType<typeof getVideo>> | undefined;
+  if (input.revisionOf) {
+    previous = await getVideo(user, input.revisionOf);
+    if (previous.asset.projectId !== project.id) throw new AppError(404, "Prior video version not found.");
+  }
+  const requestedSource = automatic?.asset.id ?? input.sourceAssetId ?? previous?.sourceAssetId;
   const footage = assets.filter((asset) =>
-    asset.ready && asset.kind === "footage" && (!sourceAssetId || asset.id === sourceAssetId));
+    asset.ready && asset.kind === "footage" && (!requestedSource || asset.id === requestedSource));
+  const sourceAssetId = requestedSource ?? (footage.length === 1 ? footage[0].id : undefined);
   const references = assets.filter((asset) => asset.ready && asset.kind === "reference");
   if (automatic) {
     const projectAssets = await state.listAssets(project.id);
     references.push(...projectAssets.filter((asset) => asset.ready && asset.kind === "reference"));
   }
-  if (input.revisionOf) {
-    const previous = await getVideo(user, input.revisionOf);
-    if (previous.asset.projectId !== project.id) throw new AppError(404, "Prior video version not found.");
-    references.push(previous.asset);
-  }
   const planAssets = input.plan ? await planMedia(input.plan, assets) : [];
   if (!input.plan && !footage.length) {
-    throw new AppError(409, sourceAssetId ? "This clip is no longer available in the project." : "Upload footage before starting an edit.");
+    throw new AppError(409, requestedSource ? "This clip is no longer available in the project." : "Upload footage before starting an edit.");
   }
   if (!input.plan && editorMode() === "boat" && footage.length > 1) {
     throw new AppError(409, "Choose one clip to edit.");
@@ -132,9 +134,9 @@ export async function submitEdit(
   // edits) unless they turn it off. Plan renders use only the clips their plan names.
   if (!input.plan && input.useStyleLibrary !== false) {
     const library = await libraryReferencesForEdit(user);
-    // Preserve a project override while leaving room for the creator's saved style.
-    if (library.length) references.splice(2, references.length, ...library.slice(0, 5 - Math.min(2, references.length)));
+    references.push(...library);
   }
+  const styleReferences = references.slice(0, maxStyleReferences);
 
   const callbackToken = randomBytes(32).toString("hex");
   const output: VideoAsset = {
@@ -143,7 +145,7 @@ export async function submitEdit(
   };
   const [footageUrls, referenceVideoUrls, outputUploadUrl, planUrls, previewUrls] = await Promise.all([
     Promise.all(footage.map((asset) => signedMediaUrl(asset, "GET"))),
-    Promise.all(references.map((asset) => signedMediaUrl(asset, "GET"))),
+    Promise.all(styleReferences.map((asset) => signedMediaUrl(asset, "GET"))),
     signedMediaUrl(output, "PUT"),
     Promise.all(planAssets.map(async (asset) => [asset.id, await signedMediaUrl(asset, "GET")] as const)),
     mode === "autonomous" && editorMode() === "boat" && dataMode() === "firebase"
@@ -157,6 +159,9 @@ export async function submitEdit(
     jobId, projectId: project.id, mode, plan: input.plan,
     mediaUrls: input.plan ? Object.fromEntries(planUrls) : undefined,
     footageUrls, referenceVideoUrls,
+    captionRevision: !input.plan && previous
+      ? previous.result?.captions ? { plan: previous.result.captions.plan } : { videoUrl: previous.url }
+      : undefined,
     instructions: input.instructions, script: input.script, researchContext: input.researchContext,
     creativeProfile, maxCredits: input.maxCredits, outputObjectKey: output.objectKey, outputUploadUrl,
     previewUploadUrls: previewUrls && { source: previewUrls[0], styled: previewUrls[1] },

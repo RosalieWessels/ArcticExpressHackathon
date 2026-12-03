@@ -8,7 +8,7 @@ export const editingRules = `
 Editing rules (follow them even when the reference does something else):
 - Never cover the speaker's face. Graphics sit in free space around the head or take over the whole frame. No partial overlaps.
 - Keep every graphic and caption inside the platform-safe area. Instagram and TikTok UI covers the top header, the right-hand button column and the bottom caption area.
-- Captions are always on for speech: bold sans-serif, large, at most 3 words per line, at chest level below the face, with the spoken word highlighted in one accent color.
+- Captions are always on for speech: readable sans-serif, at most 3 words per line, inside the safe area and clear of the face. Use large bold type and an active-word highlight by default. Follow the brief and references for grouping, emphasis, weight, motion and size.
 - Captions must match the spoken words. Do not add words, emoji or punctuation the speaker did not say.
 - Graphics are visual, not a second transcript. Do not repeat the caption words as titles.
 - Use text only for short labels, names and numbers that matter. Never invent names, numbers, credentials or claims that the footage does not support.
