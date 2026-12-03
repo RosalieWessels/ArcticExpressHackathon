@@ -50,3 +50,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-03 | [Content library: reuse uploaded clips and B-roll across projects](2026-12-03-content-library.md) | Content library, projects, studio, MCP |
 | 2026-12-03 | [Content gaps: what similar creators post that you don't, and what to post next](2026-12-03-content-gaps.md) | `lib/keenable/gaps.ts`, gaps routes and page, MCP, store |
 | 2026-12-03 | [Reference-driven captions and revision playback](2026-12-03-caption-reference-revisions.md) | Boat, jobs, Studio |
+| 2026-12-03 | [Reference-driven motion graphics above the speaker](2026-12-03-boat-motion-graphics.md) | Boat, Claude animation skill, job callbacks |
