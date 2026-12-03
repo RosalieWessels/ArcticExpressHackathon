@@ -79,7 +79,7 @@ Judges should see Creem as the billing engine, not just a checkout button. Movin
   - The webhook reached the app through the tunnel; Creem shows a 0% error rate for the endpoint.
   - The dashboard showed "Style unlocked." with the Creem license key, `GET /api/styles` reports the style as unlocked, and the credit balance did not change.
   - SplitsHub shows the split active, with $7.05 split revenue and **$4.93 paid to the author store** (70%).
-- **Earnings estimate:** it now gives €4.59 for that sale. At the day's EUR/USD rate that matches Creem's $4.93. The old formula gave €5.10.
+- **Earnings estimate:** it now gives €4.59 for that sale, against $4.93 paid by Creem (an implied rate of about 1.07 USD per EUR; the rate Creem used isn't exposed). The old formula gave €5.10.
 - **Not verified yet:** publishing a new style live through "Sell this style".
 
 ## Setup outside the repo
