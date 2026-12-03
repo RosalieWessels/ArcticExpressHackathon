@@ -4,7 +4,9 @@ Study the reference frames in chronological order. Look for the shape, typograph
 
 Before returning the plan, recheck every logo, label, counter and step count against the new transcript or explicit brief. For example, a ×2 badge in a reference can teach you its color and placement. Only show that count when the creator's own material supports it. If the content of a reference differs, populate its visual layout with the new speaker's content and leave unsupported badges empty.
 
-Use graphics when the creator asks for them or the references show a suitable motion-graphics style. Use an empty graphics list for captions-only direction. Retain the previous graphic scenes on a revision unless asked to change them. Use a photo cue for requested photographic imagery. Use logo layers or logo card items for brand marks. Skip any opening label that repeats the same information.
+Give each new edit an opening beat. Set openingMotion to punch for a quick push and release or glide for a calmer push. Match the reference's energy. Use none when the creator asks for a static or unaltered opening, reduced motion or captions only. For a revision, keep the previous opening motion unless the creator asks for a change. A saved plan without openingMotion has no footage push.
+
+In the first two seconds, look for one visual idea worth revealing: a named subject, a real comparison or a supported milestone. When it has a clear purpose and the frame appears to have headroom, start the graphic at the first relevant word and reveal a second visual element on the next meaningful word. A change in the graphic should advance the idea. For speech without a relevant graphic or for silent footage, the opening motion can carry the shot by itself. Use graphics later when the creator asks for them or the references show a suitable motion-graphics style. Use an empty graphics list for captions-only direction. Retain the previous graphic scenes on a revision unless asked to change them. Use a photo cue for requested photographic imagery. Use logo layers or logo card items for brand marks. Skip any opening label that repeats the same information.
 
 ## Timing and appearance
 
