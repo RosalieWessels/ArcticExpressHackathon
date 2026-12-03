@@ -9,6 +9,7 @@ export const captionOptions = {
 } as const;
 
 export const graphicMotions = ["pop", "slide", "fade", "none"] as const;
+export const openingMotions = ["punch", "glide", "none"] as const;
 export const graphicLayerKinds = ["shape", "text", "logo"] as const;
 export const graphicLimits = { cues: 4, items: 3, steps: 7, word: 999, label: 30, badge: 8, logo: 24, layers: 12, poses: 4 };
 
@@ -46,6 +47,7 @@ export type CaptionPlan = {
   accent: string;
   wordsPerLine: number;
   openingLabel: string;
+  openingMotion?: typeof openingMotions[number];
   pictures: { word: string; query: string }[];
   graphics?: GraphicCue[];
 };

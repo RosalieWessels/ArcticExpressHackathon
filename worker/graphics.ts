@@ -170,6 +170,13 @@ export const graphicTimeline = `
     if (motion !== "none") {
       const from = {opacity:0, scale:motion === "pop" ? 0.90 : 1, y:motion === "slide" ? "0.25em" : 0};
       tl.fromTo(content, from, {opacity:1, scale:1, y:0, duration:0.24, ease:"power3.out", immediateRender:false}, start);
+      if (start < openingEnd && motion !== "fade") {
+        const items = graphic.querySelectorAll(".graphic-item, .graphic-steps");
+        if (items.length) {
+          tl.set(items, {opacity:0, y:"0.20em"}, start);
+          tl.to(items, {opacity:1, y:0, duration:0.18, stagger:0.055, ease:"power3.out"}, start + 0.045);
+        }
+      }
       tl.to(content, {opacity:0, duration:0.14, ease:"power2.in"}, end - 0.14);
     }
     for (const layer of graphic.querySelectorAll(".graphic-layer")) {
