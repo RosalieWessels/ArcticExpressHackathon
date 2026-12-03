@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /*
-  Creator Studio — Arctic night over snow.
+  Atelier — Arctic night over snow.
   Brand palette: polar night + cobalt sky, aurora (sky only), snow page, ink text, lamp (the one warm light: live states).
   Semantic tokens follow shadcn/ui naming so `npx shadcn add` components pick them up.
 */
@@ -436,6 +436,49 @@ small { font-size: 0.85rem; }
 .connect-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
 .connect-steps { list-style: decimal; padding-left: 1.3rem; display: grid; gap: 0.35rem; }
 .connect-claude code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; }
+
+/* Trend radar panel (functional first version; Christian owns the design) */
+.trend-radar { margin: 1rem 0; display: grid; gap: 1rem; }
+.trend-radar > * { min-width: 0; }
+.trend-radar h2 { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.2rem; }
+.trend-heading-icon { color: var(--cobalt); flex: none; }
+.trend-radar .error, .trend-radar .notice { margin-bottom: 0; }
+.trend-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.trend-chip { border: 1px solid var(--border); border-radius: 999px; padding: 0.2rem 0.75rem; background: var(--card); font-size: 0.9rem; cursor: pointer; }
+.trend-chip:hover, .trend-chip[aria-pressed="true"] { border-color: var(--ink); }
+.trend-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.form-stack .trend-interval { width: auto; }
+.form-stack .trend-interval select { width: auto; }
+.trend-section { display: grid; gap: 0.5rem; }
+.trend-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem; }
+.trend-hint { font-size: 0.88rem; }
+.trend-headline, .trend-watch { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem 1rem; }
+.trend-headline-body { display: grid; gap: 0.25rem; min-width: 0; }
+.trend-title { font-weight: 650; overflow-wrap: anywhere; }
+.trend-title:hover { text-decoration: underline; }
+.trend-summary { font-size: 0.94rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.trend-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; color: var(--muted-foreground); font-size: 0.85rem; }
+.trend-badge { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 999px; padding: 0 0.55rem; font-size: 0.78rem; line-height: 1.6; white-space: nowrap; }
+.trend-status { text-transform: capitalize; }
+.trend-importance-high, .trend-status-active { border-color: var(--ink); color: var(--primary); font-weight: 650; }
+.trend-status-disabled { border-color: #f1b4a8; color: var(--destructive); }
+.trend-disabled { display: block; color: var(--destructive); }
+.trend-watch-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; flex: none; }
+.trend-headline .studio-button { flex: none; }
+.trend-platform { color: var(--ink); font-weight: 600; }
+.trend-author { overflow-wrap: anywhere; }
+.trend-sources { display: grid; gap: 0.4rem; width: 100%; border: 0; margin: 0; padding: 0; min-width: 0; }
+.trend-sources legend { font-size: 0.92rem; font-weight: 500; margin-bottom: 0.35rem; padding: 0; }
+.trend-source-group { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 1rem; }
+.trend-source-group-label { min-width: 3.5rem; color: var(--muted-foreground); font-size: 0.78rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+.form-stack .trend-source { display: inline-flex; align-items: center; gap: 0.4rem; width: auto; font-size: 0.9rem; font-weight: 400; cursor: pointer; }
+.form-stack .trend-source input { width: auto; min-height: 0; padding: 0; accent-color: var(--primary); }
+.form-stack .trend-source:has(input:disabled) { cursor: default; }
+.trend-source-hint { color: var(--muted-foreground); font-size: 0.8rem; }
+.trend-source-note { font-size: 0.8rem; }
+@media (max-width: 740px) {
+  .trend-headline, .trend-watch { flex-direction: column; }
+}
 
 /* Style library and reference links */
 .link-form { margin-top: 1.2rem; padding-top: 1.2rem; border-top: 1px solid var(--border); }

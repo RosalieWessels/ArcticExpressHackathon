@@ -17,7 +17,8 @@ export const editorMode = () => choice("EDITOR_MODE", ["mock", "boat"] as const,
 export const autoEditUploads = () =>
   choice("AUTO_EDIT_UPLOADS", ["true", "false"] as const, editorMode() === "boat" ? "true" : "false") === "true";
 
-export const startingCredits = 40;
+/** Welcome credits for a new creator: 100 edits at 5 credits each. Also the opening balance of a new Creem wallet. */
+export const startingCredits = 500;
 
 export function appUrl(path: string) {
   return new URL(path, process.env.APP_BASE_URL || "http://localhost:3000").toString();

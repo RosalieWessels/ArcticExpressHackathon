@@ -57,7 +57,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
   return (
     <section className="panel auth-panel">
-      <h2>{mode === "in" ? "Sign in to Creator Studio" : "Create your account"}</h2>
+      <h2>{mode === "in" ? "Sign in to Atelier" : "Create your account"}</h2>
       {error && <p role="alert" className="error">{error}</p>}
       <form onSubmit={submit} className="form-stack">
         {mode === "up" && <label>Name<input name="name" autoComplete="name" maxLength={80} /></label>}

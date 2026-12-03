@@ -26,6 +26,7 @@ The application already passed the edit brief to the VM, but the worker planned 
 - Run `npm run build` and `npm run typecheck`.
 - The mock portal passed upload confirmation with a brief, bodyless completion, rejection of an oversized prompt, and concurrent retries sharing one job and credit debit.
 - Stubbed the Boat SDK and Claude request to assert that prompts and reference frames are combined, a prompt alone invokes Claude, and an automatic job without a prompt or style still provisions without a Claude key.
+- A live local test verified Firebase password sign-in, signed uploads for footage and a style reference, automatic Boat dispatch with a Studio brief, progress callbacks, and download of the finished five-second MP4.
 
 ## Setup outside the repo
 
@@ -37,7 +38,7 @@ Creator instructions govern supported caption and opening-label decisions. Refer
 
 ## Open issues and next steps
 
-- Verify the complete authenticated Firebase-to-Boat portal path. The local checkout has browser Firebase settings and lacks Admin credentials and a public callback URL.
+- A silent test clip stopped at transcription. The successful live test used a clip with spoken audio.
 - Add cut, B-roll, and audio planning in a separate renderer change.
 
 ## Notes for the next agent

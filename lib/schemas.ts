@@ -1,9 +1,18 @@
 import { z } from "zod";
 import { creditPackIds } from "@/lib/creem/catalog";
-import { jobStatuses } from "@/types";
+import { jobStatuses, trendIntervals, trendSources } from "@/types";
 
 export const id = z.string().trim().min(1).max(120);
 export const topic = z.string().trim().min(1).max(300);
+export const niche = z.string().trim().min(2, "Enter a niche, for example AI or machine learning.")
+  .max(200, "Keep the niche under 200 characters.");
+export const trendInterval = z.enum(trendIntervals);
+export const trendSource = z.enum(trendSources);
+export const trendSourceList = z.array(trendSource).min(1, "Choose at least one source.").max(trendSources.length)
+  .transform((sources) => [...new Set(sources)]);
+export const trendSettingsInput = z.object({ sources: trendSourceList });
+export const createTrendWatchInput = z.object({ niche, interval: trendInterval.default("1h"), sources: trendSourceList.optional() });
+export const updateTrendWatchInput = z.object({ status: z.enum(["active", "paused"]) });
 export const createProjectInput = z.object({
   title: z.string().trim().min(1).max(120),
   creativeProfileId: id.optional(),

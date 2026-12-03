@@ -2,9 +2,10 @@ import Link from "next/link";
 import { Check } from "lucide-react";
 import { Reveal } from "@/components/reveal";
 import { buttonVariants } from "@/components/ui/button";
+import { startingCredits } from "@/lib/config";
 
 const included = [
-  "40 credits to start",
+  `${startingCredits} credits to start`,
   "5 credits per edit or revision",
   "Credits come back if an edit fails",
   "Spending limits for agents",
