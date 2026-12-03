@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { CircleCheck, CreditCard, LoaderCircle } from "lucide-react";
+import { CircleCheck, CreditCard, LoaderCircle, Wallet } from "lucide-react";
 import { api, json, message } from "@/components/api";
 import { Button } from "@/components/ui/button";
+import { billingUpdatedEvent, LicenseKey } from "@/components/marketplace/style-marketplace";
 import type { CreditTransaction } from "@/types";
 
 export interface CreditPackView {
@@ -20,6 +21,8 @@ export interface CreditPackView {
 export interface Billing {
   mode: "mock" | "test";
   credits: number;
+  /** "creem" when the balance lives in the Creem customer-credits wallet. */
+  balanceSource?: "creem" | "local";
   editCost: number;
   packs: CreditPackView[];
   transactions: CreditTransaction[];
@@ -27,11 +30,19 @@ export interface Billing {
 
 interface CheckoutStatus {
   requestId: string;
+  kind?: "credits" | "style";
+  packId?: string;
+  styleId?: string;
   credits: number;
   status: "pending" | "paid" | "refunded";
+  licenseKey?: string;
 }
 
-type Confirmation = { state: "waiting" } | { state: "paid"; credits: number } | { state: "timeout" };
+type Confirmation =
+  | { state: "waiting" }
+  | { state: "paid"; kind: "credits"; credits: number }
+  | { state: "paid"; kind: "style"; licenseKey?: string }
+  | { state: "timeout" };
 
 const pollMs = 3000;
 const pollAttempts = 40;
@@ -59,8 +70,11 @@ export function BillingPanel({ billing, onRefresh }: { billing: Billing; onRefre
         try {
           const status = await api<CheckoutStatus>(`/api/billing/checkouts/${encodeURIComponent(requestId)}`);
           if (status.status !== "pending") {
-            setConfirmation({ state: "paid", credits: status.credits });
+            setConfirmation(status.kind === "style"
+              ? { state: "paid", kind: "style", licenseKey: status.licenseKey }
+              : { state: "paid", kind: "credits", credits: status.credits });
             await onRefresh();
+            window.dispatchEvent(new Event(billingUpdatedEvent));
             return;
           }
         } catch (failure) {
@@ -103,11 +117,18 @@ export function BillingPanel({ billing, onRefresh }: { billing: Billing; onRefre
           <h2 id="billing-title">Production credits</h2>
           <p className="muted">One edit or revision uses {billing.editCost} credits. Payments run through Creem, our merchant of record.</p>
         </div>
-        <p className="billing-balance"><strong>{billing.credits}</strong> <span>credits</span></p>
+        <div className="billing-balance-wrap">
+          <p className="billing-balance"><strong>{billing.credits}</strong> <span>credits</span></p>
+          {billing.balanceSource === "creem" && <span className="wallet-badge"><Wallet size={15} aria-hidden="true" /> Synced with Creem wallet</span>}
+        </div>
       </div>
 
       {confirmation?.state === "waiting" && <p role="status" className="notice"><LoaderCircle className="animate-spin" size={18} aria-hidden="true" /> Confirming your payment with Creem…</p>}
-      {confirmation?.state === "paid" && <p role="status" className="notice notice-success"><CircleCheck size={18} aria-hidden="true" /> Payment confirmed. {confirmation.credits} credits were added.</p>}
+      {confirmation?.state === "paid" && confirmation.kind === "credits" && <p role="status" className="notice notice-success"><CircleCheck size={18} aria-hidden="true" /> Payment confirmed. {confirmation.credits} credits were added.</p>}
+      {confirmation?.state === "paid" && confirmation.kind === "style" && <div role="status" className="notice notice-success notice-stack">
+        <span className="notice-line"><CircleCheck size={18} aria-hidden="true" /> Style unlocked.</span>
+        {confirmation.licenseKey && <LicenseKey value={confirmation.licenseKey} />}
+      </div>}
       {confirmation?.state === "timeout" && <p role="status" className="notice">Creem has not confirmed the payment yet. Refresh this page in a moment.</p>}
       {error && <p role="alert" className="error">{error}</p>}
 
@@ -144,6 +165,9 @@ export function BillingPanel({ billing, onRefresh }: { billing: Billing; onRefre
             <span>{entry.description}</span>
             <span className={entry.credits >= 0 ? "ledger-credit" : "ledger-debit"}>{entry.credits >= 0 ? "+" : "−"}{Math.abs(entry.credits)}</span>
             <small>{new Date(entry.createdAt).toLocaleString()} · balance {entry.balanceAfter}</small>
+            {entry.creemTransactionId && <small className="ledger-creem-id" title={entry.creemTransactionId}>
+              Creem wallet · <code>{entry.creemTransactionId}</code>
+            </small>}
           </li>
         ))}
       </ul>

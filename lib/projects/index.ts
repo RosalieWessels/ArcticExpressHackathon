@@ -24,7 +24,9 @@ export function requireProject(user: User, projectId: string) {
 }
 
 export function createProject(user: User, input: { title: string; creativeProfileId?: string }) {
-  if (input.creativeProfileId && !listCreatorProfiles(user).some((profile) => profile.id === input.creativeProfileId)) {
+  // Own profiles or any listed marketplace style; a locked style is enforced when an edit starts.
+  const profile = input.creativeProfileId ? store().profiles.get(input.creativeProfileId) : undefined;
+  if (input.creativeProfileId && (!profile || (profile.ownerId !== user.id && !profile.listing))) {
     throw new AppError(404, "Creative profile not found.");
   }
   const project: Project = { ...input, id: randomUUID(), ownerId: user.id, createdAt: new Date().toISOString() };

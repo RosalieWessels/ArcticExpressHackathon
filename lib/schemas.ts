@@ -56,3 +56,11 @@ export const checkoutInput = z.object({
     z.string().trim().regex(/^[A-Za-z0-9_-]{2,40}$/, "Discount codes use letters, numbers, dashes or underscores.").optional(),
   ),
 });
+const optionalText = (schema: z.ZodType<string>) =>
+  z.preprocess((value) => typeof value === "string" && !value.trim() ? undefined : value, schema.optional());
+export const publishStyleInput = z.object({
+  price: z.number().int().min(100).max(100000),
+  sharePercent: z.number().int().min(1).max(100),
+  payoutStoreId: optionalText(z.string().trim().regex(/^sto_[A-Za-z0-9]+$/, "Creem store IDs look like sto_…")),
+  payoutEmail: optionalText(z.email("Enter a valid payout email.")),
+}).refine((input) => !(input.payoutStoreId && input.payoutEmail), { message: "Choose a payout store ID or an email, not both." });

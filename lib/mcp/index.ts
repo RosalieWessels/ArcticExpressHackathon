@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createCheckout, getBilling, getCheckoutStatus } from "@/lib/creem";
 import { creditPacks, describePack } from "@/lib/creem/catalog";
 import { estimateCost, getCreditBalance, listCreditTransactions } from "@/lib/creem/credits";
+import { createStyleCheckout, listStyles, refreshStyleSplits } from "@/lib/creem/styles";
 import { AppError, errorMessage } from "@/lib/http";
 import { getJobStatus, getVideo, submitEdit } from "@/lib/jobs";
 import { researchTopic } from "@/lib/keenable";
@@ -19,7 +20,9 @@ function tool<Input>(handler: (input: Input) => unknown) {
     } catch (error) {
       const text = error instanceof AppError && error.status === 402 && error.message.startsWith("Insufficient")
         ? `${errorMessage(error)} Call list_credit_packs, then request_credits to get a Creem checkout link for the user to pay.`
-        : errorMessage(error);
+        : error instanceof AppError && error.status === 402 && error.message.startsWith("This style is locked")
+          ? `${errorMessage(error)} Call unlock_style with the styleId and give the user the checkout link.`
+          : errorMessage(error);
       return { isError: true, content: [{ type: "text" as const, text }] };
     }
   };
@@ -40,7 +43,7 @@ export function createMcpServer(user: User) {
   server.registerTool("get_credit_balance", { description: "Get your available production credits." }, tool(() => getCreditBalance(user)));
   server.registerTool("list_credit_packs", {
     description: "List the production credit packs you can ask the user to buy, with prices in minor currency units, plus the current balance and edit cost.",
-  }, tool(() => ({ ...getCreditBalance(user), editCost: estimateCost().credits, packs: creditPacks.map(describePack) })));
+  }, tool(async () => ({ ...await getCreditBalance(user), editCost: estimateCost().credits, packs: creditPacks.map(describePack) })));
   server.registerTool("request_credits", {
     description: "Create a Creem checkout for a credit pack. You cannot pay yourself: give the returned checkoutUrl to the user, "
       + "ask them to complete payment, then call get_checkout_status with the requestId until the status is paid.",
@@ -57,7 +60,27 @@ export function createMcpServer(user: User) {
   }, tool(({ requestId }) => getCheckoutStatus(user, requestId)));
   server.registerTool("get_billing_history", {
     description: "List recent credit purchases, edits, restored credits and refunds with the running balance.",
-  }, tool(() => ({ mode: getBilling(user).mode, ...getCreditBalance(user), transactions: listCreditTransactions(user) })));
+  }, tool(async () => {
+    const { mode, credits, balanceSource } = await getBilling(user);
+    return { mode, credits, balanceSource, transactions: listCreditTransactions(user) };
+  }));
+  server.registerTool("list_styles", {
+    description: "List the styles in the marketplace with price (minor currency units), author, author share and whether you may use them. "
+      + "A project can use a locked style, but edits need it unlocked first with unlock_style.",
+  }, tool(async () => {
+    await refreshStyleSplits();
+    return listStyles(user);
+  }));
+  server.registerTool("unlock_style", {
+    description: "Create a Creem checkout for a one-time style license. You cannot pay yourself: give the returned checkoutUrl to the user, "
+      + "ask them to complete payment, then call get_checkout_status with the requestId until the status is paid.",
+    inputSchema: z.object({ styleId: id }),
+  }, tool(async ({ styleId }) => {
+    const checkout = await createStyleCheckout(user, styleId, "agent");
+    return checkout.mode === "mock"
+      ? { ...checkout, note: "Demo mode: no payment provider is configured, so the style was unlocked immediately." }
+      : { ...checkout, status: "pending", next: "Ask the user to open checkoutUrl and pay, then call get_checkout_status with the requestId until the status is paid. Then start the edit again." };
+  }));
   server.registerTool("edit_video", { description: "Queue an edit within the authorized credit limit.", inputSchema: agentEdit },
     tool((input) => submitEdit(user, input)));
   server.registerTool("get_job_status", { description: "Read an editing job's progress.", inputSchema: jobIdInput },

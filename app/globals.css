@@ -174,3 +174,111 @@ small { font-size: 0.85rem; }
 .ledger-credit, .ledger-debit { font-variant-numeric: tabular-nums; font-weight: 650; }
 .ledger-credit { color: var(--primary); }
 .ledger-debit { color: var(--muted); }
+
+/* Creem wallet badge and ledger IDs */
+.billing-balance-wrap { display: grid; justify-items: end; gap: 0.3rem; }
+.wallet-badge, .split-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.12rem 0.55rem;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.wallet-badge { border-color: #78845a; color: var(--primary); }
+.ledger-creem-id { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ledger-creem-id code, .license-key code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; }
+.notice-stack { display: grid; justify-items: start; gap: 0.55rem; }
+.notice-line { display: inline-flex; align-items: center; gap: 0.5rem; }
+
+/* Style marketplace */
+.marketplace-panel, .earnings-panel { margin-top: 1rem; display: grid; gap: 1rem; }
+.marketplace-panel h2, .earnings-panel h2 { margin-bottom: 0.3rem; }
+.style-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 0.75rem; }
+.style-card {
+  display: grid;
+  grid-template-rows: auto auto auto 1fr auto;
+  gap: 0.55rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--background);
+  min-width: 0;
+}
+.style-card:hover { border-color: #78845a; }
+.style-card p { font-size: 0.94rem; overflow-wrap: anywhere; }
+.style-card .traits { margin-top: 0; font-size: 0.85rem; }
+.style-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.75rem; }
+.style-card-head h3 { line-height: 1.3; overflow-wrap: anywhere; }
+.style-card-head .pack-price { font-size: 1.35rem; white-space: nowrap; }
+.style-split { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; align-self: end; }
+.split-active { border-color: var(--primary); color: var(--primary); }
+.split-pending { border-color: #b9a35c; color: #e8d38f; }
+.split-not-configured { color: var(--muted); }
+.style-card-actions { display: grid; gap: 0.5rem; justify-items: start; }
+.style-card-actions .studio-button { width: 100%; }
+.style-state { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 650; font-size: 0.92rem; color: var(--muted); }
+.style-unlocked { color: var(--primary); }
+.license-key {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.3rem 0.3rem 0.3rem 0.6rem;
+  background: var(--card);
+  color: var(--foreground);
+}
+.license-key code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.copy-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex: none;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 0.8rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.copy-button:hover { border-color: var(--primary); color: var(--primary); }
+
+/* Style earnings */
+.earnings-table-wrap { overflow-x: auto; }
+.earnings-table { width: 100%; border-collapse: collapse; font-size: 0.94rem; }
+.earnings-table th, .earnings-table td { padding: 0.6rem 0.75rem 0.6rem 0; text-align: left; border-top: 1px solid var(--border); vertical-align: middle; }
+.earnings-table thead th { border-top: 0; color: var(--muted); font-size: 0.82rem; font-weight: 600; }
+.earnings-table tbody th { font-weight: 650; }
+.earnings-table td { font-variant-numeric: tabular-nums; }
+.earnings-amount { color: var(--primary); font-weight: 650; }
+.earnings-panel a { text-decoration: underline; }
+.inline-icon { display: inline; vertical-align: -0.1em; margin-left: 0.2rem; }
+
+/* Sell this style (creative profiles) */
+.sell-style { display: grid; gap: 0.6rem; margin-top: 0.75rem; }
+.listing-state { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; font-size: 0.92rem; }
+.listing-state svg { color: var(--primary); flex: none; }
+.sell-style summary { cursor: pointer; color: var(--primary); font-weight: 650; font-size: 0.92rem; width: fit-content; }
+.sell-form { margin-top: 0.75rem; }
+.sell-form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; width: 100%; }
+.payout-choice { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; width: 100%; }
+.payout-choice legend { font-size: 0.92rem; margin-bottom: 0.35rem; }
+.form-stack .payout-choice label { display: inline-flex; align-items: center; gap: 0.4rem; width: auto; }
+.form-stack .payout-choice input { width: auto; min-height: 0; accent-color: var(--primary); }
+.sell-form .error, .sell-form .notice { margin-bottom: 0; width: 100%; }
+
+@media (max-width: 740px) {
+  .billing-balance-wrap { justify-items: start; }
+  .style-grid { grid-template-columns: 1fr; }
+  .sell-form-row { grid-template-columns: 1fr; }
+  .earnings-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .earnings-table, .earnings-table tbody, .earnings-table tr { display: block; }
+  .earnings-table tr { border-top: 1px solid var(--border); padding: 0.6rem 0; }
+  .earnings-table th, .earnings-table td { display: flex; justify-content: space-between; gap: 1rem; border-top: 0; padding: 0.2rem 0; }
+  .earnings-table td::before { content: attr(data-label); color: var(--muted); font-size: 0.85rem; }
+}

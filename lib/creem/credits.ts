@@ -3,36 +3,94 @@ import { AppError } from "@/lib/http";
 import { store } from "@/lib/projects/store";
 import type { CreditTransactionKind, ProductionBudget, User } from "@/types";
 import { editCredits } from "./catalog";
+import { insufficient, walletBalance, walletCredit, walletDebit, walletEnabled, walletReverse } from "./wallet";
+
+/*
+ * Production credits. With a Creem test key, Creem's customer-credits wallet is the source of truth
+ * and the local ledger mirrors each change with its Creem transaction ID. Without a key, the local
+ * ledger is the balance (demo mode).
+ */
 
 export function estimateCost() {
   return { credits: editCredits };
 }
 
-export function getCreditBalance(user: User) {
-  return { credits: store().balances.get(user.id) ?? 0 };
+function localBalance(userId: string) {
+  return store().balances.get(userId) ?? 0;
 }
 
-/** Applies a signed credit change and records it in the ledger. Returns the new balance. */
-export function recordCredits(userId: string, kind: CreditTransactionKind, credits: number, description: string, reference?: string) {
+/** Records a change in the local ledger. In demo mode this is also the balance. */
+function record(userId: string, kind: CreditTransactionKind, credits: number, description: string, reference?: string, balanceAfter?: number, creemTransactionId?: string) {
   const { balances, ledger } = store();
-  const balanceAfter = (balances.get(userId) ?? 0) + credits;
-  balances.set(userId, balanceAfter);
-  ledger.push({ id: randomUUID(), userId, kind, credits, balanceAfter, description, reference, createdAt: new Date().toISOString() });
-  return balanceAfter;
-}
-
-export function reserveCredits(user: User, credits: number, budget?: ProductionBudget, jobId?: string) {
-  if (budget && credits > budget.maxCredits) throw new AppError(402, "This edit exceeds the authorized budget.");
-  const balance = getCreditBalance(user).credits;
-  if (credits > balance) {
-    throw new AppError(402, `Insufficient production credits: this edit needs ${credits} and the balance is ${balance}. Buy a credit pack to continue.`);
+  // Creem replays an idempotent write with the original transaction; record each transaction once.
+  if (creemTransactionId && ledger.some((entry) => entry.creemTransactionId === creemTransactionId)) {
+    if (balanceAfter !== undefined) balances.set(userId, balanceAfter);
+    return balanceAfter ?? localBalance(userId);
   }
-  recordCredits(user.id, "edit", -credits, "Edit or revision", jobId);
+  const nextLocal = localBalance(userId) + credits;
+  balances.set(userId, balanceAfter ?? nextLocal);
+  ledger.push({
+    id: randomUUID(), userId, kind, credits, balanceAfter: balanceAfter ?? nextLocal, description, reference,
+    creemTransactionId, createdAt: new Date().toISOString(),
+  });
+  return balanceAfter ?? nextLocal;
 }
 
-/** Returns the credits reserved for a job whose worker failed. */
-export function restoreCredits(userId: string, credits: number, jobId: string) {
-  recordCredits(userId, "restore", credits, "Credits returned for a failed edit", jobId);
+export async function getCreditBalance(user: User): Promise<{ credits: number; source: "creem" | "local" }> {
+  if (!walletEnabled()) return { credits: localBalance(user.id), source: "local" };
+  const credits = await walletBalance(user.id);
+  store().balances.set(user.id, credits);
+  return { credits, source: "creem" };
+}
+
+/** Adds purchased or restored credits once per `reference` (used as the idempotency key). */
+export async function grantCredits(userId: string, kind: "purchase" | "restore", credits: number, description: string, reference: string) {
+  if (!walletEnabled()) return record(userId, kind, credits, description, reference);
+  const transactionId = await walletCredit(userId, credits, reference, `${kind}:${reference}`);
+  return record(userId, kind, credits, description, reference, await walletBalance(userId), transactionId);
+}
+
+/** Spends credits for an edit. Returns the Creem transaction ID in wallet mode. */
+export async function spendCredits(user: User, credits: number, budget: ProductionBudget | undefined, jobId: string) {
+  if (budget && credits > budget.maxCredits) throw new AppError(402, "This edit exceeds the authorized budget.");
+  if (!walletEnabled()) {
+    const balance = localBalance(user.id);
+    if (credits > balance) throw insufficient(credits, balance);
+    record(user.id, "edit", -credits, "Edit or revision", jobId);
+    return undefined;
+  }
+  const transactionId = await walletDebit(user.id, credits, `job:${jobId}`, `edit:${jobId}`);
+  record(user.id, "edit", -credits, "Edit or revision", jobId, await walletBalance(user.id), transactionId);
+  return transactionId;
+}
+
+/** Returns the credits of a failed job, by reversing its Creem debit in wallet mode. */
+export async function restoreCredits(userId: string, credits: number, jobId: string, transactionId?: string) {
+  if (!walletEnabled() || !transactionId) {
+    record(userId, "restore", credits, "Credits returned for a failed edit", jobId);
+    return;
+  }
+  await walletReverse(transactionId);
+  record(userId, "restore", credits, "Credits returned for a failed edit", jobId, await walletBalance(userId));
+}
+
+/**
+ * Removes refunded credits. Creem never lets a balance go negative, so in wallet mode this removes
+ * what is left and reports the shortfall.
+ */
+export async function revokeCredits(userId: string, credits: number, description: string, reference: string) {
+  if (!walletEnabled()) {
+    record(userId, "refund", -credits, description, reference);
+    return { revoked: credits, shortfall: 0 };
+  }
+  const available = await walletBalance(userId);
+  const revoked = Math.min(credits, available);
+  let transactionId: string | undefined;
+  if (revoked > 0) transactionId = await walletDebit(userId, revoked, `refund:${reference}`, `refund:${reference}`);
+  const shortfall = credits - revoked;
+  record(userId, "refund", -revoked, shortfall ? `${description} (${shortfall} credits already spent)` : description,
+    reference, await walletBalance(userId), transactionId);
+  return { revoked, shortfall };
 }
 
 export function listCreditTransactions(user: User, limit = 20) {

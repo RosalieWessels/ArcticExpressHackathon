@@ -1,7 +1,8 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { z } from "zod";
 import { appUrl } from "@/lib/config";
-import { estimateCost, reserveCredits, restoreCredits } from "@/lib/creem/credits";
+import { estimateCost, restoreCredits, spendCredits } from "@/lib/creem/credits";
+import { assertStyleAccess } from "@/lib/creem/styles";
 import { startEditingJob } from "@/lib/editing";
 import { AppError } from "@/lib/http";
 import { getProject, requireProject } from "@/lib/projects";
@@ -34,6 +35,8 @@ export function getVideo(user: User, jobId: string) {
 
 export async function submitEdit(user: User, input: z.infer<typeof editInput>) {
   const { project, assets } = getProject(user, input.projectId);
+  const creativeProfile = project.creativeProfileId ? store().profiles.get(project.creativeProfileId) : undefined;
+  assertStyleAccess(user, creativeProfile);
   const footage = assets.filter((asset) => asset.ready && asset.kind === "footage");
   const references = assets.filter((asset) => asset.ready && asset.kind === "reference");
   if (input.revisionOf) {
@@ -55,7 +58,7 @@ export async function submitEdit(user: User, input: z.infer<typeof editInput>) {
     footageUrls: footage.map((asset) => signedMediaUrl(asset, "GET")),
     referenceVideoUrls: references.map((asset) => signedMediaUrl(asset, "GET")),
     instructions: input.instructions, script: input.script, researchContext: input.researchContext,
-    creativeProfile: project.creativeProfileId ? state.profiles.get(project.creativeProfileId) : undefined,
+    creativeProfile,
     maxCredits: input.maxCredits, outputObjectKey: output.objectKey,
     outputUploadUrl: signedMediaUrl(output, "PUT"),
     callbackUrl: appUrl(`/api/jobs/${jobId}/callback`), callbackToken,
@@ -66,20 +69,20 @@ export async function submitEdit(user: User, input: z.infer<typeof editInput>) {
     id: jobId, projectId: project.id, revisionOf: input.revisionOf, credits,
     event: { jobId, status: "queued", progress: 0 }, createdAt: timestamp, updatedAt: timestamp,
   };
-  reserveCredits(user, credits, input.maxCredits === undefined ? undefined : { maxCredits: input.maxCredits }, jobId);
+  record.creditTransactionId = await spendCredits(user, credits, input.maxCredits === undefined ? undefined : { maxCredits: input.maxCredits }, jobId);
   state.assets.set(output.id, output);
   state.jobs.set(jobId, { record, callbackHash: hash(callbackToken).toString("hex"), outputObjectKey: output.objectKey });
 
   try {
     record.executionId = await startEditingJob(job);
   } catch {
-    applyJobEvent(jobId, `Bearer ${callbackToken}`, { jobId, status: "failed", progress: 0, message: "Worker dispatch failed." });
+    await applyJobEvent(jobId, `Bearer ${callbackToken}`, { jobId, status: "failed", progress: 0, message: "Worker dispatch failed." });
     throw new AppError(503, "Could not dispatch the editing job.");
   }
   return record;
 }
 
-export function applyJobEvent(jobId: string, authorization: string | null, input: z.infer<typeof jobEventInput>) {
+export async function applyJobEvent(jobId: string, authorization: string | null, input: z.infer<typeof jobEventInput>) {
   const state = store();
   const job = state.jobs.get(jobId);
   const token = /^Bearer ([a-f0-9]{64})$/.exec(authorization ?? "")?.[1];
@@ -108,8 +111,9 @@ export function applyJobEvent(jobId: string, authorization: string | null, input
   } else {
     if (result || input.progress === 100) throw new AppError(400, "Only completed jobs can report a result or 100% progress.");
     event = { ...eventFields, status, progress: Math.max(input.progress, record.event.progress) };
-    if (status === "failed") restoreCredits(ownerId, record.credits, jobId);
   }
   record.event = event;
   record.updatedAt = new Date().toISOString();
+  // Return the credits after the terminal state is recorded, so a late duplicate event cannot restore twice.
+  if (status === "failed") await restoreCredits(ownerId, record.credits, jobId, record.creditTransactionId);
 }
