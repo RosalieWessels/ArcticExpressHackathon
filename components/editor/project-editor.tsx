@@ -1,0 +1,165 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { api, json, mediaUrl, message } from "@/components/api";
+import { Button } from "@/components/ui/button";
+import type { JobRecord, Project, ResearchContext, VideoAsset } from "@/types";
+
+type ProjectData = { project: Project; assets: VideoAsset[]; jobs: JobRecord[] };
+const isActive = ({ event }: JobRecord) => event.status !== "completed" && event.status !== "failed";
+
+export function ProjectEditor({ projectId }: { projectId: string }) {
+  const [data, setData] = useState<ProjectData>();
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  const [research, setResearch] = useState<ResearchContext>();
+  const [preview, setPreview] = useState<{ url: string; jobId: string }>();
+  const [revisionOf, setRevisionOf] = useState<string>();
+  const projectPath = `/api/projects/${encodeURIComponent(projectId)}`;
+  const hasActive = data?.jobs.some(isActive) ?? false;
+
+  useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        const next = await api<ProjectData>(projectPath);
+        if (cancelled) return;
+        setData(next);
+        if (next.jobs.some(isActive)) timer = setTimeout(refresh, 800);
+      } catch (failure) {
+        if (!cancelled) setError(message(failure));
+      }
+    }
+    void refresh();
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [projectPath, hasActive]);
+
+  async function action(work: () => Promise<void>) {
+    setError("");
+    setPending(true);
+    try {
+      await work();
+    } catch (failure) {
+      setError(message(failure));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function upload(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const file = fields.get("file");
+    if (!(file instanceof File) || !file.size) return;
+    void action(async () => {
+      if (file.size > 32 * 1024 * 1024) throw new Error("Mock uploads are limited to 32 MiB.");
+      const type = file.type || (/\.mov$/i.test(file.name) ? "video/quicktime" : "video/mp4");
+      const ticket = await api<{ uploadUrl: string; headers: Record<string, string> }>("/api/uploads", json({
+        projectId, filename: file.name, contentType: type, kind: fields.get("kind"),
+      }));
+      const response = await fetch(mediaUrl(ticket.uploadUrl), { method: "PUT", headers: ticket.headers, body: file });
+      if (!response.ok) throw new Error("The video upload failed.");
+      setData(await api<ProjectData>(projectPath));
+      form.reset();
+    });
+  }
+
+  function findResearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    void action(async () => {
+      setResearch(await api<ResearchContext>("/api/research", json({ topic: fields.get("topic") })));
+    });
+  }
+
+  function edit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    void action(async () => {
+      const job = await api<JobRecord>("/api/jobs", json({
+        projectId, instructions: fields.get("instructions"), script: fields.get("script"),
+        researchContext: research, revisionOf,
+      }));
+      setData((current) => current && { ...current, jobs: [job, ...current.jobs.filter((entry) => entry.id !== job.id)] });
+      setRevisionOf(undefined);
+    });
+  }
+
+  return (
+    <>
+      <Link href="/dashboard" className="back-link">All projects</Link>
+      <div className="page-head"><h1>{data?.project.title ?? "Project"}</h1></div>
+      {error && <p className="error" role="alert">{error}</p>}
+      {!data && !error && <p className="muted">Loading project…</p>}
+      {data && <div className="studio-grid">
+        <div className="panel-stack">
+          <section className="panel">
+            <h2>Source media</h2>
+            <form className="form-stack" onSubmit={upload}>
+              <label>Video file<input name="file" type="file" accept="video/mp4,video/webm,video/quicktime,.mov" required /></label>
+              <label>Use as<select name="kind"><option value="footage">Raw footage</option><option value="reference">Style reference</option></select></label>
+              <Button variant="outline" disabled={pending}>Upload video</Button>
+            </form>
+            <ul className="item-list files">
+              {data.assets.filter((asset) => asset.ready && asset.kind !== "output").map((asset) => <li key={asset.id}>
+                {asset.filename} <small>{asset.kind === "reference" ? "Style reference" : "Footage"}</small>
+              </li>)}
+            </ul>
+          </section>
+          <section className="panel">
+            <h2>Story research</h2>
+            <form className="form-stack" onSubmit={findResearch}>
+              <label>Topic<input name="topic" maxLength={300} required /></label>
+              <Button variant="outline" disabled={pending}>Find sources</Button>
+            </form>
+            {research && <div className="research">
+              <p>{research.summary}</p>
+              <ul>{research.sources.map((source, index) =>
+                <li key={`${source.url}-${index}`}>
+                  <a href={source.url} target="_blank" rel="noreferrer">{source.title}</a>
+                  {source.excerpt && <p className="muted">{source.excerpt}</p>}
+                </li>,
+              )}</ul>
+              <Button variant="outline" onClick={() => setResearch(undefined)}>Remove from edit</Button>
+            </div>}
+          </section>
+        </div>
+        <div className="panel-stack">
+          <section className="panel">
+            <h2>{revisionOf ? "Revise this cut" : "Edit direction"}</h2>
+            <form className="form-stack" onSubmit={edit}>
+              <label>Editing instructions<textarea name="instructions" placeholder="What should this cut feel like?" rows={4} required maxLength={4000} /></label>
+              <label>Script (optional)<textarea name="script" rows={3} maxLength={10000} /></label>
+              <div className="actions">
+                <Button disabled={pending || !data.assets.some((asset) => asset.ready && asset.kind === "footage")}>{revisionOf ? "Queue revision" : "Start edit"}</Button>
+                {revisionOf && <Button variant="outline" type="button" onClick={() => setRevisionOf(undefined)}>Cancel revision</Button>}
+              </div>
+            </form>
+          </section>
+          <section className="panel">
+            <h2>Video versions</h2>
+            {!data.jobs.length && <p className="muted">Finished edits and their progress appear here.</p>}
+            <ul className="item-list versions">
+              {data.jobs.map((job, index) => <li key={job.id}>
+                <div className="version-title"><h3>Version {data.jobs.length - index}</h3><span className="status">{job.event.status}</span></div>
+                {isActive(job) && <progress aria-label={`Version ${data.jobs.length - index} progress`} value={job.event.progress} max={100} />}
+                {job.event.message && <p className="muted">{job.event.message}</p>}
+                {job.event.status === "completed" && <div className="actions">
+                  <Button variant="outline" disabled={pending} onClick={() => void action(async () => {
+                    const result = await api<{ url: string }>(`/api/jobs/${job.id}/video`);
+                    setPreview({ url: mediaUrl(result.url), jobId: job.id });
+                  })}>Preview</Button>
+                  <Button variant="outline" onClick={() => { setRevisionOf(job.id); document.querySelector<HTMLTextAreaElement>('textarea[name="instructions"]')?.focus(); }}>Revise</Button>
+                </div>}
+                {preview?.jobId === job.id && <video controls playsInline src={preview.url} aria-label={`Version ${data.jobs.length - index} preview`} />}
+              </li>)}
+            </ul>
+          </section>
+        </div>
+      </div>}
+    </>
+  );
+}
