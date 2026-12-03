@@ -74,7 +74,8 @@ export async function createUpload(user: User, input: z.infer<typeof uploadInput
  * check the object the next time anyone asks.
  */
 export async function confirmUploaded(asset: VideoAsset, ownerId: string): Promise<VideoAsset> {
-  if (asset.ready || dataMode() === "memory") return asset;
+  // Link imports (sourceUrl) are marked ready by lib/storage/links.ts once their metadata is saved.
+  if (asset.ready || asset.sourceUrl || dataMode() === "memory") return asset;
   const [exists] = await bucket().file(asset.objectKey).exists();
   if (!exists) return asset;
   const ready = { ...asset, ready: true };

@@ -21,6 +21,10 @@ export interface VideoAsset {
   objectKey: string;
   ready: boolean;
   durationSeconds?: number;
+  /** For style references added from a link (Instagram, TikTok, YouTube): the page it came from. */
+  sourceUrl?: string;
+  /** Set when importing from `sourceUrl` failed. */
+  error?: string;
 }
 
 export interface CreativeProfile {

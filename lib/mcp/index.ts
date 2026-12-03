@@ -7,8 +7,9 @@ import { AppError, errorMessage } from "@/lib/http";
 import { getJobStatus, getVideo, submitEdit } from "@/lib/jobs";
 import { researchTopic } from "@/lib/keenable";
 import { createProject, listCreatorProfiles } from "@/lib/projects";
-import { checkoutInput, createProjectInput, editInput, id, topic, uploadInput } from "@/lib/schemas";
+import { checkoutInput, createProjectInput, editInput, id, referenceLinkInput, topic, uploadInput } from "@/lib/schemas";
 import { createUpload } from "@/lib/storage";
+import { addReferenceLink } from "@/lib/storage/links";
 import type { User } from "@/types";
 
 function tool<Input>(handler: (input: Input) => unknown) {
@@ -34,6 +35,11 @@ export function createMcpServer(user: User) {
     tool((input) => createProject(user, input)));
   server.registerTool("get_upload_url", { description: "Get a signed PUT URL for footage or a style reference.", inputSchema: uploadInput },
     tool((input) => createUpload(user, input)));
+  server.registerTool("add_reference_link", {
+    description: "Add a style reference video from an Instagram, TikTok or YouTube link. It downloads in the background; "
+      + "poll the project until the asset is ready before starting an edit.",
+    inputSchema: referenceLinkInput,
+  }, tool((input) => addReferenceLink(user, input)));
   server.registerTool("research_topic", { description: "Find supporting sources for a story topic.", inputSchema: z.object({ topic }) },
     tool((input) => researchTopic(input.topic)));
   server.registerTool("estimate_cost", { description: "Estimate the production credits for one edit." }, tool(estimateCost));

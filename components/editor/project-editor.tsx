@@ -8,6 +8,7 @@ import type { JobRecord, Project, ResearchContext, VideoAsset } from "@/types";
 
 type ProjectData = { project: Project; assets: VideoAsset[]; jobs: JobRecord[] };
 const isActive = ({ event }: JobRecord) => event.status !== "completed" && event.status !== "failed";
+const isImporting = (asset: VideoAsset) => Boolean(asset.sourceUrl && !asset.ready && !asset.error);
 
 export function ProjectEditor({ projectId }: { projectId: string }) {
   const [data, setData] = useState<ProjectData>();
@@ -17,7 +18,7 @@ export function ProjectEditor({ projectId }: { projectId: string }) {
   const [preview, setPreview] = useState<{ url: string; jobId: string }>();
   const [revisionOf, setRevisionOf] = useState<string>();
   const projectPath = `/api/projects/${encodeURIComponent(projectId)}`;
-  const hasActive = data?.jobs.some(isActive) ?? false;
+  const hasActive = (data?.jobs.some(isActive) || data?.assets.some(isImporting)) ?? false;
 
   useEffect(() => {
     let cancelled = false;
@@ -27,7 +28,7 @@ export function ProjectEditor({ projectId }: { projectId: string }) {
         const next = await api<ProjectData>(projectPath);
         if (cancelled) return;
         setData(next);
-        if (next.jobs.some(isActive)) timer = setTimeout(refresh, 800);
+        if (next.jobs.some(isActive) || next.assets.some(isImporting)) timer = setTimeout(refresh, 1500);
       } catch (failure) {
         if (!cancelled) setError(message(failure));
       }
@@ -55,7 +56,7 @@ export function ProjectEditor({ projectId }: { projectId: string }) {
     const file = fields.get("file");
     if (!(file instanceof File) || !file.size) return;
     void action(async () => {
-      if (file.size > 32 * 1024 * 1024) throw new Error("Mock uploads are limited to 32 MiB.");
+      if (file.size > 1024 * 1024 * 1024) throw new Error("Uploads are limited to 1 GB.");
       const type = file.type || (/\.mov$/i.test(file.name) ? "video/quicktime" : "video/mp4");
       const ticket = await api<{ uploadUrl: string; headers: Record<string, string> }>("/api/uploads", json({
         projectId, filename: file.name, contentType: type, kind: fields.get("kind"),
@@ -63,6 +64,17 @@ export function ProjectEditor({ projectId }: { projectId: string }) {
       const response = await fetch(mediaUrl(ticket.uploadUrl), { method: "PUT", headers: ticket.headers, body: file });
       if (!response.ok) throw new Error("The video upload failed.");
       setData(await api<ProjectData>(projectPath));
+      form.reset();
+    });
+  }
+
+  function addLink(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    void action(async () => {
+      const asset = await api<VideoAsset>("/api/references", json({ projectId, url: String(fields.get("url")).trim() }));
+      setData((current) => current && { ...current, assets: [...current.assets, asset] });
       form.reset();
     });
   }
@@ -103,9 +115,20 @@ export function ProjectEditor({ projectId }: { projectId: string }) {
               <label>Use as<select name="kind"><option value="footage">Raw footage</option><option value="reference">Style reference</option></select></label>
               <Button variant="outline" disabled={pending}>Upload video</Button>
             </form>
+            <form className="form-stack link-form" onSubmit={addLink}>
+              <label>Or add a style reference from a link
+                <input name="url" type="url" required maxLength={500} placeholder="https://www.instagram.com/reel/…" />
+              </label>
+              <small>Instagram, TikTok or YouTube. We download it as a reference for the edit&apos;s style.</small>
+              <Button variant="outline" disabled={pending}>Add reference link</Button>
+            </form>
             <ul className="item-list files">
-              {data.assets.filter((asset) => asset.ready && asset.kind !== "output").map((asset) => <li key={asset.id}>
-                {asset.filename} <small>{asset.kind === "reference" ? "Style reference" : "Footage"}</small>
+              {data.assets.filter((asset) => asset.kind !== "output" && (asset.ready || asset.sourceUrl)).map((asset) => <li key={asset.id}>
+                <span>
+                  {asset.sourceUrl ? <a href={asset.sourceUrl} target="_blank" rel="noreferrer">{asset.filename}</a> : asset.filename}
+                  {asset.error && <small className="file-error" role="status">{asset.error}</small>}
+                </span>
+                <small>{isImporting(asset) ? "Downloading…" : asset.error ? "Failed" : asset.kind === "reference" ? "Style reference" : "Footage"}</small>
               </li>)}
             </ul>
           </section>
