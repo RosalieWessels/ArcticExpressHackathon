@@ -361,6 +361,8 @@ export interface GapPost {
   /** Only when Keenable's snippet carried it; most posts have none. */
   likes?: number;
   comments?: number;
+  /** Thumbnail (Instagram CDN URL, expires after some days), filled in after the analysis by addGapImages. */
+  image?: string;
 }
 
 /** A content topic: one the creator covers, or a gap their peers cover and they don't. */
@@ -387,6 +389,8 @@ export interface GapPeer {
   name?: string;
   url: string;
   followers?: number;
+  /** Profile photo (Instagram CDN URL, expires after some days). */
+  image?: string;
   /** IDs of topics (covered and gaps) they post about. */
   topicIds: string[];
   /** Their posts we found, best first. */
@@ -422,4 +426,6 @@ export interface GapAnalysis {
   ideas: GapIdea[];
   createdAt: string;
   provider: "mock" | "keenable";
+  /** Set once creator photos and reel thumbnails were looked up (POST /api/gaps/:id/images), so it runs once. */
+  imagesAddedAt?: string;
 }

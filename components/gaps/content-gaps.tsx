@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Clapperboard, ExternalLink, Link2, Search, X } from "lucide-react";
+import { Check, Clapperboard, ExternalLink, Film, Heart, Link2, Search, X } from "lucide-react";
 import { api, json, message } from "@/components/api";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { savePrefill } from "@/components/studio/prefill";
-import type { GapAnalysis, GapIdea, GapPost, ResearchContext } from "@/types";
+import type { GapAnalysis, GapIdea, GapPeer, GapPost, GapTopic, ResearchContext } from "@/types";
 import { GapGraph, peerKey, topicLinks, type GraphFocus } from "./gap-graph";
 import { displayHandle, engagement, formatCount, formatWhole, initials, shortDate, truncate } from "./format";
+import { Photo } from "./photo";
 
 const exampleHandle = "chrispathway";
 
@@ -95,24 +96,95 @@ function Loading({ handle }: { handle: string }) {
   );
 }
 
-function ProofPost({ post }: { post: GapPost }) {
+/** A similar creator's round photo, or their initials in ink. */
+function PeerAvatar({ peer, className = "" }: { peer: GapPeer; className?: string }) {
+  const key = peerKey(peer.handle);
+  return (
+    <span className={`gaps-peer-avatar ${className}`} aria-hidden="true">
+      <Photo src={peer.image} fallback={<span className="gaps-peer-avatar-initials">{initials(peer.name || key)}</span>} />
+    </span>
+  );
+}
+
+/** A reel's thumbnail, or a small reel tile. */
+function ReelThumb({ post, className = "" }: { post: GapPost; className?: string }) {
+  return (
+    <span className={`gaps-thumb ${className}`} aria-hidden="true">
+      <Photo src={post.image} fallback={<Film size={16} className="gaps-thumb-icon" />} />
+    </span>
+  );
+}
+
+function ProofPost({ post, author }: { post: GapPost; author?: GapPeer }) {
   const stats = engagement(post.likes, post.comments);
   return (
     <li className="gaps-proof">
-      <a href={post.url} target="_blank" rel="noopener noreferrer">
-        <span className="gaps-proof-author">@{post.author}<ExternalLink size={12} aria-hidden="true" className="inline-icon" /></span>
-        {post.caption && <span className="gaps-proof-caption">{truncate(post.caption, 90)}</span>}
-        {stats && <span className="gaps-proof-stats">{stats}</span>}
-        <span className="sr-only"> (opens Instagram in a new tab)</span>
+      <a href={post.url} target="_blank" rel="noopener noreferrer" className={post.image ? "gaps-proof-has-thumb" : undefined}>
+        {post.image && <ReelThumb post={post} className="gaps-proof-thumb" />}
+        <span className="gaps-proof-body">
+          <span className="gaps-proof-author">
+            {author?.image && <PeerAvatar peer={author} className="gaps-proof-avatar" />}
+            @{post.author}<ExternalLink size={12} aria-hidden="true" className="inline-icon" />
+          </span>
+          {post.caption && <span className="gaps-proof-caption">{truncate(post.caption, 90)}</span>}
+          {stats && <span className="gaps-proof-stats">{stats}</span>}
+        </span>
+        <span className="sr-only"> (opens the reel on Instagram in a new tab)</span>
       </a>
     </li>
   );
 }
 
-function IdeaCard({ idea, rank, topicName, pending, error, onMakeVideo }: {
+/** The open creator card inside the similar creators list: their reels and a way to Instagram. */
+function PeerCard({ peer, topics }: { peer: GapPeer; topics: GapTopic[] }) {
+  const key = peerKey(peer.handle);
+  const profileUrl = peer.url || `https://www.instagram.com/${key}/`;
+  const reels = peer.posts.slice(0, 6);
+  return (
+    <div className="gaps-peer-card" id={`gaps-peer-card-${key}`} role="region" aria-label={`@${key}'s reels`}>
+      {topics.length > 0 && (
+        <div className="gaps-peer-card-topics">
+          <span className="sr-only">Topics you share or they cover: </span>
+          {topics.map((topic) => (
+            <span key={topic.id} className={`gaps-tag${topic.covered ? "" : " gaps-tag-gap"}`}>{topic.name}</span>
+          ))}
+        </div>
+      )}
+      <a href={profileUrl} target="_blank" rel="noopener noreferrer" className={`${buttonVariants()} gaps-peer-open`}>
+        Open on Instagram<ExternalLink size={15} aria-hidden="true" /><span className="sr-only"> (new tab)</span>
+      </a>
+      {reels.length > 0 && (
+        <div className="gaps-peer-reels">
+          <h4>Their reels we found</h4>
+          <ul>
+            {reels.map((post, index) => (
+              // Some "posts" are just the profile URL, so the URL alone isn't a unique key.
+              <li key={`${index}:${post.url}`}>
+                <a href={post.url} target="_blank" rel="noopener noreferrer">
+                  <ReelThumb post={post} />
+                  <span className="gaps-peer-reel-body">
+                    <span className="gaps-peer-reel-caption">{post.caption ? truncate(post.caption, 70) : "Reel"}</span>
+                    {post.likes !== undefined && (
+                      <span className="gaps-peer-reel-likes"><Heart size={11} aria-hidden="true" />{formatCount(post.likes)} likes</span>
+                    )}
+                  </span>
+                  <ExternalLink size={13} aria-hidden="true" className="gaps-peer-reel-out" />
+                  <span className="sr-only"> (opens the reel on Instagram in a new tab)</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function IdeaCard({ idea, rank, topicName, peerByKey, pending, error, onMakeVideo }: {
   idea: GapIdea;
   rank: number;
   topicName?: string;
+  peerByKey: Map<string, GapPeer>;
   pending: boolean;
   error?: string;
   onMakeVideo: () => void;
@@ -135,7 +207,9 @@ function IdeaCard({ idea, rank, topicName, pending, error, onMakeVideo }: {
       {idea.proof.length > 0 && (
         <div className="gaps-proof-wrap">
           <h4>Proof from similar creators</h4>
-          <ul className="gaps-proof-list">{idea.proof.slice(0, 3).map((post) => <ProofPost key={post.url} post={post} />)}</ul>
+          <ul className="gaps-proof-list">{idea.proof.slice(0, 3).map((post, index) => (
+            <ProofPost key={`${index}:${post.url}`} post={post} author={peerByKey.get(peerKey(post.author))} />
+          ))}</ul>
         </div>
       )}
       <div className="gaps-idea-actions">
@@ -149,8 +223,10 @@ function IdeaCard({ idea, rank, topicName, pending, error, onMakeVideo }: {
   );
 }
 
-function Result({ analysis }: { analysis: GapAnalysis }) {
+function Result({ analysis, loadingPhotos }: { analysis: GapAnalysis; loadingPhotos: boolean }) {
   const router = useRouter();
+  const [selectedPeer, setSelectedPeer] = useState<string | null>(null);
+  const peerItems = useRef(new Map<string, HTMLLIElement>());
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [focus, setFocus] = useState<GraphFocus | null>(null);
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
@@ -167,12 +243,16 @@ function Result({ analysis }: { analysis: GapAnalysis }) {
   const coveredCount = analysis.topics.length - gapCount;
   const { profile } = analysis;
 
+  const peerByKey = useMemo(() => new Map(analysis.peers.map((peer) => [peerKey(peer.handle), peer])), [analysis]);
+
+  // Same order as the graph: hover or keyboard focus, then the open creator card, then the selected topic.
+  const highlight: GraphFocus | null = focus
+    ?? (selectedPeer ? { kind: "peer", handle: selectedPeer } : selectedTopicId ? { kind: "topic", id: selectedTopicId } : null);
   const highlightedPeers = new Set<string>();
-  if (focus?.kind === "topic" || (!focus && selectedTopicId)) {
-    const id = focus?.kind === "topic" ? focus.id : selectedTopicId!;
-    for (const handle of links.get(id) ?? []) highlightedPeers.add(handle);
-  } else if (focus?.kind === "peer") {
-    highlightedPeers.add(peerKey(focus.handle));
+  if (highlight?.kind === "topic") {
+    for (const handle of links.get(highlight.id) ?? []) highlightedPeers.add(handle);
+  } else if (highlight?.kind === "peer") {
+    highlightedPeers.add(peerKey(highlight.handle));
   }
   const peers = [...analysis.peers].sort((a, b) => {
     const degree = (handle: string) => [...links.values()].filter((set) => set.has(peerKey(handle))).length;
@@ -182,6 +262,33 @@ function Result({ analysis }: { analysis: GapAnalysis }) {
   function toggleTopic(id: string) {
     setSelectedTopicId((current) => (current === id ? null : id));
   }
+
+  /** Opens a creator's card (or closes it when it's already open); from the map, brings the card into view. */
+  function togglePeer(key: string, fromMap = false) {
+    const opening = selectedPeer !== key;
+    setSelectedPeer(opening ? key : null);
+    if (!opening || !fromMap) return;
+    window.requestAnimationFrame(() => {
+      const item = peerItems.current.get(key);
+      item?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" });
+    });
+  }
+
+  function closePeer() {
+    const key = selectedPeer;
+    setSelectedPeer(null);
+    // Keep keyboard users where they were: back on the creator's row.
+    if (key && peerItems.current.get(key)?.contains(document.activeElement)) {
+      peerItems.current.get(key)?.querySelector<HTMLButtonElement>(".gaps-peer-link")?.focus();
+    }
+  }
+
+  useEffect(() => {
+    if (!selectedPeer) return;
+    const onKey = (event: globalThis.KeyboardEvent) => { if (event.key === "Escape") closePeer(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  });
 
   async function makeVideo(idea: GapIdea) {
     setMakingId(idea.id);
@@ -250,15 +357,17 @@ function Result({ analysis }: { analysis: GapAnalysis }) {
             </p>
           </div>
           {analysis.topics.length > 0
-            ? <GapGraph analysis={analysis} focus={focus} selectedTopicId={selectedTopicId} avatarFailed={avatarFailed}
-              onFocusChange={setFocus} onSelectTopic={toggleTopic} onAvatarError={() => setAvatarFailed(true)} />
+            ? <GapGraph analysis={analysis} focus={focus} selectedTopicId={selectedTopicId} selectedPeer={selectedPeer}
+              avatarFailed={avatarFailed} onFocusChange={setFocus} onSelectTopic={toggleTopic}
+              onSelectPeer={(key) => togglePeer(key, true)} onAvatarError={() => setAvatarFailed(true)} />
             : <p className="gaps-empty">No topics found for this profile. Try a creator with more public reels.</p>}
           <ul className="gaps-legend" aria-label="Legend">
             <li><span className="gaps-swatch gaps-swatch-covered" aria-hidden="true" />Your topics</li>
             <li><span className="gaps-swatch gaps-swatch-gap" aria-hidden="true" />Gaps</li>
             <li><span className="gaps-swatch gaps-swatch-peer" aria-hidden="true" />Similar creators</li>
           </ul>
-          <p className="gaps-graph-hint">Hover a topic to see who posts it. Select it to filter your ideas.</p>
+          <p className="gaps-graph-hint">Hover a topic to see who posts it. Select it to filter your ideas. Select a creator to see their reels.</p>
+          {loadingPhotos && <p className="gaps-photos-loading" role="status">Loading creator photos…</p>}
         </section>
 
         {/* The graph's labels get small on phones; this list does the same job there. */}
@@ -280,26 +389,49 @@ function Result({ analysis }: { analysis: GapAnalysis }) {
               const key = peerKey(peer.handle);
               const best = bestLikes(peer.posts);
               const on = highlightedPeers.has(key);
+              const open = selectedPeer === key;
+              const topics = peerTopics(peer.handle);
               return (
-                <li key={key} className={highlightedPeers.size ? (on ? "is-lit" : "is-dim") : undefined}
+                <li key={key} ref={(node) => { if (node) peerItems.current.set(key, node); else peerItems.current.delete(key); }}
+                  className={`${open ? "is-open " : ""}${highlightedPeers.size ? (on ? "is-lit" : "is-dim") : ""}`.trim() || undefined}
                   onMouseEnter={() => setFocus({ kind: "peer", handle: key })} onMouseLeave={() => setFocus(null)}>
-                  <a href={peer.url || `https://www.instagram.com/${key}/`} target="_blank" rel="noopener noreferrer" className="gaps-peer-link"
+                  <button type="button" className="gaps-peer-link" aria-expanded={open} aria-controls={open ? `gaps-peer-card-${key}` : undefined}
+                    onClick={() => togglePeer(key)}
                     onFocus={() => setFocus({ kind: "peer", handle: key })} onBlur={() => setFocus(null)}>
-                    <span className="gaps-peer-initial" aria-hidden="true">{initials(peer.name || key)}</span>
-                    <span className="gaps-peer-name">
-                      <strong>@{key}</strong>
-                      {(peer.name || peer.followers !== undefined) && (
-                        <small>{[peer.name, peer.followers !== undefined ? `${formatCount(peer.followers)} followers` : ""].filter(Boolean).join(", ")}</small>
+                    <PeerAvatar peer={peer} />
+                    {open
+                      ? (
+                        <span className="gaps-peer-name">
+                          {peer.name && <span className="gaps-peer-fullname font-display">{peer.name}</span>}
+                          <strong>@{key}</strong>
+                          {peer.followers !== undefined && <small><b>{formatCount(peer.followers)}</b> followers</small>}
+                        </span>
+                      )
+                      : (
+                        <span className="gaps-peer-name">
+                          <strong>@{key}</strong>
+                          {(peer.name || peer.followers !== undefined) && (
+                            <small>{[peer.name, peer.followers !== undefined ? `${formatCount(peer.followers)} followers` : ""].filter(Boolean).join(", ")}</small>
+                          )}
+                        </span>
                       )}
-                    </span>
-                    <span className="sr-only"> (opens Instagram in a new tab)</span>
-                  </a>
-                  <div className="gaps-peer-tags">
-                    {peerTopics(peer.handle).map((topic) => (
-                      <span key={topic.id} className={`gaps-tag${topic.covered ? "" : " gaps-tag-gap"}`}>{topic.name}</span>
-                    ))}
-                    {best !== undefined && <span className="gaps-peer-best">Best post {formatCount(best)} likes</span>}
-                  </div>
+                    <span className="sr-only">{open ? ", hide their reels" : ", show their reels"}</span>
+                  </button>
+                  {open && (
+                    <button type="button" className="gaps-peer-close" onClick={closePeer} aria-label={`Close @${key}`}>
+                      <X size={16} aria-hidden="true" />
+                    </button>
+                  )}
+                  {open
+                    ? <PeerCard peer={peer} topics={topics} />
+                    : (
+                      <div className="gaps-peer-tags">
+                        {topics.map((topic) => (
+                          <span key={topic.id} className={`gaps-tag${topic.covered ? "" : " gaps-tag-gap"}`}>{topic.name}</span>
+                        ))}
+                        {best !== undefined && <span className="gaps-peer-best">Best post {formatCount(best)} likes</span>}
+                      </div>
+                    )}
                 </li>
               );
             })}
@@ -328,7 +460,7 @@ function Result({ analysis }: { analysis: GapAnalysis }) {
         <ol className="gaps-idea-list" aria-live="polite">
           {shown.map((idea) => (
             <IdeaCard key={idea.id} idea={idea} rank={ranked.indexOf(idea) + 1} topicName={topicById.get(idea.topicId)?.name}
-              pending={makingId === idea.id} error={makeError?.id === idea.id ? makeError.text : undefined}
+              peerByKey={peerByKey} pending={makingId === idea.id} error={makeError?.id === idea.id ? makeError.text : undefined}
               onMakeVideo={() => void makeVideo(idea)} />
           ))}
         </ol>
@@ -345,6 +477,8 @@ export function ContentGaps({ initialId }: { initialId?: string }) {
   const [running, setRunning] = useState("");
   const [error, setError] = useState("");
   const [opening, setOpening] = useState(Boolean(initialId));
+  const [loadingPhotosId, setLoadingPhotosId] = useState("");
+  const photosRequested = useRef(new Set<string>());
 
   useEffect(() => {
     let cancelled = false;
@@ -359,6 +493,24 @@ export function ContentGaps({ initialId }: { initialId?: string }) {
     }
     return () => { cancelled = true; };
   }, [initialId]);
+
+  // Creator photos and reel thumbnails are looked up once per analysis, after it is on screen. Nothing waits on it,
+  // and if it fails the map keeps its initials.
+  useEffect(() => {
+    if (!analysis || analysis.provider !== "keenable" || analysis.imagesAddedAt) return;
+    const id = analysis.id;
+    if (photosRequested.current.has(id)) return;
+    photosRequested.current.add(id);
+    setLoadingPhotosId(id);
+    api<GapAnalysis>(`/api/gaps/${encodeURIComponent(id)}/images`, { method: "POST" })
+      .then((updated) => {
+        if (!updated || updated.id !== id) return;
+        setAnalysis((current) => (current?.id === id ? updated : current));
+        setPast((current) => current?.map((item) => (item.id === id ? updated : item)));
+      })
+      .catch(() => undefined)
+      .finally(() => setLoadingPhotosId((current) => (current === id ? "" : current)));
+  }, [analysis]);
 
   function show(item: GapAnalysis) {
     setAnalysis(item);
@@ -429,7 +581,7 @@ export function ContentGaps({ initialId }: { initialId?: string }) {
       {error && <p role="alert" className="error">{error}</p>}
       {running && <Loading handle={running} />}
       {!running && opening && <p className="muted">Opening analysis…</p>}
-      {!running && analysis && <Result key={analysis.id} analysis={analysis} />}
+      {!running && analysis && <Result key={analysis.id} analysis={analysis} loadingPhotos={loadingPhotosId === analysis.id} />}
     </div>
   );
 }

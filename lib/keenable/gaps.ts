@@ -443,6 +443,7 @@ interface PeerInfo {
   handle: string;
   name?: string;
   followers?: number;
+  image?: string;
   /** Topic IDs where this peer has a post on the topic. */
   topicIds: Set<string>;
   posts: GapPost[];
@@ -675,6 +676,7 @@ async function runPipeline(keenable: Keenable, user: User, handle: string): Prom
     if (!parsed) continue;
     read.peer.name = parsed.name ?? read.peer.name;
     read.peer.followers = parsed.followers;
+    read.peer.image = parsed.image;
     read.peer.texts.push(...parsed.posts.map((post) => post.caption), parsed.bio ?? "");
     updateRelevance(read.peer);
     // A few hundred followers is a hobby account, not a similar creator.
@@ -847,8 +849,14 @@ async function runPipeline(keenable: Keenable, user: User, handle: string): Prom
     name: peer.name,
     url: profileUrl(peer.handle),
     followers: peer.followers,
+    image: peer.image,
     topicIds: allTopics.filter((topic) => topic.evidence.has(peer.handle)).map((topic) => topic.id),
-    posts: [...peer.posts].sort(byStrength).slice(0, 5),
+    // Real reels first; a post known only from their profile page links to the profile, so drop those when reels exist.
+    posts: (() => {
+      const sorted = [...peer.posts].sort(byStrength);
+      const reels = sorted.filter((post) => isPostUrl(post.url));
+      return (reels.length ? reels : sorted).slice(0, 5);
+    })(),
   }));
   debug("done", Date.now() - started, "ms");
 
@@ -892,6 +900,46 @@ export async function getGapAnalysis(user: User, analysisId: string): Promise<Ga
   const analysis = await store().getGapAnalysis(analysisId);
   if (!analysis || analysis.ownerId !== user.id) throw new AppError(404, "Analysis not found.");
   return analysis;
+}
+
+/** Compare Instagram URLs regardless of "www." and a trailing slash. */
+const urlKey = (url: string) => url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/+$/, "").toLowerCase();
+const isPostUrl = (url: string) => /instagram\.com\/(reel|reels|p)\//i.test(url);
+
+/**
+ * Fills in similar creators' profile photos and reel thumbnails after the analysis, so the map appears first and the
+ * pictures follow. Keenable returns a page's main image when it reads an Instagram profile (the photo) or a reel (its
+ * thumbnail). Runs once per analysis (imagesAddedAt); missing pictures stay missing and the page shows initials.
+ */
+export async function addGapImages(user: User, analysisId: string): Promise<GapAnalysis> {
+  const analysis = await getGapAnalysis(user, analysisId);
+  if (analysis.imagesAddedAt) return analysis;
+  const keenable = analysis.provider === "keenable" ? client() : undefined;
+  const images = new Map<string, string>();
+  if (keenable) {
+    const urls: string[] = [];
+    const want = (url: string) => { if (urls.length < 32 && !urls.some((other) => urlKey(other) === urlKey(url))) urls.push(url); };
+    for (const peer of analysis.peers) if (!peer.image) want(peer.url);
+    // Reels shown first: ideas' proof, then each creator's best reels.
+    for (const idea of analysis.ideas) for (const post of idea.proof) if (!post.image && isPostUrl(post.url)) want(post.url);
+    for (const peer of analysis.peers) for (const post of peer.posts.slice(0, 3)) if (!post.image && isPostUrl(post.url)) want(post.url);
+    const chunks = Array.from({ length: Math.ceil(urls.length / 8) }, (_, index) => urls.slice(index * 8, index * 8 + 8));
+    const runs = await settle(chunks.map((chunk) => keenable.fetch(chunk, { maxChars: 500, maxAgeHours: 168 })), 25_000);
+    for (const page of fulfilled(runs).flatMap((response) => response.results)) {
+      if (!page.error && page.image && /^https:\/\//.test(page.image)) images.set(urlKey(page.url), page.image);
+    }
+  }
+  const withImage = (post: GapPost): GapPost => post.image || !images.has(urlKey(post.url)) ? post : { ...post, image: images.get(urlKey(post.url)) };
+  const updated: GapAnalysis = {
+    ...analysis,
+    peers: analysis.peers.map((peer) => ({ ...peer, image: peer.image ?? images.get(urlKey(peer.url)), posts: peer.posts.map(withImage) })),
+    ideas: analysis.ideas.map((idea) => ({ ...idea, proof: idea.proof.map(withImage) })),
+    topics: analysis.topics.map((topic) => ({ ...topic, posts: topic.posts.map(withImage) })),
+    imagesAddedAt: new Date().toISOString(),
+  };
+  await store().saveGapAnalysis(updated);
+  debug("images", images.size, "of", analysis.peers.length, "peers and their reels");
+  return updated;
 }
 
 export function gapStarterPrompt(analysis: GapAnalysis, idea: GapIdea) {

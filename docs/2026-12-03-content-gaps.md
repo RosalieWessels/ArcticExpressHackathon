@@ -34,6 +34,11 @@ A creator's real question is "what should I post next?", and the honest answer i
   4. **Proof.** One Instagram search per candidate (up to 9). A candidate becomes a gap only with enough creators in the niche posting about it. A Keenable suggestion, which is niche-aware, needs 2 distinct creators. A topic taken from one peer's profile, where junk like "Brands" came from, needs 3, or 2 plus a reel with 500 or more likes. At most 3 gaps are kept. Idea titles and hooks are written at the same time by a prompt on the creator's profile, then checked for length and loops, with a template as fallback.
 
   Every idea is backed by at least 2 creators that the graph shows, and its "why" line counts exactly those creators.
+- **Creator photos and reel thumbnails** (added on `feature/gaps-creator-photos`):
+  - `addGapImages` and `POST /api/gaps/:analysisId/images` fill in `GapPeer.image` and `GapPost.image` after the analysis, so the map appears first and the pictures fade in.
+  - Keenable returns a page's main image when it reads an Instagram profile (the photo) or a reel (its thumbnail). Peers whose profiles were already read in stage 3 get their photo for free; the rest, plus up to 32 reels, are fetched 8 URLs per call.
+  - It runs once per analysis (`imagesAddedAt`), and the images are saved with it.
+  - In the UI, similar creators appear as photos on the map. Clicking one opens a card with **Open on Instagram** and their reels, each linking straight to the reel. Proof reels in the idea cards show their thumbnails.
 - **Store** (`lib/projects/store.ts`, Oljen's area, additive): `saveGapAnalysis`, `getGapAnalysis`, `listGapAnalyses`, kept in memory or in Firestore `gapAnalyses/{id}`. Queries filter by owner and sort in memory, so no composite index is needed.
 - **Routes:**
   - `POST /api/gaps { handle }` returns 201 with the analysis; `maxDuration` is 120.
@@ -83,6 +88,8 @@ Not verified:
 - **Firestore mode:** typechecked only.
 - **Large lifestyle creators:** they can get no gaps, as with @jayshetty. Their captions are quotes, which match fewer creators.
 
+**Photos:** on a saved @chrispathway analysis, the first call took 20 s and found photos for 9 of 12 similar creators, thumbnails for all 12 proof reels and 19 of 21 other reels. A second call returned instantly.
+
 ## Setup outside the repo
 
 None beyond `KEENABLE_API_KEY`. One analysis makes about 30 Keenable calls (searches plus profile fetches with prompts), so it uses noticeably more Keenable credits than a trend search. It doesn't charge app credits yet.
@@ -104,6 +111,8 @@ None beyond `KEENABLE_API_KEY`. One analysis makes about 30 Keenable calls (sear
 - **Map labels:** on a crowded map a creator's handle can overlap a gap label on the right edge.
 
 ## Notes for the next agent
+
+- Instagram CDN image URLs are signed and expire after some days, so older analyses lose their pictures. Every image in the UI falls back to initials or an icon. A later fix could re-fetch them when they fail, or store copies in our own storage.
 
 - Set `GAPS_DEBUG=1` to log stage timings, candidate clusters and rejected gaps on the server.
 - Instagram search snippets that carry numbers start with "873 likes, 416 comments - handle on October 2, 2026:". Searching a reel's own caption does not return that reel's likes; it returns other posts.
