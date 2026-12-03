@@ -74,4 +74,6 @@ None. Clips must be marked as B-roll, either in the studio's media bin or in the
 
 ## Notes for the next agent
 
+A new worker file must be added to `workerFiles` in `lib/editing/boat.ts`, or Boat never copies it and the worker fails to start. `worker/broll.ts` was missing from that list in the first commit (`7834705`) and was added in the next one.
+
 Cutaway file names are `cutaway-N.mp4` in the render workspace. The plan refers to B-roll by the name sent in `brollUrls`. If a later job's B-roll names don't match, those cutaways are dropped.

@@ -10,7 +10,7 @@ import { downloadMedia, uploadMedia } from "../../worker/media";
 import { appNeedsTunnel, closeBoatTunnel, openBoatTunnel, tunnelTarget } from "./boat-tunnel";
 
 const directory = "creator-studio";
-const workerFiles = ["baseline.ts", "boat-entry.ts", "callback.ts", "caption-plan.ts", "analysis.ts", "claude-preview.ts", "editing-rules.ts", "graphic-logos.ts", "graphics.ts", "media.ts", "pictures.ts", "reference-preview.ts", "skills/animate.md"] as const;
+const workerFiles = ["baseline.ts", "boat-entry.ts", "broll.ts", "callback.ts", "caption-plan.ts", "analysis.ts", "claude-preview.ts", "editing-rules.ts", "graphic-logos.ts", "graphics.ts", "media.ts", "pictures.ts", "reference-preview.ts", "skills/animate.md"] as const;
 const ttlSeconds = 1800;
 const nodeCommand = "node --experimental-strip-types boat-entry.ts";
 
