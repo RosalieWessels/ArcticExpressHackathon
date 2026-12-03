@@ -53,3 +53,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-03 | [Reference-driven captions and revision playback](2026-12-03-caption-reference-revisions.md) | Boat, jobs, Studio |
 | 2026-12-03 | [Roast panel: readable in the light studio](2026-12-03-roast-panel-light.md) | Studio roast panel |
 | 2026-12-03 | [Opening motion and reference-driven graphics](2026-12-03-boat-motion-graphics.md) | Boat, Claude animation skill, job callbacks |
+| 2026-12-03 | [Larger Boat workers for Studio edits](2026-12-03-boat-long-video-workers.md) | Boat provisioning, Studio edits |

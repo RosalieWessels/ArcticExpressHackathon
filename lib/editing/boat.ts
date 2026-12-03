@@ -3,7 +3,7 @@ import { link, lstat, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { isIP } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { BoatApi, Configuration, waitUntilReady, writeText } from "@boatdev/sdk";
+import { BoatApi, Configuration, CreateSandboxRequestTypeEnum, waitUntilReady, writeText } from "@boatdev/sdk";
 import type { EditJob } from "../../types";
 import type { RenderPreset } from "../../worker/baseline";
 import { downloadMedia, uploadMedia } from "../../worker/media";
@@ -64,11 +64,16 @@ export async function inspectBoatExecution(executionId: string) {
   }
 }
 
-async function prepareSandbox(api: BoatApi) {
+async function prepareSandbox(api: BoatApi, fallbackSize: "small" | "default") {
+  const requestedSize = process.env.BOAT_WORKER_SIZE?.trim() || fallbackSize;
+  const size = Object.values(CreateSandboxRequestTypeEnum).find((value) => value === requestedSize);
+  if (!size) {
+    throw new Error("BOAT_WORKER_SIZE must be small, default, large, or xlarge.");
+  }
   const files = await Promise.all(workerFiles.map((name) =>
     readFile(join(process.cwd(), "worker", name), "utf8")));
   const { sandbox } = await api.create({
-    idempotencyKey: randomUUID(), type: "small", ttlSeconds, noEnv: true,
+    idempotencyKey: randomUUID(), type: size, ttlSeconds, noEnv: true,
     snapshots: false, visibility: "private", labels: { app: "creator-studio" },
     from: process.env.BOAT_WORKER_SNAPSHOT || undefined,
   });
@@ -136,7 +141,7 @@ export async function startBoatEditingJob(job: EditJob): Promise<string> {
   ];
   for (const url of urls) if (!isAppUrl(url)) requireRemoteUrl(url);
   const api = boatClient();
-  const sandboxId = await prepareSandbox(api);
+  const sandboxId = await prepareSandbox(api, "default");
   try {
     let sent = job;
     if (urls.some(isAppUrl)) {
@@ -187,7 +192,7 @@ export async function runBoatFile(source: { path: string } | { url: string; refe
   const api = boatClient();
   const workspace = await mkdtemp(join(dirname(output), ".boat-edit-"));
   try {
-    const sandboxId = await prepareSandbox(api);
+    const sandboxId = await prepareSandbox(api, "small");
     try {
       console.log(`Boat sandbox: ${sandboxId}`);
       let args: string;
