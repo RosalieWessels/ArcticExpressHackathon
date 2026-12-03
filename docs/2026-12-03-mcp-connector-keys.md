@@ -3,7 +3,7 @@
 - **Date:** 2026-12-03
 - **Author:** Sangeeths
 - **Written with:** Claude Code
-- **Branch / PR:** `feature/mcp-connector-auth`
+- **Branch / PR:** `feature/mcp-connector-auth` (PR #5); tunnel follow-up on `feature/connector-tunnel-dev`
 - **Area:** new `lib/connector`, `app/api/mcp`, new `app/api/connector-key`, dashboard. Cross-area: `lib/projects/store.ts` (Oljen), `components/dashboard/*` and `app/globals.css` (Christian)
 
 ## Summary
@@ -36,6 +36,7 @@ Creators use their own Claude plan through an MCP connector. Two things were mis
   - steps for claude.ai and Claude Desktop, and a ready-to-copy Claude Code command
 - **`app/globals.css`:** small `.connect-*` rules. Grid items get `min-width: 0` so long URLs truncate instead of overflowing.
 - **`.env.example`, `README.md`:** `CONNECTOR_KEY_REQUIRED`, connector setup, and the tunnel recipe.
+- **`next.config.ts` (new, tunnel follow-up):** `allowedDevOrigins: ["*.trycloudflare.com"]`. Next 16 blocks cross-origin requests to dev-only resources by default, so without it the dev server doesn't fully serve its pages through a quick tunnel. It only affects `next dev`, not production builds.
 
 ## How to run and test
 
@@ -47,8 +48,9 @@ Creators use their own Claude plan through an MCP connector. Two things were mis
   - without a key: the demo fallback when optional, a foreign origin still 403, and 401 when required
   - replacing a key invalidates the old one; revoking works
 - **In Chrome** (dashboard on the dev server): the panel renders with no console errors, "Create key" shows the key once, and the localhost warning appears. Fixed: long values overflowed the panel.
+- **Through a Cloudflare quick tunnel** (tunnel follow-up, dev server with `CONNECTOR_KEY_REQUIRED=true`): `/dashboard` returns 200; `/api/mcp` returns 401 without a key and with a wrong key; with a temporary key, `initialize` and `tools/list` (23 tools) succeed. The temporary key was revoked afterwards.
 - **Not tested:**
-  - a real claude.ai connector over a public tunnel (needs the tunnel to be started; see below)
+  - a real claude.ai connector over the tunnel (the creator adds it in claude.ai with their own key)
   - Firestore mode (no Firebase admin key on this machine)
   - `AUTH_MODE=firebase` sign-in for the key routes, though they use the same `requireUser` as every other route
 
@@ -57,7 +59,7 @@ Creators use their own Claude plan through an MCP connector. Two things were mis
 For the claude.ai demo:
 
 1. Run `cloudflared tunnel --url http://127.0.0.1:3000`. `cloudflared` is installed through Homebrew.
-2. In `.env.local`, set `APP_BASE_URL=https://<name>.trycloudflare.com` and `CONNECTOR_KEY_REQUIRED=true`. Restart `npm run dev`.
+2. In `.env.local`, set `APP_BASE_URL=https://<name>.trycloudflare.com` and `CONNECTOR_KEY_REQUIRED=true`. `next dev` reloads `.env.local` by itself; restart only if the panel still shows the old URL.
 3. Create a key under Connect Claude, then add the connector in claude.ai: Settings → Connectors → custom connector, the URL, "No sign in", and the `x-api-key` header.
 
 A quick tunnel's URL changes every run, so update `APP_BASE_URL` each time. With `DATA_MODE=firebase`, also add the tunnel origin to the bucket CORS (`CORS_ORIGINS`, then `npm run firebase:setup`).
