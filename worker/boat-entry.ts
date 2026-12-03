@@ -12,8 +12,16 @@ async function runJob(jobPath: string) {
   await unlink(jobPath);
   const { styleApiKey, previewUploadUrls, ...job }: EditJob & { styleApiKey?: string } = JSON.parse(text);
   let progress = 0;
+  const publishEvent = async (event: JobEvent) => {
+    try {
+      await postJobEvent(job, event, 1);
+    } catch {
+      // Studio can recover this event through Boat's authenticated command-status API.
+      console.log(`Studio job event: ${JSON.stringify(event)}`);
+    }
+  };
   const report = async (status: Exclude<JobStatus, "completed" | "failed" | "queued">, percent: number, message: string, preview?: EditPreview) => {
-    await postJobEvent(job, { jobId: job.jobId, status, progress: percent, message, preview });
+    await publishEvent({ jobId: job.jobId, status, progress: percent, message, preview });
     progress = percent;
   };
   const workspace = await mkdtemp(join(process.cwd(), ".edit-"));
@@ -44,11 +52,11 @@ async function runJob(jobPath: string) {
       jobId: job.jobId, status: "completed", progress: 100,
       result: { jobId: job.jobId, durationSeconds, outputObjectKey: job.outputObjectKey },
     };
-    await postJobEvent(job, completed);
+    await publishEvent(completed);
   } catch (error) {
     const message = error instanceof Error && /^(Could not sample any saved style references|Claude style matching|Claude request failed)/.test(error.message)
       ? error.message : "The Boat editor could not finish this edit.";
-    await postJobEvent(job, {
+    await publishEvent({
       jobId: job.jobId, status: "failed", progress, message,
     });
     throw new Error("Boat edit failed.");

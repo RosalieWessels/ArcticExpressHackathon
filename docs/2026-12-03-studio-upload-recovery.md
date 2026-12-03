@@ -18,7 +18,9 @@ A confirmed Firebase upload started a Boat worker that exited before its first p
 
 - Once Storage confirms the upload, Studio updates the media bin and adds thumbnail metadata separately. Active Studio polling retries after a transient project request failure.
 - The project and job status endpoints check Boat when an active execution goes quiet. A known worker exit uses the same terminal job transaction and credit refund as a failed worker callback.
+- If the callback is unavailable, Boat continues the edit and writes the event to its command output. Studio can recover that event on the next status check. Recovered completion still requires the expected uploaded output.
 - Selecting a failed version with a ready source clip lets the user start a new edit against that clip, even when the project contains other footage.
+- Studio shows a source selector for manual Boat edits when a project has multiple clips. The default is the retry or revision source when available, otherwise the newest main clip. Requests that omit a source in a project with multiple ready clips receive a clear error before credits are reserved or Boat is called.
 - Changes touch Rosalie's Boat worker, Oljen's job service, and Christian's Studio.
 
 ## How to run and test
@@ -26,6 +28,8 @@ A confirmed Firebase upload started a Boat worker that exited before its first p
 Run `npm run typecheck` and `npm run build`. The development checkout reconciled a real stopped Boat job, preserved its ready asset, and recorded one five-credit refund. An isolated memory-mode check verified that the retry retains the selected clip in a project with multiple assets and rejects an unrelated asset ID.
 
 After replacing a failed local callback tunnel, a live manual edit of a saved clip reported progress and delivered the finished MP4. The source frame arrived during testing. The intermediate styled frame did not appear on that run.
+
+A subsequent live test used two ready clips and a deliberately unreachable callback URL. The API rejected the request without a clip selection. With one clip selected, Studio recovered rendering progress and completion from Boat and downloaded the MP4. The fallback can skip intermediate preview frames between status checks.
 
 ## Setup outside the repo
 

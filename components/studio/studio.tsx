@@ -17,10 +17,11 @@ type ProjectData = { project: Project; assets: VideoAsset[]; jobs: JobRecord[] }
  * The editing studio: upload clips, B-roll and style references, describe the video, and review versions.
  * It talks only to the app's API, so it works the same with the mock editor and with Firebase + Boat.
  */
-export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
+export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadBytes }: {
   projectId: string;
   /** Set when this server starts an edit automatically after a footage upload. */
   autoEditCredits?: number;
+  singleClipEdits: boolean;
   maxUploadBytes: number;
 }) {
   const [data, setData] = useState<ProjectData>();
@@ -30,6 +31,7 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
   const [meta, setMeta] = useState<Record<string, ClipMeta>>({});
   const [uploads, setUploads] = useState<PendingUpload[]>([]);
   const [selectedId, setSelectedId] = useState<string>();
+  const [chosenClipId, setChosenClipId] = useState<string>();
   const [videoUrls, setVideoUrls] = useState<Record<string, string>>({});
   const [revisionOf, setRevisionOf] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
@@ -105,9 +107,20 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
   // Load the playable URL once the selected version is done.
   const selected = data?.jobs.find((job) => job.id === selectedId);
   const selectedDone = selected?.event.status === "completed";
+  const footage = (data?.assets ?? [])
+    .filter((asset) => asset.ready && asset.kind === "footage")
+    .sort((first, second) => (second.createdAt ?? "").localeCompare(first.createdAt ?? ""));
   const retryClip = selected?.event.status === "failed" && !revisionOf
-    ? data?.assets.find((asset) => asset.id === selected.sourceAssetId && asset.ready)
+    ? footage.find((asset) => asset.id === selected.sourceAssetId)
     : undefined;
+  const originalClipId = data?.jobs.find((job) => job.id === revisionOf)?.sourceAssetId;
+  const sourceClip = singleClipEdits
+    ? footage.find((asset) => asset.id === chosenClipId)
+      ?? retryClip
+      ?? footage.find((asset) => asset.id === originalClipId)
+      ?? footage.find((asset) => meta[asset.id]?.role !== "broll")
+      ?? footage[0]
+    : retryClip;
   useEffect(() => {
     if (!selectedId || !selectedDone || videoUrls[selectedId]) return;
     api<{ url: string }>(`/api/jobs/${selectedId}/video`)
@@ -143,7 +156,10 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
         assets: [...current.assets.filter((entry) => entry.id !== asset.id), asset],
         jobs: job ? [job, ...current.jobs.filter((entry) => entry.id !== job.id)] : current.jobs,
       });
-      if (job) setSelectedId(job.id);
+      if (job) {
+        setSelectedId(job.id);
+        setChosenClipId(undefined);
+      }
       void preview.then((frame) => {
         const current = metaRef.current[asset.id];
         if (current) rememberMeta(asset.id, { ...current, ...frame });
@@ -180,11 +196,10 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
     setSubmitting(true);
     setError("");
     try {
-      const footage = data.assets.filter((asset) => asset.ready && asset.kind === "footage");
       const broll = footage.filter((asset) => meta[asset.id]?.role === "broll").map((asset) => asset.filename);
       const clips = footage.filter((asset) => meta[asset.id]?.role !== "broll").map((asset) => asset.filename);
       // The API has no B-roll field yet, so the roles travel in the brief.
-      const roles = !retryClip && broll.length
+      const roles = !sourceClip && broll.length
         ? `\n\nMain clips: ${clips.join(", ") || "none"}. B-roll: ${broll.join(", ")}. Use the B-roll as cutaways over the main clips.`
         : "";
       const job = await api<JobRecord>("/api/jobs", json({
@@ -193,7 +208,7 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
         script: input.script,
         researchContext: input.researchContext,
         revisionOf,
-        sourceAssetId: retryClip?.id,
+        sourceAssetId: sourceClip?.id,
         useStyleLibrary,
       }));
       setData((current) => current && { ...current, jobs: [job, ...current.jobs.filter((entry) => entry.id !== job.id)] });
@@ -209,8 +224,7 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
     }
   }
 
-  const ready = data?.assets.filter((asset) => asset.ready && asset.kind !== "output") ?? [];
-  const hasFootage = ready.some((asset) => asset.kind === "footage");
+  const hasFootage = footage.length > 0;
   const busyUploads = uploads.some((upload) => upload.status !== "failed");
   const revisingNumber = revisionOf && data ? data.jobs.length - data.jobs.findIndex((job) => job.id === revisionOf) : undefined;
   const blockedReason = !hasFootage ? "Add at least one clip first." : busyUploads ? "Wait for the uploads to finish." : undefined;
@@ -266,16 +280,39 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
                 selectedId={selectedId}
                 videoUrl={selectedId ? videoUrls[selectedId] : undefined}
                 hasFootage={hasFootage}
-                onSelect={setSelectedId}
+                onSelect={(jobId) => {
+                  setSelectedId(jobId);
+                  setChosenClipId(undefined);
+                }}
                 onRevise={(jobId) => {
                   setRevisionOf(jobId);
+                  setChosenClipId(undefined);
                   document.getElementById("studio-prompt")?.focus();
                 }}
               />
             </section>
 
             <aside aria-label="Direction" className="p-5 lg:border-l lg:border-border">
-              {retryClip && <p className="mb-4 truncate text-sm text-muted-foreground">Retrying {retryClip.filename}</p>}
+              {singleClipEdits && footage.length > 1 && (
+                <label className="mb-4 grid gap-1.5 text-sm font-medium">
+                  Clip to edit
+                  <select
+                    value={sourceClip?.id ?? ""}
+                    onChange={(event) => setChosenClipId(event.target.value)}
+                    disabled={submitting}
+                    className="min-w-0 rounded-xl border border-border bg-card px-3 py-2 text-sm"
+                  >
+                    {footage.map((asset) => (
+                      <option key={asset.id} value={asset.id}>
+                        {asset.filename}{meta[asset.id]?.role === "broll" ? " (B-roll)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {retryClip && (!singleClipEdits || footage.length === 1) && (
+                <p className="mb-4 truncate text-sm text-muted-foreground">Retrying {retryClip.filename}</p>
+              )}
               <DirectionPanel
                 revising={revisingNumber}
                 styleName={styleName}
