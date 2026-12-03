@@ -10,8 +10,9 @@ import type { uploadInput } from "@/lib/schemas";
 
 const scope = globalThis as typeof globalThis & { creatorStudioStorageKey?: Buffer };
 const lifetimeMs = 30 * 60 * 1000;
-const memoryMaxBytes = 32 * 1024 * 1024;
-const storageMaxBytes = 1024 * 1024 * 1024;
+// Demo mode keeps uploads in the server's memory; Firebase Storage takes creators' full-length footage.
+const memoryMaxBytes = 256 * 1024 * 1024;
+const storageMaxBytes = 2 * 1024 * 1024 * 1024;
 export const uploadLimitBytes = () => dataMode() === "firebase" ? storageMaxBytes : memoryMaxBytes;
 
 const folders = { footage: "raw", reference: "references", output: "outputs" } as const;
@@ -105,7 +106,7 @@ export async function serveMedia(request: Request, assetId: string) {
   if (asset.ready) throw new AppError(409, "This upload is already complete.");
   if (request.headers.get("content-type") !== asset.contentType) throw new AppError(415, "Unexpected media type.");
   if (!request.body || Number(request.headers.get("content-length")) > memoryMaxBytes) {
-    throw new AppError(413, "Mock uploads must be between 1 byte and 32 MiB.");
+    throw new AppError(413, "Demo-mode uploads can be up to 256 MiB. Use Firebase (DATA_MODE=firebase) for larger videos.");
   }
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -117,7 +118,7 @@ export async function serveMedia(request: Request, assetId: string) {
       size += value.length;
       if (size > memoryMaxBytes) {
         await reader.cancel();
-        throw new AppError(413, "Mock uploads are limited to 32 MiB.");
+        throw new AppError(413, "Demo-mode uploads can be up to 256 MiB. Use Firebase (DATA_MODE=firebase) for larger videos.");
       }
       chunks.push(value);
     }
