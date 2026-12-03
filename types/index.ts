@@ -28,6 +28,25 @@ export interface VideoAsset {
   /** Set when importing from `sourceUrl` failed. */
   error?: string;
   createdAt?: string;
+  /** Footage only: a main take or a B-roll cutaway. Unset means a main clip. */
+  role?: FootageRole;
+  /**
+   * Set when the clip was added from the content library: the original upload it reuses.
+   * The copy shares the original's `objectKey`, so no bytes are duplicated.
+   */
+  sourceAssetId?: string;
+}
+
+export type FootageRole = "clip" | "broll";
+
+/** One uploaded clip in the creator's content library, with the projects it is used in. */
+export interface ContentLibraryItem {
+  /** The original upload (never a library copy). */
+  asset: VideoAsset;
+  /** Short-lived signed URL for previewing the clip. */
+  url: string;
+  /** The project the clip was first uploaded to, then every project it was added to. */
+  projects: { id: string; title: string }[];
 }
 
 export interface CreativeProfile {
