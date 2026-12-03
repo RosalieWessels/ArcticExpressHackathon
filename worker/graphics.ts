@@ -51,6 +51,30 @@ function cleanLayers(cue: GraphicCue, validWord: (index: number) => boolean): Gr
   });
 }
 
+/** The word at which a layer fades out (a pose to opacity 0), or Infinity when it stays until the scene ends. */
+const hiddenAt = (layer: GraphicLayer) => layer.poses.find((pose) => pose.opacity <= 0.05)?.word ?? Infinity;
+
+/** How much two layers overlap, as a share of the smaller one. */
+function overlapShare(a: GraphicLayer, b: GraphicLayer) {
+  const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 ? (w * h) / Math.min(a.width * a.height, b.width * b.height) : 0;
+}
+
+/**
+ * Text and logos never print over each other: a text or logo layer that overlaps one already kept, while both
+ * are visible, is dropped. Shapes are backgrounds and may sit under anything.
+ */
+function withoutCollisions(layers: GraphicLayer[]) {
+  const kept: GraphicLayer[] = [];
+  for (const layer of layers) {
+    const clash = layer.kind !== "shape" && kept.some((other) => other.kind !== "shape" &&
+      layer.revealWord < hiddenAt(other) && other.revealWord < hiddenAt(layer) && overlapShare(layer, other) > 0.15);
+    if (!clash) kept.push(layer);
+  }
+  return kept;
+}
+
 export function cleanGraphics(cues: GraphicCue[] | undefined, words: Word[]): GraphicCue[] {
   const validWord = (index: number) => Number.isInteger(index) && index >= 0 && index <= graphicLimits.word && Boolean(words[index]);
   if (!Array.isArray(cues)) return [];
@@ -63,7 +87,7 @@ export function cleanGraphics(cues: GraphicCue[] | undefined, words: Word[]): Gr
       return [{ label, logo: graphicLogoNames.includes(logo) ? logo : "", badge: cleanText(item.badge, graphicLimits.badge) }];
     });
     const stepCount = Number.isInteger(cue.stepCount) && cue.stepCount >= 2 ? Math.min(cue.stepCount, graphicLimits.steps) : 0;
-    const layers = cleanLayers(cue, validWord);
+    const layers = withoutCollisions(cleanLayers(cue, validWord));
     if (!items.length && !stepCount && !layers.length) return [];
     const stepWords = [...new Set(Array.isArray(cue.stepWords) ? cue.stepWords : [])]
       .filter((index) => validWord(index) && index > cue.startWord && index <= cue.endWord)
@@ -115,6 +139,23 @@ export function placeGraphics(cues: GraphicCue[], words: Word[], duration: numbe
   return placements;
 }
 
+/** Average advance of a heavy sans character, in em (Arial Black is about 0.72; Arial Bold about 0.6). */
+const charEm = 0.7;
+
+/**
+ * The largest font that fits `text` in a box without breaking a word: one line, or two lines split at spaces
+ * when the text has several words. Pixels in, pixels out.
+ */
+export function fitFont(text: string, width: number, height: number, max: number) {
+  const usable = width * 0.92;
+  const words = text.split(/\s+/).filter(Boolean);
+  const longest = Math.max(1, ...words.map((word) => word.length));
+  const oneLine = Math.min(max, usable / (text.length * charEm), height * 0.9 / 1.12);
+  const twoLines = words.length > 1
+    ? Math.min(max, usable / (longest * charEm), usable * 2 * 0.88 / (text.length * charEm), height * 0.9 / 2.24) : 0;
+  return Math.max(oneLine, twoLines);
+}
+
 function layerClips(layers: GraphicLayer[], words: Word[], { box, end, unit }: Placement) {
   return layers.map((layer) => {
     const start = words[layer.revealWord].start;
@@ -127,7 +168,7 @@ function layerClips(layers: GraphicLayer[], words: Word[], { box, end, unit }: P
     const content = path ? logoMarkup(path) : layer.kind === "text" ? `<span>${escapeHtml(layer.value)}</span>` : "";
     const layerWidth = box.w * layer.width / 100;
     const layerHeight = box.h * layer.height / 100;
-    const fontSize = Math.min(unit * 1.6, layerHeight * 0.7);
+    const fontSize = layer.kind === "text" ? fitFont(layer.value, layerWidth, layerHeight, unit * 1.6) : Math.min(unit * 1.6, layerHeight * 0.7);
     // Always rounded: at least 35% of the shorter side, so a bar becomes a pill and a box a soft tile.
     const side = Math.min(layerWidth, layerHeight);
     const radius = Math.min(side / 2, Math.max(side * layer.radius / 100, side * 0.35));
@@ -143,7 +184,11 @@ export function graphicClips(placements: Placement[], words: Word[]) {
       const icon = path ? logoMarkup(path) : "";
       return `<div class="graphic-item">${icon}<span>${escapeHtml(label)}</span>${badge ? `<b>${escapeHtml(badge)}</b>` : ""}</div>`;
     }).join("");
-    const card = items ? `<div class="graphic-card">${items}</div>` : "";
+    // Estimated card width in em: each chip's label, logo, badge and padding, plus the gaps and the card padding.
+    const cardEm = cue.items.reduce((total, item) => total + item.label.length * charEm + 1.24 +
+      (logoPath(item.logo) ? 1.76 : 0) + (item.badge ? item.badge.length * charEm + 1.24 : 0), 1.2 + 0.5 * Math.max(0, cue.items.length - 1));
+    const cardScale = Math.min(1, box.w / unit / Math.max(1, cardEm));
+    const card = items ? `<div class="graphic-card" style="font-size:${cardScale.toFixed(3)}em">${items}</div>` : "";
     const markers = Array.from({ length: cue.stepCount }, (_, step) => {
       const at = step === 0 ? start : words[cue.stepWords[step - 1]]?.start;
       const timing = at !== undefined && at < end - 0.16 ? ` data-on="${at}"` : "";
@@ -163,20 +208,30 @@ export const graphicStyles = `
 .graphic-card{box-sizing:border-box;min-height:3.35em;max-width:100%;display:flex;align-items:center;justify-content:center;gap:0.5em;padding:0.45em 0.6em;background:var(--paper);border-radius:1.68em;box-shadow:0 0.45em 1.2em #17131f40}
 .graphic-item{position:relative;min-width:0;display:flex;align-items:center;justify-content:center;gap:0.4em;padding:0.32em 0.62em;border-radius:1.2em;background:color-mix(in srgb, var(--ink) 7%, transparent);letter-spacing:-0.03em;line-height:1.06}
 .graphic-item svg{width:1.36em;height:1.36em;flex:none;fill:currentColor}
-.graphic-item span{overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.graphic-item span{white-space:nowrap}
 .graphic-item b{flex:none;padding:0.08em 0.42em;border-radius:1em;background:var(--accent);color:#fffdf9}
 .graphic-steps{position:relative;isolation:isolate;display:flex;justify-content:space-between;align-items:center;gap:0.36em;width:73%;height:1.9em}
 .graphic-steps::before{content:"";position:absolute;z-index:-1;inset-inline:0.95em;height:0.7em;border-radius:1em;background:var(--paper);box-shadow:0 0.12em 0.3em #17131f30}
 .graphic-step{display:grid;place-items:center;width:1.9em;height:1.9em;border-radius:50%;background:var(--paper);box-shadow:0 0.18em 0.45em #17131f45}
 .graphic-step.current{background:var(--accent);color:#fffdf9}
 .graphic-canvas{position:relative;width:100%;overflow:hidden}
-.graphic-layer{position:absolute;display:grid;place-items:center;text-align:center;line-height:1.04;overflow:hidden;opacity:0}
+.graphic-layer{position:absolute;display:grid;place-items:center;text-align:center;line-height:1.12;opacity:0}
 .graphic-layer-shape{background:currentColor}
 .graphic-layer-logo svg{width:100%;height:100%;fill:currentColor}
-.graphic-layer-text span{overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.graphic-layer-text span{display:block;max-width:100%;overflow-wrap:normal;word-break:normal;hyphens:none}
 `;
 
 export const graphicTimeline = `
+  // Shrink text that still does not fit its box once drawn, instead of breaking a word or clipping it.
+  const shrinkToFit = (element, box) => {
+    let size = parseFloat(getComputedStyle(element).fontSize);
+    for (let step = 0; step < 14 && box.clientWidth && (element.scrollWidth > box.clientWidth + 1 || element.scrollHeight > box.clientHeight + 1); step++) {
+      size *= 0.92;
+      element.style.fontSize = size + "px";
+    }
+  };
+  for (const span of document.querySelectorAll(".graphic-layer-text span")) shrinkToFit(span, span.parentElement);
+  for (const card of document.querySelectorAll(".graphic-card")) shrinkToFit(card, card.parentElement);
   for (const graphic of document.querySelectorAll(".graphic")) {
     const start = Number(graphic.dataset.start);
     const end = start + Number(graphic.dataset.duration);
