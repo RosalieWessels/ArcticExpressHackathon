@@ -219,12 +219,14 @@ export function GapGraph({ analysis, focus, selectedTopicId, selectedPeer, avata
       aria-label={`Topic map for @${analysis.handle}: ${coveredCount} topics you post about, ${topics.length - coveredCount} gaps, ${peers.length} similar creators.`}>
       <defs>
         <radialGradient id={`${uid}-gold`}>
-          <stop offset="0%" stopColor="#c9a050" stopOpacity="0.42" />
-          <stop offset="100%" stopColor="#c9a050" stopOpacity="0" />
+          <stop offset="0%" stopColor="#c49a48" stopOpacity="0.3" />
+          <stop offset="100%" stopColor="#c49a48" stopOpacity="0" />
         </radialGradient>
-        <radialGradient id={`${uid}-fresco`}>
-          <stop offset="0%" stopColor="#46637f" stopOpacity="0.22" />
-          <stop offset="100%" stopColor="#46637f" stopOpacity="0" />
+        {/* Gold leaf: a warm highlight up and to the left, burnished toward the edge. */}
+        <radialGradient id={`${uid}-leaf`} cx="35%" cy="30%" r="75%">
+          <stop offset="0%" stopColor="#f3dc9c" />
+          <stop offset="48%" stopColor="#d4ab5a" />
+          <stop offset="100%" stopColor="#a9822f" />
         </radialGradient>
         <clipPath id={`${uid}-avatar`}><circle cx={CX} cy={CY} r={AVATAR_R} /></clipPath>
         {/* Peers are drawn around their own origin, so one clip serves them all. */}
@@ -321,7 +323,7 @@ export function GapGraph({ analysis, focus, selectedTopicId, selectedPeer, avata
             ? (topic.posts.length === 1 ? "1 of your posts" : `${topic.posts.length} of your posts`)
             : `Gap: ${node.peerCount} creator${node.peerCount === 1 ? "" : "s"}`;
           const allLines = [...lines, sub];
-          const label = labelPlacement(node.angle, node.r + 10, node.x, node.y, allLines.length, 19);
+          const label = labelPlacement(node.angle, node.r + 12, node.x, node.y, allLines.length, 21);
           const description = topic.covered
             ? `${topic.name}: you post about this (${topic.posts.length} post${topic.posts.length === 1 ? "" : "s"}), ${node.peerCount} similar creator${node.peerCount === 1 ? "" : "s"} too.`
             : `${topic.name}: a gap. ${node.peerCount} similar creator${node.peerCount === 1 ? "" : "s"} post about it and you don't${topic.bestLikes ? `; their best post has ${formatCount(topic.bestLikes)} likes` : ""}.`;
@@ -339,16 +341,15 @@ export function GapGraph({ analysis, focus, selectedTopicId, selectedPeer, avata
                 onKeyDown={(event) => keyActivate(event, () => onSelectTopic(topic.id))}>
                 <g className="gaps-pop" style={vars({ "from-x": CX - node.x, "from-y": CY - node.y, delay: `${180 + index * 70}ms` })}>
                   {!topic.covered && <>
-                    <circle r={node.r * 2.3} fill={`url(#${uid}-gold)`} />
+                    <circle r={node.r * 2.2} fill={`url(#${uid}-gold)`} />
                     <circle r={node.r} className="gaps-halo" style={vars({ delay: `${1600 + index * 240}ms` })} />
                   </>}
-                  {topic.covered && <circle r={node.r * 1.9} fill={`url(#${uid}-fresco)`} />}
-                  <circle r={node.r + 7} className="gaps-focus-ring" />
-                  <circle r={node.r} className="gaps-topic-dot" />
-                  {!topic.covered && <circle r={Math.max(node.r * 0.28, 4)} className="gaps-topic-core" />}
+                  <circle r={node.r + 9} className="gaps-focus-ring" />
+                  <circle r={node.r + 5} className="gaps-topic-ring" />
+                  <circle r={node.r} className="gaps-topic-dot" fill={topic.covered ? undefined : `url(#${uid}-leaf)`} />
                   <text textAnchor={label.anchor} className="gaps-topic-label">
                     {allLines.map((line, lineIndex) => (
-                      <tspan key={lineIndex} x={label.x - node.x} y={label.firstY - node.y + lineIndex * 19}
+                      <tspan key={lineIndex} x={label.x - node.x} y={label.firstY - node.y + lineIndex * 21}
                         className={lineIndex === allLines.length - 1 ? "gaps-topic-sub" : undefined}>{line}</tspan>
                     ))}
                   </text>
@@ -361,7 +362,8 @@ export function GapGraph({ analysis, focus, selectedTopicId, selectedPeer, avata
 
       {/* The creator. */}
       <g className="gaps-pop gaps-center" style={vars({ "from-x": 0, "from-y": 0, delay: "0ms" })} aria-hidden="true">
-        <circle cx={CX} cy={CY} r={AVATAR_R * 2.2} fill={`url(#${uid}-gold)`} opacity={0.6} />
+        <circle cx={CX} cy={CY} r={AVATAR_R * 2.2} fill={`url(#${uid}-gold)`} opacity={0.7} />
+        <circle cx={CX} cy={CY} r={AVATAR_R + 12} className="gaps-center-outer" />
         <circle cx={CX} cy={CY} r={AVATAR_R + 5} className="gaps-center-ring" />
         <circle cx={CX} cy={CY} r={AVATAR_R} className="gaps-center-fill" />
         {showAvatar

@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Check, Copy, LockOpen, Store } from "lucide-react";
+import { Check, Copy, Info, Lock, LoaderCircle, LockOpen, Store } from "lucide-react";
 import { api, message } from "@/components/api";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 import type { StylePayout } from "@/types";
 
 export type SplitStatus = "active" | "pending" | "not_configured";
@@ -50,7 +52,7 @@ export const splitLabels: Record<SplitStatus, string> = {
 };
 
 export function SplitBadge({ status }: { status: SplitStatus }) {
-  return <span className={`split-badge split-${status.replace("_", "-")}`}>{splitLabels[status]}</span>;
+  return <span className={`split-badge split-${status.replace("_", "-")}`}><span className="status-dot" aria-hidden="true" />{splitLabels[status]}</span>;
 }
 
 export function LicenseKey({ value }: { value: string }) {
@@ -71,7 +73,7 @@ export function LicenseKey({ value }: { value: string }) {
       <span className="sr-only">License key</span>
       <code>{value}</code>
       <button type="button" className="copy-button" onClick={copy} aria-label={copied ? "License key copied" : "Copy license key"}>
-        {copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
+        {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
         <span>{copied ? "Copied" : "Copy"}</span>
       </button>
     </div>
@@ -123,7 +125,7 @@ export function StyleMarketplace({ onStylesChange }: { onStylesChange?: (styles:
   return (
     <section className="panel marketplace-panel" aria-labelledby="marketplace-title">
       <div className="billing-head">
-        <div>
+        <div className="section-intro">
           <h2 id="marketplace-title">Style marketplace</h2>
           <p className="muted">Buy a one-time license to edit with another creator&apos;s style. Creem splits every sale and pays the author their share.</p>
         </div>
@@ -131,14 +133,24 @@ export function StyleMarketplace({ onStylesChange }: { onStylesChange?: (styles:
 
       {error && <p role="alert" className="error">{error}</p>}
       {notice && <p role="status" className="notice notice-success"><LockOpen size={18} aria-hidden="true" /> {notice}</p>}
-      {!data && !error && <p className="muted">Loading styles…</p>}
-      {data?.styles.length === 0 && <p className="muted">No styles are listed yet. Sell one of yours from Creative profiles.</p>}
+      {!data && !error && <div className="style-grid" aria-busy="true">
+        <p className="sr-only">Loading styles…</p>
+        {[0, 1].map((index) => (
+          <div key={index} className="style-card style-card-skeleton" aria-hidden="true">
+            <Skeleton className="h-4 w-2/5" />
+            <Skeleton className="h-3 w-1/4" />
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-9 w-full" />
+          </div>
+        ))}
+      </div>}
+      {data?.styles.length === 0 && <p className="marketplace-empty">No styles are listed yet. Sell one of yours from Creative profiles.</p>}
 
       {data && data.styles.length > 0 && <ul className="style-grid">
         {data.styles.map((style) => (
-          <li key={style.id} className="style-card">
+          <li key={style.id} className={cn("style-card", style.unlocked && !style.isAuthor && "is-unlocked")}>
             <div className="style-card-head">
-              <div>
+              <div className="min-w-0">
                 <h3>{style.name}</h3>
                 <small>by {style.authorName}</small>
               </div>
@@ -162,6 +174,7 @@ export function StyleMarketplace({ onStylesChange }: { onStylesChange?: (styles:
                 </>
               ) : (
                 <Button type="button" disabled={pendingId !== undefined} onClick={() => unlock(style)}>
+                  {pendingId === style.id ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> : <Lock size={15} aria-hidden="true" />}
                   {pendingId === style.id ? "Opening checkout…" : `Unlock for ${money(style.price, style.currency)}`}
                 </Button>
               )}
@@ -169,8 +182,8 @@ export function StyleMarketplace({ onStylesChange }: { onStylesChange?: (styles:
           </li>
         ))}
       </ul>}
-      {data?.mode === "mock" && <small>Demo mode: no Creem key is set, so styles unlock without payment.</small>}
-      {data?.mode === "test" && <small>Creem test mode: pay with card 4111 1111 1111 1111 with any future date and CVC.</small>}
+      {data?.mode === "mock" && <small className="billing-note"><Info size={14} aria-hidden="true" /> Demo mode: no Creem key is set, so styles unlock without payment.</small>}
+      {data?.mode === "test" && <small className="billing-note"><Info size={14} aria-hidden="true" /> Creem test mode: pay with card 4111 1111 1111 1111 with any future date and CVC.</small>}
     </section>
   );
 }

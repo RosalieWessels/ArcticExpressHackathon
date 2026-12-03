@@ -5,6 +5,7 @@ import {
   createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut, updateProfile, type User,
 } from "firebase/auth";
 import { message } from "@/components/api";
+import { LogoMark } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
 import { firebaseAuth, firebaseAuthEnabled } from "@/lib/firebase/client";
 
@@ -57,14 +58,16 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
   return (
     <section className="panel auth-panel">
-      <h2>{mode === "in" ? "Sign in to Atelier" : "Create your account"}</h2>
+      <LogoMark height={28} className="mb-5" />
+      <h2 className="font-display !text-[1.75rem] !font-normal !tracking-[-0.01em]">{mode === "in" ? "Sign in to Atelier" : "Create your account"}</h2>
+      <p className="muted -mt-1 mb-5 text-sm">{mode === "in" ? "Welcome back to the workshop." : "Your story, your style. We handle the production."}</p>
       {error && <p role="alert" className="error">{error}</p>}
       <form onSubmit={submit} className="form-stack">
         {mode === "up" && <label>Name<input name="name" autoComplete="name" maxLength={80} /></label>}
         <label>Email<input name="email" type="email" required autoComplete="email" /></label>
         <label>Password<input name="password" type="password" required minLength={6}
           autoComplete={mode === "in" ? "current-password" : "new-password"} /></label>
-        <Button disabled={pending}>{mode === "in" ? "Sign in" : "Create account"}</Button>
+        <Button disabled={pending} className="w-full">{mode === "in" ? "Sign in" : "Create account"}</Button>
       </form>
       <button type="button" className="back-link" onClick={() => setMode(mode === "in" ? "up" : "in")}>
         {mode === "in" ? "New here? Create an account" : "Already have an account? Sign in"}

@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Clapperboard, ExternalLink, Film, Heart, Link2, Search, X } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { Check, Clapperboard, ExternalLink, Film, Heart, Info, Link2, Search, X } from "lucide-react";
 import { api, json, message } from "@/components/api";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { savePrefill } from "@/components/studio/prefill";
@@ -12,6 +13,8 @@ import { displayHandle, engagement, formatCount, formatWhole, initials, shortDat
 import { Photo } from "./photo";
 
 const exampleHandle = "chrispathway";
+/** The app's ease-out for responses to user actions. */
+const ease = [0.16, 1, 0.3, 1] as const;
 
 /** What the server is doing, roughly, while the analysis runs. Advances on a timer; the last step waits for the result. */
 const stages = [
@@ -54,47 +57,97 @@ function Loading({ handle }: { handle: string }) {
   }, []);
   const current = stages.reduce((last, stage, index) => (elapsed >= stage.at ? index : last), 0);
   const clock = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
+  const reduce = useReducedMotion();
+  // A rough sense of progress for the 20-45 s wait; it never reaches the end before the result does.
+  const progress = Math.min(0.94, 0.04 + elapsed / 52);
 
   return (
     <section className="gaps-loading" aria-labelledby="gaps-loading-title">
       <div className="gaps-plate gaps-loading-plate" aria-hidden="true">
         <svg viewBox="0 0 400 400" className="gaps-scan">
+          <defs>
+            <linearGradient id="gaps-scan-sweep" gradientUnits="userSpaceOnUse" x1="200" y1="200" x2="370" y2="200">
+              <stop offset="0%" stopColor="#c49a48" stopOpacity="0" />
+              <stop offset="100%" stopColor="#c49a48" stopOpacity="0.75" />
+            </linearGradient>
+            <radialGradient id="gaps-scan-leaf" cx="35%" cy="30%" r="75%">
+              <stop offset="0%" stopColor="#f3dc9c" />
+              <stop offset="48%" stopColor="#d4ab5a" />
+              <stop offset="100%" stopColor="#a9822f" />
+            </radialGradient>
+          </defs>
+          <circle cx="200" cy="200" r="182" className="gaps-scan-ring" />
+          <circle cx="200" cy="200" r="170" className="gaps-scan-ring" />
+          <g className="gaps-scan-ticks">
+            {scanTicks.map((tick, index) => (
+              <line key={index} x1={tick.x1} y1={tick.y1} x2={tick.x2} y2={tick.y2} className={tick.major ? "is-major" : undefined} />
+            ))}
+          </g>
           <circle cx="200" cy="200" r="78" className="gaps-scan-orbit" />
-          <circle cx="200" cy="200" r="150" className="gaps-scan-orbit" />
+          <circle cx="200" cy="200" r="135" className="gaps-scan-orbit" />
+          <g className="gaps-scan-sweep">
+            <line x1="200" y1="200" x2="370" y2="200" stroke="url(#gaps-scan-sweep)" strokeWidth="1.5" />
+          </g>
           <g className="gaps-scan-spin">
-            <circle cx="278" cy="200" r="7" className="gaps-scan-node" />
-            <circle cx="161" cy="132" r="5" className="gaps-scan-node" />
+            <circle cx="278" cy="200" r="8" className="gaps-scan-node" />
+            <circle cx="161" cy="132" r="6" className="gaps-scan-node" />
+            <circle cx="170" cy="272" r="5" className="gaps-scan-node" />
           </g>
           <g className="gaps-scan-spin gaps-scan-spin-slow">
-            <circle cx="50" cy="200" r="4" className="gaps-scan-peer" />
-            <circle cx="275" cy="70" r="4" className="gaps-scan-peer" />
-            <circle cx="306" cy="306" r="4" className="gaps-scan-peer" />
-            <circle cx="125" cy="330" r="7" className="gaps-scan-gap" />
+            <circle cx="65" cy="200" r="3.5" className="gaps-scan-peer" />
+            <circle cx="268" cy="83" r="3.5" className="gaps-scan-peer" />
+            <circle cx="295" cy="295" r="3.5" className="gaps-scan-peer" />
+            <circle cx="132" cy="317" r="8" className="gaps-scan-gap" fill="url(#gaps-scan-leaf)" />
           </g>
-          <circle cx="200" cy="200" r="34" className="gaps-scan-center" />
-          <text x="200" y="208" textAnchor="middle" className="gaps-scan-initials">{initials(handle)}</text>
+          <circle cx="200" cy="200" r="42" className="gaps-scan-center-ring" />
+          <circle cx="200" cy="200" r="32" className="gaps-scan-center" />
+          <text x="200" y="207" textAnchor="middle" className="gaps-scan-initials">{initials(handle)}</text>
         </svg>
       </div>
-      <div className="gaps-card gaps-loading-body">
-        <h2 id="gaps-loading-title" className="font-display">Mapping @{handle}</h2>
-        <p className="muted">This takes up to a minute. You can keep this tab open and come back.</p>
+      <div className="surface gaps-loading-body">
+        <div className="gaps-loading-head">
+          <div>
+            <h2 id="gaps-loading-title" className="gaps-panel-title">Mapping @{handle}</h2>
+            <p className="gaps-panel-desc">This takes up to a minute. You can keep this tab open and come back.</p>
+          </div>
+          <p className="gaps-clock" aria-hidden="true">{clock}</p>
+        </div>
+        <div className="gaps-progress" aria-hidden="true">
+          <motion.span initial={reduce ? false : { scaleX: 0 }} animate={{ scaleX: progress }}
+            transition={reduce ? { duration: 0 } : { duration: 0.6, ease }} />
+        </div>
         <ol className="gaps-stages" aria-live="polite">
           {stages.map((stage, index) => {
             const state = index < current ? "done" : index === current ? "active" : "waiting";
             return (
               <li key={index} className={`gaps-stage gaps-stage-${state}`} aria-current={state === "active" ? "step" : undefined}>
-                <span className="gaps-stage-mark" aria-hidden="true">{state === "done" ? <Check size={14} /> : null}</span>
+                <span className="gaps-stage-mark" aria-hidden="true">
+                  {state === "done" ? (
+                    <motion.span initial={reduce ? false : { scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
+                      transition={{ duration: 0.25, ease }}><Check size={11} strokeWidth={3} /></motion.span>
+                  ) : null}
+                </span>
                 <span>{stage.label(handle)}</span>
                 {state === "done" && <span className="sr-only"> (done)</span>}
               </li>
             );
           })}
         </ol>
-        <p className="gaps-clock" aria-hidden="true">{clock}</p>
       </div>
     </section>
   );
 }
+
+/** The loading chart's astrolabe ring: a tick every 6 degrees, a longer one every 30. */
+const scanTicks = Array.from({ length: 60 }, (_, index) => {
+  const angle = (index / 60) * Math.PI * 2;
+  const inner = 182 - (index % 5 === 0 ? 12 : 6);
+  return {
+    x1: (200 + Math.cos(angle) * inner).toFixed(1), y1: (200 + Math.sin(angle) * inner).toFixed(1),
+    x2: (200 + Math.cos(angle) * 182).toFixed(1), y2: (200 + Math.sin(angle) * 182).toFixed(1),
+    major: index % 5 === 0,
+  };
+});
 
 /** A similar creator's round photo, or their initials in ink. */
 function PeerAvatar({ peer, className = "" }: { peer: GapPeer; className?: string }) {
@@ -140,8 +193,11 @@ function PeerCard({ peer, topics }: { peer: GapPeer; topics: GapTopic[] }) {
   const key = peerKey(peer.handle);
   const profileUrl = peer.url || `https://www.instagram.com/${key}/`;
   const reels = peer.posts.slice(0, 6);
+  const reduce = useReducedMotion();
   return (
-    <div className="gaps-peer-card" id={`gaps-peer-card-${key}`} role="region" aria-label={`@${key}'s reels`}>
+    <motion.div className="gaps-peer-card" id={`gaps-peer-card-${key}`} role="region" aria-label={`@${key}'s reels`}
+      initial={reduce ? false : { opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }}
+      transition={{ duration: 0.25, ease }}>
       {topics.length > 0 && (
         <div className="gaps-peer-card-topics">
           <span className="sr-only">Topics you share or they cover: </span>
@@ -150,8 +206,8 @@ function PeerCard({ peer, topics }: { peer: GapPeer; topics: GapTopic[] }) {
           ))}
         </div>
       )}
-      <a href={profileUrl} target="_blank" rel="noopener noreferrer" className={`${buttonVariants()} gaps-peer-open`}>
-        Open on Instagram<ExternalLink size={15} aria-hidden="true" /><span className="sr-only"> (new tab)</span>
+      <a href={profileUrl} target="_blank" rel="noopener noreferrer" className={`${buttonVariants({ variant: "outline" })} gaps-peer-open`}>
+        Open on Instagram<ExternalLink size={14} aria-hidden="true" /><span className="sr-only"> (new tab)</span>
       </a>
       {reels.length > 0 && (
         <div className="gaps-peer-reels">
@@ -176,7 +232,7 @@ function PeerCard({ peer, topics }: { peer: GapPeer; topics: GapTopic[] }) {
           </ul>
         </div>
       )}
-    </div>
+    </motion.div>
   );
 }
 
@@ -190,8 +246,11 @@ function IdeaCard({ idea, rank, topicName, peerByKey, pending, error, onMakeVide
   onMakeVideo: () => void;
 }) {
   const score = Math.max(0, Math.min(100, Math.round(idea.score)));
+  const reduce = useReducedMotion();
   return (
-    <li className={`gaps-card gaps-idea gaps-idea-${idea.kind}`}>
+    <motion.li className={`surface gaps-idea gaps-idea-${idea.kind}`} layout={reduce ? false : "position"}
+      initial={reduce ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3, ease, delay: reduce ? 0 : Math.min(rank - 1, 6) * 0.04 }}>
       <div className="gaps-idea-head">
         <span className="gaps-idea-rank font-display" role="img" aria-label={`Rank ${rank}`}>{roman(rank)}</span>
         <span className={`gaps-kind gaps-kind-${idea.kind}`}>{idea.kind === "gap" ? "Gap" : "Double down"}</span>
@@ -201,7 +260,7 @@ function IdeaCard({ idea, rank, topicName, peerByKey, pending, error, onMakeVide
           <span className="gaps-score-value" aria-hidden="true">{score}</span>
         </span>
       </div>
-      <h3 className="font-display">{idea.title}</h3>
+      <h3>{idea.title}</h3>
       {idea.hook && <blockquote className="gaps-hook">&ldquo;{idea.hook}&rdquo;</blockquote>}
       {idea.why && <p className="gaps-why">{idea.why}</p>}
       {idea.proof.length > 0 && (
@@ -212,14 +271,15 @@ function IdeaCard({ idea, rank, topicName, peerByKey, pending, error, onMakeVide
           ))}</ul>
         </div>
       )}
+      {error && <p role="alert" className="error gaps-idea-error">{error}</p>}
       <div className="gaps-idea-actions">
+        <span className="gaps-idea-actions-note" aria-hidden="true">Starts a project with this brief</span>
         <Button type="button" disabled={pending} aria-busy={pending} onClick={onMakeVideo}>
-          <Clapperboard size={16} aria-hidden="true" />{pending ? "Creating project…" : "Make a video"}
+          <Clapperboard size={15} aria-hidden="true" />{pending ? "Creating project…" : "Make a video"}
           <span className="sr-only"> about {idea.title}</span>
         </Button>
       </div>
-      {error && <p role="alert" className="error gaps-idea-error">{error}</p>}
-    </li>
+    </motion.li>
   );
 }
 
@@ -321,53 +381,57 @@ function Result({ analysis, loadingPhotos }: { analysis: GapAnalysis; loadingPho
 
   return (
     <div className="gaps-result">
-      <header className="gaps-profile">
-        <Avatar analysis={analysis} failed={avatarFailed} onError={() => setAvatarFailed(true)} size={76} />
+      <header className="surface gaps-profile">
+        <Avatar analysis={analysis} failed={avatarFailed} onError={() => setAvatarFailed(true)} size={64} />
         <div className="gaps-profile-body">
           <h2 className="font-display">{profile.name || `@${analysis.handle}`}</h2>
-          <p className="gaps-profile-meta">
-            <a href={`https://www.instagram.com/${analysis.handle}/`} target="_blank" rel="noopener noreferrer">
-              @{analysis.handle}<span className="sr-only"> on Instagram (opens in a new tab)</span>
-            </a>
-            {profile.followers !== undefined && <span><strong>{formatCount(profile.followers)}</strong> followers</span>}
-            {profile.postCount !== undefined && <span><strong>{formatWhole(profile.postCount)}</strong> posts</span>}
-            <span>Analyzed {shortDate(analysis.createdAt)}</span>
-          </p>
+          <a className="gaps-profile-handle" href={`https://www.instagram.com/${analysis.handle}/`} target="_blank" rel="noopener noreferrer">
+            @{analysis.handle}<span className="sr-only"> on Instagram (opens in a new tab)</span>
+          </a>
           {profile.bio && <p className="gaps-bio">{truncate(profile.bio, 180)}</p>}
         </div>
+        <dl className="gaps-stats">
+          {profile.followers !== undefined && <div><dt>Followers</dt><dd>{formatCount(profile.followers)}</dd></div>}
+          {profile.postCount !== undefined && <div><dt>Posts</dt><dd>{formatWhole(profile.postCount)}</dd></div>}
+          <div><dt>Analyzed</dt><dd>{shortDate(analysis.createdAt)}</dd></div>
+        </dl>
         <div className="gaps-profile-actions">
           <Button type="button" variant="outline" onClick={() => void copyLink()}>
-            {copied ? <Check size={16} aria-hidden="true" /> : <Link2 size={16} aria-hidden="true" />}
+            {copied ? <Check size={15} aria-hidden="true" /> : <Link2 size={15} aria-hidden="true" />}
             {copied ? "Link copied" : "Copy link"}
           </Button>
-          {analysis.provider === "mock" && <span className="trend-badge" title="Sample data: no Keenable key is set">Demo data — set KEENABLE_API_KEY</span>}
+          {analysis.provider === "mock" && <span className="gaps-badge" title="Sample data: no Keenable key is set">Demo data — set KEENABLE_API_KEY</span>}
         </div>
       </header>
 
       <div className="gaps-map">
         <section className="gaps-plate gaps-graph-panel" aria-labelledby="gaps-graph-title">
           <div className="gaps-graph-head">
-            <h2 id="gaps-graph-title" className="font-display">Your topic map</h2>
-            <p>
-              You post about {coveredCount} topic{coveredCount === 1 ? "" : "s"}.{" "}
-              {analysis.peers.length > 0
-                ? <>{analysis.peers.length} similar creator{analysis.peers.length === 1 ? "" : "s"} also cover{" "}
-                  <strong className="gaps-gold-text">{gapCount} you don&apos;t</strong>.</>
-                : "We found no similar creators yet."}
-            </p>
+            <div>
+              <h2 id="gaps-graph-title" className="gaps-panel-title">Your topic map</h2>
+              <p className="gaps-panel-desc">
+                You post about {coveredCount} topic{coveredCount === 1 ? "" : "s"}.{" "}
+                {analysis.peers.length > 0
+                  ? <>{analysis.peers.length} similar creator{analysis.peers.length === 1 ? "" : "s"} also cover{" "}
+                    <strong className="gaps-gold-text">{gapCount} you don&apos;t</strong>.</>
+                  : "We found no similar creators yet."}
+              </p>
+            </div>
+            <ul className="gaps-legend" aria-label="Legend">
+              <li><span className="gaps-swatch gaps-swatch-covered" aria-hidden="true" />Your topics</li>
+              <li><span className="gaps-swatch gaps-swatch-gap" aria-hidden="true" />Gaps</li>
+              <li><span className="gaps-swatch gaps-swatch-peer" aria-hidden="true" />Similar creators</li>
+            </ul>
           </div>
           {analysis.topics.length > 0
             ? <GapGraph analysis={analysis} focus={focus} selectedTopicId={selectedTopicId} selectedPeer={selectedPeer}
               avatarFailed={avatarFailed} onFocusChange={setFocus} onSelectTopic={toggleTopic}
               onSelectPeer={(key) => togglePeer(key, true)} onAvatarError={() => setAvatarFailed(true)} />
             : <p className="gaps-empty">No topics found for this profile. Try a creator with more public reels.</p>}
-          <ul className="gaps-legend" aria-label="Legend">
-            <li><span className="gaps-swatch gaps-swatch-covered" aria-hidden="true" />Your topics</li>
-            <li><span className="gaps-swatch gaps-swatch-gap" aria-hidden="true" />Gaps</li>
-            <li><span className="gaps-swatch gaps-swatch-peer" aria-hidden="true" />Similar creators</li>
-          </ul>
-          <p className="gaps-graph-hint">Hover a topic to see who posts it. Select it to filter your ideas. Select a creator to see their reels.</p>
-          {loadingPhotos && <p className="gaps-photos-loading" role="status">Loading creator photos…</p>}
+          <div className="gaps-graph-foot">
+            <p className="gaps-graph-hint"><Info size={13} aria-hidden="true" />Hover a topic to see who posts it. Select it to filter your ideas. Select a creator to see their reels.</p>
+            {loadingPhotos && <p className="gaps-photos-loading" role="status">Loading creator photos…</p>}
+          </div>
         </section>
 
         {/* The graph's labels get small on phones; this list does the same job there. */}
@@ -381,8 +445,11 @@ function Result({ analysis, loadingPhotos }: { analysis: GapAnalysis; loadingPho
           ))}
         </div>
 
-        <aside className="gaps-card gaps-peers" aria-labelledby="gaps-peers-title">
-          <h2 id="gaps-peers-title" className="font-display">Similar creators</h2>
+        <aside className="surface gaps-peers" aria-labelledby="gaps-peers-title">
+          <div className="gaps-peers-head">
+            <h2 id="gaps-peers-title" className="gaps-panel-title">Similar creators</h2>
+            {peers.length > 0 && <span className="gaps-count" aria-hidden="true">{peers.length}</span>}
+          </div>
           {peers.length === 0 && <p className="muted">None found yet.</p>}
           <ul className="gaps-peer-list">
             {peers.map((peer) => {
@@ -402,7 +469,7 @@ function Result({ analysis, loadingPhotos }: { analysis: GapAnalysis; loadingPho
                     {open
                       ? (
                         <span className="gaps-peer-name">
-                          {peer.name && <span className="gaps-peer-fullname font-display">{peer.name}</span>}
+                          {peer.name && <span className="gaps-peer-fullname">{peer.name}</span>}
                           <strong>@{key}</strong>
                           {peer.followers !== undefined && <small><b>{formatCount(peer.followers)}</b> followers</small>}
                         </span>
@@ -419,7 +486,7 @@ function Result({ analysis, loadingPhotos }: { analysis: GapAnalysis; loadingPho
                   </button>
                   {open && (
                     <button type="button" className="gaps-peer-close" onClick={closePeer} aria-label={`Close @${key}`}>
-                      <X size={16} aria-hidden="true" />
+                      <X size={15} aria-hidden="true" />
                     </button>
                   )}
                   {open
@@ -540,16 +607,26 @@ export function ContentGaps({ initialId }: { initialId?: string }) {
     void analyze(undefined, exampleHandle);
   }
 
+  const reduce = useReducedMotion();
+  // Results and the loading view rise in briefly; with reduced motion they simply appear.
+  const enter = reduce
+    ? { initial: false as const, animate: { opacity: 1 } }
+    : { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 } };
+  // The view being replaced leaves at once, so two never stack up in the page.
+  const leave = { opacity: 0, transition: { duration: 0 } };
+
   return (
     <div className="gaps-page mx-auto max-w-6xl">
       <header>
-        <h1 className="font-display text-[clamp(2rem,4vw,3rem)] leading-[1.05] tracking-[-0.005em]">Content gaps</h1>
-        <p className="mt-3 max-w-[56ch] text-lg text-muted-foreground">
+        <h1 className="font-display text-[clamp(1.9rem,3vw,2.5rem)] leading-[1.08] tracking-[-0.01em]">Content gaps</h1>
+        <p className="mt-2 max-w-[60ch] text-[0.9375rem] text-muted-foreground">
           See what creators like you post that you don&apos;t, and what to post next.
         </p>
       </header>
-      <section className={`gaps-card gaps-start${analysis || running ? " gaps-start-compact" : ""}`} aria-labelledby="gaps-start-title">
-        <h2 id="gaps-start-title" className="gaps-start-title font-display">Map an Instagram profile</h2>
+      <section className={`surface gaps-start${analysis || running ? " gaps-start-compact" : ""}`} aria-labelledby="gaps-start-title">
+        <div className="gaps-start-head">
+          <h2 id="gaps-start-title" className="gaps-panel-title">Map an Instagram profile</h2>
+        </div>
         <form onSubmit={(event) => void analyze(event)} className="gaps-form">
           <label className="gaps-handle">
             <span className="sr-only">Instagram handle or profile link</span>
@@ -558,18 +635,18 @@ export function ContentGaps({ initialId }: { initialId?: string }) {
               required maxLength={200} autoComplete="off" autoCapitalize="none" spellCheck={false}
               placeholder="yourhandle" disabled={Boolean(running)} />
           </label>
-          <Button disabled={Boolean(running)}><Search size={16} aria-hidden="true" />{running ? "Analyzing…" : "Analyze"}</Button>
+          <Button className="gaps-analyze" disabled={Boolean(running)}><Search size={15} aria-hidden="true" />{running ? "Analyzing…" : "Analyze"}</Button>
         </form>
         <div className="gaps-start-meta">
-          <span className="muted">Try</span>
-          <button type="button" className="trend-chip" onClick={tryExample} disabled={Boolean(running)}>@{exampleHandle}</button>
-          <span className="muted">or paste a profile link.</span>
+          <span>Try</span>
+          <button type="button" className="gaps-chip" onClick={tryExample} disabled={Boolean(running)}>@{exampleHandle}</button>
+          <span>or paste a profile link.</span>
         </div>
         {past && past.length > 0 && (
           <div className="gaps-past" role="group" aria-label="Past analyses">
-            <span className="muted">Past analyses</span>
+            <span className="gaps-past-label">Past analyses</span>
             {latestPerHandle(past).slice(0, 10).map((item) => (
-              <button key={item.id} type="button" className="trend-chip" aria-pressed={analysis?.id === item.id}
+              <button key={item.id} type="button" className="gaps-chip" aria-pressed={analysis?.id === item.id}
                 disabled={Boolean(running)} onClick={() => show(item)}>
                 @{item.handle} <small>{shortDate(item.createdAt)}</small>
               </button>
@@ -579,9 +656,23 @@ export function ContentGaps({ initialId }: { initialId?: string }) {
       </section>
 
       {error && <p role="alert" className="error">{error}</p>}
-      {running && <Loading handle={running} />}
-      {!running && opening && <p className="muted">Opening analysis…</p>}
-      {!running && analysis && <Result key={analysis.id} analysis={analysis} loadingPhotos={loadingPhotosId === analysis.id} />}
+      <AnimatePresence initial={false}>
+        {running && (
+          <motion.div key="loading" {...enter} exit={leave} transition={{ duration: 0.3, ease }}>
+            <Loading handle={running} />
+          </motion.div>
+        )}
+        {!running && opening && (
+          <motion.div key="opening" {...enter} exit={leave} transition={{ duration: 0.2, ease }} className="gaps-opening">
+            <p className="muted">Opening analysis…</p>
+          </motion.div>
+        )}
+        {!running && analysis && (
+          <motion.div key={analysis.id} {...enter} exit={leave} transition={{ duration: 0.35, ease }}>
+            <Result key={analysis.id} analysis={analysis} loadingPhotos={loadingPhotosId === analysis.id} />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

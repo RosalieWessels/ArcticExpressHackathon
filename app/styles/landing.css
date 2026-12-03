@@ -1,0 +1,85 @@
+/* ---------- Landing (marketing homepage): components/landing/*, components/site-header.tsx ----------
+   Limestone page, white gallery walls for the showpieces, Marcellus for headlines, gold leaf only as a hairline.
+   These rules are unlayered, so they win over Tailwind utilities on the same element: keep them to things
+   Tailwind can't say cleanly (layered shadows, gilt borders, the hero scrim). */
+
+:root {
+  /* A hung picture: hairline, contact shadow, then a long soft drop. */
+  --shadow-gallery:
+    0 0 0 1px rgb(23 20 15 / 0.035),
+    0 1px 2px rgb(23 20 15 / 0.05),
+    0 8px 20px -8px rgb(23 20 15 / 0.08),
+    0 36px 72px -28px rgb(23 20 15 / 0.2);
+}
+
+/* Section headline and lede: one scale for every section. */
+.landing-h2 {
+  font-family: var(--font-marcellus), "Times New Roman", serif;
+  font-weight: 400;
+  font-size: clamp(2.15rem, 4.2vw, 3.35rem);
+  line-height: 1.06;
+  letter-spacing: -0.012em;
+  color: var(--foreground);
+}
+.landing-lede {
+  font-size: 1.0625rem;
+  line-height: 1.65;
+  color: var(--muted-foreground);
+  max-width: 60ch;
+}
+@media (min-width: 640px) { .landing-lede { font-size: 1.125rem; } }
+
+/* A white gallery wall: hairline plus layered shadow. Radius comes from the element's rounded-* class. */
+.gallery-wall {
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-gallery);
+}
+
+/* Gold-leaf hairline border (the highlighted plan, the studio frame). */
+.gilt-edge {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(var(--card), var(--card)) padding-box,
+    linear-gradient(150deg, #e2c98f 0%, var(--gilt) 32%, #ead9ad 58%, var(--gilt) 100%) border-box;
+  box-shadow: var(--shadow-gallery);
+}
+
+/* Hero: a limestone vignette behind the type so it reads crisply over the fresco (a mask, not a box). */
+.hero-scrim {
+  background:
+    radial-gradient(ellipse 62% 58% at 50% 26%, rgb(244 241 235 / 0.96) 0%, rgb(244 241 235 / 0.88) 38%, rgb(244 241 235 / 0.5) 62%, transparent 82%),
+    linear-gradient(to bottom, rgb(244 241 235 / 0.9) 0%, rgb(244 241 235 / 0) 22%);
+}
+@media (max-width: 639px) {
+  .hero-scrim {
+    background:
+      radial-gradient(ellipse 95% 55% at 50% 24%, rgb(244 241 235 / 0.97) 0%, rgb(244 241 235 / 0.9) 45%, rgb(244 241 235 / 0.4) 72%, transparent 90%),
+      linear-gradient(to bottom, rgb(244 241 235 / 0.9) 0%, rgb(244 241 235 / 0) 22%);
+  }
+}
+
+/* Larger buttons for the hero and closing calls to action. */
+.landing-cta.studio-button {
+  min-height: 2.75rem;
+  padding: 0.5rem 1.2rem;
+  font-size: 0.9375rem;
+}
+
+/* Header: 40px touch target for the button on phones. */
+@media (max-width: 767px) {
+  .site-header-cta.studio-button { min-height: 2.5rem; }
+}
+
+/* Masked headline line: padding keeps Marcellus ascenders and descenders unclipped while the line rises. */
+.hero-line { display: block; overflow: hidden; padding: 0.08em 0 0.14em; margin: -0.08em 0 -0.14em; }
+.hero-line > span { display: block; }
+
+/* Museum plaque: white card, gilt rule on the left, small type. */
+.museum-plaque {
+  background: rgb(255 255 255 / 0.94);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--gilt);
+  border-radius: 4px;
+  box-shadow: var(--shadow-xs), 0 8px 18px -10px rgb(23 20 15 / 0.2);
+}

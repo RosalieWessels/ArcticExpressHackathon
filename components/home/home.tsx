@@ -3,11 +3,14 @@
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { onAuthStateChanged } from "firebase/auth";
-import { AlertCircle, ArrowRight, Check, Link2, Loader2 } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AlertCircle, Check, Link2, Loader2 } from "lucide-react";
 import { api, json, message } from "@/components/api";
 import { IdeasPanel } from "@/components/ideas/ideas";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { firebaseAuth, firebaseAuthEnabled } from "@/lib/firebase/client";
 import { cn } from "@/lib/utils";
+import { SectionHeader } from "./page-header";
 import { ProjectsGrid } from "./projects-grid";
 import type { Project, VideoAsset } from "@/types";
 
@@ -21,31 +24,38 @@ export function Home() {
 
   return (
     <div className="mx-auto max-w-6xl">
-      {/* The brand moment: a small live aurora behind the greeting, the same sky as the homepage. */}
-      {/* The two hands, almost touching: the creator and the workshop. */}
-      <header className="relative isolate overflow-hidden rounded-[28px] border border-gilt/40 px-7 pb-9 pt-14 sm:px-10 sm:pt-20">
+      {/* The two hands, almost touching: the creator and the workshop. Framed like a painting on a gallery wall. */}
+      <header className="relative isolate overflow-hidden rounded-2xl border border-border bg-card shadow-card">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/art/creation-touch.webp" alt="" aria-hidden="true" className="absolute inset-0 -z-10 size-full object-cover object-[50%_70%]" />
-        <div className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-r from-snow/95 via-snow/70 to-snow/10" aria-hidden="true" />
-        <h1 className="relative font-display text-[clamp(2.2rem,4.6vw,3.6rem)] leading-[1.02] tracking-[-0.005em] ">
-          Welcome back{name ? `, ${name}` : ""}
-        </h1>
-        <p className="relative mt-3 max-w-[40ch] text-lg text-muted-foreground">Find your next story, teach Atelier a style, or pick up a project.</p>
+        <div className="pointer-events-none absolute inset-0 -z-10 bg-[linear-gradient(90deg,#f7f4ee_0%,rgb(247_244_238/0.94)_34%,rgb(247_244_238/0.55)_62%,rgb(247_244_238/0)_100%)]" aria-hidden="true" />
+        {/* A gilt mount line just inside the frame. */}
+        <div className="pointer-events-none absolute inset-2 rounded-xl border border-gilt/30" aria-hidden="true" />
+        <div className="px-7 pb-9 pt-16 sm:px-11 sm:pb-11 sm:pt-24">
+          <h1 className="font-display text-[clamp(2.25rem,4.4vw,3.25rem)] leading-[1.04] text-foreground">
+            Welcome back{name ? `, ${name}` : ""}
+          </h1>
+          <p className="mt-3 max-w-[42ch] text-base leading-relaxed text-[#4d463b]">Find your next story, teach Atelier a style, or pick up a project.</p>
+        </div>
       </header>
 
-      <div className="mt-5 grid items-start gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+      <div className="mt-6 grid items-start gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
         <IdeasPanel />
         <StyleReference />
       </div>
 
       <GapsInvite />
 
-      <section aria-labelledby="projects-title" className="mt-12">
-        <div className="flex items-baseline justify-between">
-          <h2 id="projects-title" className="font-display text-xl tracking-[-0.005em]">Projects</h2>
-          {(projects?.length ?? 0) > 7 && <Link href="/projects" className="text-sm text-muted-foreground hover:text-foreground">All projects</Link>}
-        </div>
-        <div className="mt-4"><ProjectsGrid projects={projects} limit={7} /></div>
+      <section aria-labelledby="projects-title" className="surface mt-5 p-6">
+        <SectionHeader
+          id="projects-title"
+          title="Projects"
+          description="Pick up where you left off, or start something new."
+          actions={(projects?.length ?? 0) > 7 && (
+            <Link href="/projects" className={buttonVariants({ variant: "outline" })}>All projects</Link>
+          )}
+        />
+        <div className="mt-5"><ProjectsGrid projects={projects} limit={7} /></div>
       </section>
     </div>
   );
@@ -54,8 +64,8 @@ export function Home() {
 /** A small way into Content gaps: a miniature of its topic map beside one line of copy. */
 function GapsInvite() {
   return (
-    <Link href="/gaps" className="group mt-4 flex items-center gap-4 rounded-[22px] border border-border bg-card px-6 py-4 transition-colors hover:border-gilt/60">
-      <svg viewBox="0 0 48 48" aria-hidden="true" className="size-11 shrink-0">
+    <Link href="/gaps" className="surface group mt-5 flex items-center gap-4 px-6 py-5 transition-[border-color,box-shadow] duration-150 hover:border-[#cfc6b5] hover:shadow-raised">
+      <svg viewBox="0 0 48 48" aria-hidden="true" className="size-12 shrink-0 rounded-md border border-border bg-[#faf8f4] p-1">
         <circle cx="24" cy="24" r="21" fill="none" stroke="var(--gilt)" strokeOpacity="0.45" strokeDasharray="1.5 3" />
         <circle cx="24" cy="24" r="12" fill="none" stroke="var(--gilt)" strokeOpacity="0.35" />
         <circle cx="24" cy="24" r="5" fill="var(--cobalt)" />
@@ -65,11 +75,11 @@ function GapsInvite() {
         <circle cx="8" cy="36" r="1.8" fill="var(--ink)" />
       </svg>
       <div className="min-w-0 flex-1">
-        <h2 className="font-display text-lg leading-tight">Content gaps</h2>
-        <p className="text-sm text-muted-foreground">See what creators like you post that you don&apos;t, and get your next reels.</p>
+        <h2 className="text-[1.0625rem] font-semibold leading-snug tracking-tight">Content gaps</h2>
+        <p className="mt-0.5 text-sm text-muted-foreground">See what creators like you post that you don&apos;t, and get your next reels.</p>
       </div>
-      <span className="hidden shrink-0 items-center gap-1.5 text-sm font-semibold sm:flex">
-        Map your profile<ArrowRight size={15} aria-hidden="true" className="transition-transform group-hover:translate-x-0.5" />
+      <span className={cn(buttonVariants({ variant: "outline" }), "hidden shrink-0 sm:inline-flex group-hover:border-[#c9bfad]")}>
+        Map your profile
       </span>
     </Link>
   );
@@ -125,38 +135,54 @@ function StyleReference() {
   }
 
   const recent = [...(items ?? [])].reverse().slice(0, 3);
+  const reduce = useReducedMotion();
 
   return (
-    <section aria-labelledby="reference-title" className="flex flex-col rounded-[22px] border border-border bg-card p-6">
-      <h2 id="reference-title" className="font-display text-xl tracking-[-0.005em]">Add a style reference</h2>
-      <p className="mt-1 text-muted-foreground">Paste a reel you love. Atelier learns its pacing, captions and look, and uses them in every edit.</p>
-      <form onSubmit={add} className="mt-4 flex items-center gap-2 rounded-full border border-input bg-background/60 py-1 pl-4 pr-1 focus-within:border-foreground/60">
-        <Link2 size={16} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-        <input name="url" type="url" required aria-label="Video link" placeholder="Instagram, TikTok or YouTube link"
-          className="min-w-0 flex-1 bg-transparent py-1.5 placeholder:text-muted-foreground focus:outline-none" />
-        <button type="submit" disabled={pending} className="flex items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-sm font-semibold text-primary-foreground disabled:opacity-50">
-          {pending && <Loader2 size={13} className="animate-spin" aria-hidden="true" />}Add
-        </button>
+    <section aria-labelledby="reference-title" className="surface flex flex-col p-6">
+      <SectionHeader
+        id="reference-title"
+        title="Add a style reference"
+        description="Paste a reel you love. Atelier learns its pacing, captions and look, and uses them in every edit."
+      />
+      <form onSubmit={add} className="mt-5 flex items-center gap-2">
+        <div className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-md border border-input bg-card px-3 shadow-xs transition-[border-color,box-shadow] hover:border-[#c9bfad] focus-within:border-cobalt focus-within:shadow-[var(--shadow-xs),var(--shadow-focus)]">
+          <Link2 size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+          <input name="url" type="url" required aria-label="Video link" placeholder="Instagram, TikTok or YouTube link"
+            className="h-full min-w-0 flex-1 bg-transparent text-sm placeholder:text-[#a39a8b] focus-visible:outline-none!" />
+        </div>
+        <Button type="submit" disabled={pending} className="min-h-10">
+          {pending && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}Add
+        </Button>
       </form>
       {error && <p role="alert" className="mt-3 flex items-center gap-2 text-sm text-destructive"><AlertCircle size={15} aria-hidden="true" />{error}</p>}
 
       {recent.length > 0 && (
-        <ul className="mt-5 flex flex-col">
-          {recent.map((asset) => (
-            <li key={asset.id} className="flex items-center gap-3 border-t border-border py-3">
-              <span className={cn("grid size-7 shrink-0 place-items-center rounded-full",
-                asset.error ? "bg-destructive/15 text-destructive" : asset.ready ? "bg-aurora/15 text-aurora" : "bg-lamp/15 text-lamp")}>
-                {asset.error ? <AlertCircle size={14} aria-hidden="true" /> : asset.ready ? <Check size={14} strokeWidth={3} aria-hidden="true" /> : <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{asset.filename}</p>
-                <p className="truncate text-xs text-muted-foreground">{asset.error ?? (asset.ready ? "In your style library" : "Downloading…")}</p>
-              </div>
-            </li>
-          ))}
+        <ul className="mt-5 flex flex-col divide-y divide-border rounded-md border border-border">
+          <AnimatePresence initial={false}>
+            {recent.map((asset) => (
+              <motion.li
+                key={asset.id}
+                initial={reduce ? false : { opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                className="overflow-hidden"
+              >
+                <div className="flex items-center gap-3 px-3 py-2.5">
+                  <span className={cn("grid size-7 shrink-0 place-items-center rounded-md",
+                    asset.error ? "bg-destructive/10 text-destructive" : asset.ready ? "bg-aurora/12 text-aurora" : "bg-lamp/15 text-ochre")}>
+                    {asset.error ? <AlertCircle size={14} aria-hidden="true" /> : asset.ready ? <Check size={14} strokeWidth={2.5} aria-hidden="true" /> : <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">{asset.filename}</p>
+                    <p className="truncate text-[0.8125rem] text-muted-foreground">{asset.error ?? (asset.ready ? "In your style library" : "Downloading…")}</p>
+                  </div>
+                </div>
+              </motion.li>
+            ))}
+          </AnimatePresence>
         </ul>
       )}
-      <Link href="/library" className="mt-5 self-start text-sm font-semibold underline-offset-4 hover:underline">Open style library</Link>
+      <Link href="/library" className="mt-5 self-start rounded-sm text-sm font-medium text-cobalt underline-offset-4 hover:underline">Open style library</Link>
     </section>
   );
 }
