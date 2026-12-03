@@ -102,6 +102,7 @@ export interface Store {
   getAsset(id: string): Promise<VideoAsset | undefined>;
   listAssets(projectId: string): Promise<VideoAsset[]>;
   saveAsset(asset: VideoAsset, ownerId: string): Promise<void>;
+  deleteAsset(id: string): Promise<void>;
   getJob(id: string): Promise<StoredJob | undefined>;
   listJobs(projectId: string): Promise<JobRecord[]>;
   saveJob(job: StoredJob): Promise<void>;
@@ -262,6 +263,7 @@ const memoryStore: Store = {
   async getAsset(id) { return memory().assets.get(id); },
   async listAssets(projectId) { return [...memory().assets.values()].filter((a) => a.projectId === projectId); },
   async saveAsset(asset) { memory().assets.set(asset.id, { ...asset }); },
+  async deleteAsset(id) { memory().assets.delete(id); },
   async getJob(id) {
     const job = memory().jobs.get(id);
     return job && structuredClone(job);
@@ -441,6 +443,7 @@ const firestoreStore: Store = {
     return (await query<VideoAsset & { ownerId?: string }>("assets", "projectId", projectId)).map(stripOwner);
   },
   async saveAsset(asset, ownerId) { await db().collection("assets").doc(asset.id).set({ ...asset, ownerId }); },
+  async deleteAsset(id) { await db().collection("assets").doc(id).delete(); },
   async getJob(id) {
     const doc = await read<JobRecord & Omit<StoredJob, "record">>("jobs", id);
     return doc && toStoredJob(doc);

@@ -34,6 +34,16 @@ export const uploadInput = z.object({
   contentType: z.enum(["video/mp4", "video/webm", "video/quicktime"]),
   kind: z.enum(["footage", "reference"]),
 });
+export const referenceLinkHosts = ["instagram.com", "tiktok.com", "youtube.com", "youtu.be"] as const;
+export const referenceLinkInput = z.object({
+  projectId: id,
+  url: z.url({ protocol: /^https$/ }).max(500).refine((value) => {
+    const host = new URL(value).hostname.replace(/^(www|m|vm)\./, "");
+    return referenceLinkHosts.some((allowed) => host === allowed);
+  }, "Paste an Instagram, TikTok or YouTube link."),
+});
+export const libraryLinkInput = referenceLinkInput.omit({ projectId: true });
+export const libraryUploadInput = uploadInput.pick({ filename: true, contentType: true });
 export const editInput = z.object({
   projectId: id,
   instructions: z.string().trim().min(1).max(4000),
@@ -41,6 +51,8 @@ export const editInput = z.object({
   researchContext: researchContext.optional(),
   maxCredits: z.number().int().positive().optional(),
   revisionOf: id.optional(),
+  /** Add the creator's saved style references to this edit. Defaults to true. */
+  useStyleLibrary: z.boolean().optional(),
 });
 const seconds = z.number().min(0).max(3600);
 const aspect = z.enum(["9:16", "1:1", "16:9"]);
@@ -116,8 +128,9 @@ export const saveStyleInput = createProfileInput.extend({
 });
 
 export const analyzeInput = z.object({
-  projectId: id,
-  assetIds: z.array(id).min(1).max(10).describe("Ready footage or reference assets from get_project"),
+  projectId: id.optional().describe("The project whose videos to analyze. Omit to analyze only style library videos"),
+  assetIds: z.array(id).min(1).max(10)
+    .describe("Ready footage or reference assets from get_project, and saved style references from list_style_library"),
 });
 
 export const jobEventInput = z.object({

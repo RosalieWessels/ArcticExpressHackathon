@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /*
-  Creator Studio — Arctic night over snow.
+  Atelier — Arctic night over snow.
   Brand palette: polar night + cobalt sky, aurora (sky only), snow page, ink text, lamp (the one warm light: live states).
   Semantic tokens follow shadcn/ui naming so `npx shadcn add` components pick them up.
 */
@@ -467,3 +467,13 @@ small { font-size: 0.85rem; }
 @media (max-width: 740px) {
   .trend-headline, .trend-watch { flex-direction: column; }
 }
+
+/* Style library and reference links */
+.link-form { margin-top: 1.2rem; padding-top: 1.2rem; border-top: 1px solid var(--border); }
+.file-error { display: block; color: #ffd1c6; }
+.library-list > li { align-items: flex-start; }
+.library-actions { display: flex; align-items: center; gap: 0.75rem; flex: none; }
+.library-actions .back-link { margin: 0; background: none; border: 0; cursor: pointer; }
+.library-note { margin-top: 0.4rem; }
+.check-row { display: flex !important; align-items: center; gap: 0.5rem; }
+.check-row input { width: auto !important; min-height: 0 !important; }

@@ -12,8 +12,8 @@ const archivo = Archivo({
 });
 
 export const metadata: Metadata = {
-  title: { default: "Creator Studio", template: "%s | Creator Studio" },
-  description: "Your story. Your style. Your creativity. We handle the production.",
+  title: { default: "Atelier", template: "%s | Atelier" },
+  description: "Atelier: your story, your style, your creativity. We handle the production.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

@@ -10,7 +10,7 @@ import { renderCaptionedEdit, runReferencePreview } from "./reference-preview.ts
 async function runJob(jobPath: string) {
   const text = await readFile(jobPath, "utf8");
   await unlink(jobPath);
-  const job: EditJob = JSON.parse(text);
+  const { styleApiKey, ...job }: EditJob & { styleApiKey?: string } = JSON.parse(text);
   let progress = 0;
   const report = async (status: Exclude<JobStatus, "completed" | "failed" | "queued">, percent: number, message: string) => {
     await postJobEvent(job, { jobId: job.jobId, status, progress: percent, message });
@@ -22,11 +22,17 @@ async function runJob(jobPath: string) {
     const output = join(workspace, "result.mp4");
     await report("initializing", 10, "Downloading source footage.");
     await downloadMedia(job.footageUrls[0], input);
-    // Every portal edit follows the editing rules: face-aware captions inside
-    // the safe area, in the ground-truth style until reference styles land.
-    const durationSeconds = await renderCaptionedEdit(input, output, (stage) => stage === "transcribing"
-      ? report("transcribing", 25, "Transcribing speech and tracking the face.")
-      : report("rendering", 65, "Rendering captions with HyperFrames."));
+    const stages = {
+      transcribing: [25, "Transcribing speech and tracking the face."],
+      editing: [50, "Matching caption style to the saved references."],
+      rendering: [65, "Rendering captions with HyperFrames."],
+    } as const;
+    const durationSeconds = await renderCaptionedEdit(input, output, (stage) => {
+      const [percent, message] = stages[stage];
+      return report(stage, percent, message);
+    }, {
+      apiKey: styleApiKey, referenceUrls: job.referenceVideoUrls, fingerprint: job.creativeProfile?.style,
+    });
     await report("uploading", 90, "Uploading the rendered preview.");
     await uploadMedia(job.outputUploadUrl, output, "PUT", "video/mp4");
     const completed: JobEvent = {
@@ -34,9 +40,11 @@ async function runJob(jobPath: string) {
       result: { jobId: job.jobId, durationSeconds, outputObjectKey: job.outputObjectKey },
     };
     await postJobEvent(job, completed);
-  } catch {
+  } catch (error) {
+    const message = error instanceof Error && /^(Could not sample any saved style references|Claude style matching|Claude request failed)/.test(error.message)
+      ? error.message : "The Boat editor could not finish this edit.";
     await postJobEvent(job, {
-      jobId: job.jobId, status: "failed", progress, message: "The Boat editor could not finish this edit.",
+      jobId: job.jobId, status: "failed", progress, message,
     });
     throw new Error("Boat edit failed.");
   } finally {

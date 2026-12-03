@@ -15,9 +15,12 @@ import {
 import { createCreatorProfile, createProject, getProject, listCreatorProfiles, requireProject } from "@/lib/projects";
 import { store } from "@/lib/projects/store";
 import {
-  analyzeInput, checkoutInput, createProjectInput, editInput, editPlan, id, niche, saveStyleInput, topic, trendInterval, uploadInput,
+  analyzeInput, checkoutInput, createProjectInput, editInput, editPlan, id, libraryLinkInput, niche, referenceLinkInput, saveStyleInput, topic,
+  trendInterval, uploadInput,
 } from "@/lib/schemas";
 import { createUpload } from "@/lib/storage";
+import { addReferenceLink } from "@/lib/storage/links";
+import { addLibraryLink, listStyleLibrary } from "@/lib/library";
 import type { User } from "@/types";
 
 function failure(error: unknown) {
@@ -63,11 +66,12 @@ ${projectId ? `Use project ${projectId}.` : "Start with create_project, or use a
 
 Work in this order and keep the user informed in one short line per step:
 1. get_project: see the footage and style references, with asset IDs and durations. If there is no footage, call get_upload_link and ask the user to add their videos there, then wait.
-2. analyze_media on the reference videos and the footage (one batch of up to 10 videos). Poll get_analysis until each is ready. Look at each contact sheet.
-3. Learn the style from the references: pacing (avgShotSeconds, cutsPerMinute), hook length, captions, text density, music energy, palette, and how the story is built. Save it with save_style_profile (pass the projectId) and tell the user the 3–4 signature moves you found.
-4. Plan the cut of the footage in that style as an EditPlan: strong hook in the first seconds, clips with exact in/out times inside each video's duration, captions and overlays, transitions, audio. Prefer the transcript's best lines.
-5. Check the cost with estimate_cost (kind "render") and the balance with get_credit_balance. Ask the user for a credit limit if they have not given one. Then render_edit_plan with that maxCredits.
-6. Poll get_job_status until completed, then get_preview_frames and review your own cut against the style. If the hook or pacing is off, fix the plan and render again with revisionOf. Finally give the user get_video's link.
+2. list_style_library: the reels the creator saved to their account as their style. Use them as references alongside the project's own.
+3. analyze_media on the reference videos (project and style library) and the footage (one batch of up to 10 videos). Poll get_analysis until each is ready. Look at each contact sheet.
+4. Learn the style from the references: pacing (avgShotSeconds, cutsPerMinute), hook length, captions, text density, music energy, palette, and how the story is built. Save it with save_style_profile (pass the projectId) and tell the user the 3–4 signature moves you found.
+5. Plan the cut of the footage in that style as an EditPlan: strong hook in the first seconds, clips with exact in/out times inside each video's duration, captions and overlays, transitions, audio. Prefer the transcript's best lines.
+6. Check the cost with estimate_cost (kind "render") and the balance with get_credit_balance. Ask the user for a credit limit if they have not given one. Then render_edit_plan with that maxCredits.
+7. Poll get_job_status until completed, then get_preview_frames and review your own cut against the style. If the hook or pacing is off, fix the plan and render again with revisionOf. Finally give the user get_video's link.
 
 If a tool says credits are insufficient, call list_credit_packs, then request_credits, give the user the checkout link, and poll get_checkout_status before retrying. If a style is locked, use unlock_style the same way. Never invent asset IDs, times or results.`;
 
@@ -108,6 +112,27 @@ export function createMcpServer(user: User) {
   }));
   server.registerTool("get_upload_url", { description: "Get a signed PUT URL for footage or a style reference.", inputSchema: uploadInput },
     tool((input) => createUpload(user, input)));
+  server.registerTool("add_reference_link", {
+    description: "Add a style reference video from an Instagram, TikTok or YouTube link. It downloads in the background; "
+      + "poll the project until the asset is ready before starting an edit.",
+    inputSchema: referenceLinkInput,
+  }, tool((input) => addReferenceLink(user, input)));
+  server.registerTool("list_style_library", {
+    description: "List the creator's saved style references (asset IDs, readiness, durations, source links) and whether each "
+      + "is analyzed. The newest ready ones are added to every autonomous edit. Pass their IDs to analyze_media to learn the style.",
+  }, tool(async () => {
+    const assets = await listStyleLibrary(user);
+    const analyses = await Promise.all(assets.map((asset) => store().getAnalysis(asset.id)));
+    return assets.map((asset, index) => ({
+      ...asset,
+      durationSeconds: asset.durationSeconds ?? analyses[index]?.durationSeconds,
+      analysis: analyses[index]?.status ?? "not_analyzed",
+    }));
+  }));
+  server.registerTool("save_style_reference", {
+    description: "Save an Instagram, TikTok or YouTube video to the creator's style library so every future edit follows that style.",
+    inputSchema: libraryLinkInput,
+  }, tool((input) => addLibraryLink(user, input)));
   server.registerTool("research_topic", { description: "Find supporting sources for a story topic.", inputSchema: z.object({ topic }) },
     tool((input) => researchTopic(input.topic)));
   server.registerTool("find_breaking_news", {
@@ -153,7 +178,7 @@ export function createMcpServer(user: User) {
   }, tool(({ kind }) => estimateCost(kind)));
   server.registerTool("analyze_media", {
     description: "Measure videos for style learning and planning: shots, pacing, transcript, loudness and a contact sheet. "
-      + "Starts a job and returns at once; poll get_analysis. Costs one analyze batch; videos analyzed before are free.",
+      + "Accepts project videos and style library videos in one batch. Starts a job and returns at once; poll get_analysis. Costs one analyze batch; videos analyzed before are free.",
     inputSchema: analyzeInput,
   }, tool((input) => startAnalysis(user, input)));
   server.registerTool("get_analysis", {

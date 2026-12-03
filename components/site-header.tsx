@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Aperture } from "lucide-react";
+import { Logo } from "@/components/brand/logo";
 import { Reveal } from "@/components/reveal";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -15,6 +15,7 @@ const homeLinks = [
 ];
 const studioLinks = [
   { href: "/dashboard", label: "Projects" },
+  { href: "/library", label: "Style library" },
   { href: "/onboarding", label: "Creative profiles" },
 ];
 
@@ -58,9 +59,8 @@ export function SiteHeader() {
       )}
     >
       <Reveal className="mx-auto flex h-[4.5rem] max-w-6xl items-center justify-between gap-4 px-5">
-        <Link href="/" className="flex shrink-0 items-center gap-2.5 font-semiwide text-[1.05rem] font-bold tracking-[-0.01em]">
-          <Aperture size={22} aria-hidden="true" className={overSky ? "text-aurora" : "text-cobalt"} />
-          Creator Studio
+        <Link href="/" aria-label="Atelier home" className="flex shrink-0 items-center text-[1.2rem]">
+          <Logo height={24} />
         </Link>
         <nav
           aria-label="Main navigation"

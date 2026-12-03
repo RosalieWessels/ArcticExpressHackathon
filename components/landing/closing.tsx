@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Aperture } from "lucide-react";
+import { Logo } from "@/components/brand/logo";
 import { Reveal } from "@/components/reveal";
 import { buttonVariants } from "@/components/ui/button";
 import { NightSky } from "./night-sky";
@@ -21,9 +21,7 @@ export function Closing() {
         </Reveal>
 
         <Reveal as="footer" variant="fade" className="mt-36 flex flex-col gap-6 border-t border-white/15 pt-8 text-sm text-white/60 sm:flex-row sm:items-center sm:justify-between">
-          <span className="flex items-center gap-2 font-semiwide font-bold text-white">
-            <Aperture size={18} aria-hidden="true" className="text-aurora" />Creator Studio
-          </span>
+          <Logo height={20} className="text-base text-white" />
           <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-2">
             <Link href="/dashboard" className="hover:text-white">Projects</Link>
             <Link href="/onboarding" className="hover:text-white">Creative profiles</Link>

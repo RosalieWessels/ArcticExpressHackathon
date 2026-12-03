@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { ChevronLeft, X } from "lucide-react";
 import { api, json, mediaUrl, message } from "@/components/api";
@@ -32,8 +32,12 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
   const [videoUrls, setVideoUrls] = useState<Record<string, string>>({});
   const [revisionOf, setRevisionOf] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
+  const [libraryCount, setLibraryCount] = useState(0);
+  const [useStyleLibrary, setUseStyleLibrary] = useState(true);
+  const [addingReference, setAddingReference] = useState(false);
   const projectPath = `/api/projects/${encodeURIComponent(projectId)}`;
   const hasActive = data?.jobs.some(isActive) ?? false;
+  const hasImports = data?.assets.some((asset) => asset.sourceUrl && !asset.ready && !asset.error) ?? false;
   const metaRef = useRef(meta);
 
   const rememberMeta = useCallback((assetId: string, entry: ClipMeta) => {
@@ -51,6 +55,7 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
     metaRef.current = loadClipMeta(projectId);
     setMeta(metaRef.current);
     loadBilling();
+    api<VideoAsset[]>("/api/library").then((assets) => setLibraryCount(assets.filter((asset) => asset.ready).length)).catch(() => undefined);
   }, [projectId, loadBilling]);
 
   // Project data; polls while an edit is running, and refreshes the balance when one finishes.
@@ -62,7 +67,7 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
         const next = await api<ProjectData>(projectPath);
         if (cancelled) return;
         setData(next);
-        if (next.jobs.some(isActive)) timer = setTimeout(refresh, 1000);
+        if (next.jobs.some(isActive) || next.assets.some((asset) => asset.sourceUrl && !asset.ready && !asset.error)) timer = setTimeout(refresh, 1000);
         else loadBilling();
       } catch (failure) {
         if (!cancelled) setError(message(failure));
@@ -70,7 +75,7 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
     }
     void refresh();
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [projectPath, hasActive, loadBilling]);
+  }, [projectPath, hasActive, hasImports, loadBilling]);
 
   // The project's style, by name.
   const profileId = data?.project.creativeProfileId;
@@ -133,6 +138,23 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
     for (const file of files) await uploadOne(file, role);
   }
 
+  async function addReferenceLink(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const url = String(new FormData(form).get("url") ?? "").trim();
+    setAddingReference(true);
+    setError("");
+    try {
+      const asset = await api<VideoAsset>("/api/references", json({ projectId, url }));
+      setData((current) => current && { ...current, assets: [...current.assets, asset] });
+      form.reset();
+    } catch (failure) {
+      setError(message(failure));
+    } finally {
+      setAddingReference(false);
+    }
+  }
+
   async function startEdit(input: DirectionInput) {
     if (!data) return false;
     setSubmitting(true);
@@ -151,6 +173,7 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
         script: input.script,
         researchContext: input.researchContext,
         revisionOf,
+        useStyleLibrary,
       }));
       setData((current) => current && { ...current, jobs: [job, ...current.jobs.filter((entry) => entry.id !== job.id)] });
       setSelectedId(job.id);
@@ -202,7 +225,7 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
                 </p>
               )}
               <MediaBin
-                assets={ready}
+                assets={data.assets.filter((asset) => asset.kind !== "output" && (asset.ready || asset.sourceUrl))}
                 meta={meta}
                 uploads={uploads}
                 maxUploadBytes={maxUploadBytes}
@@ -210,6 +233,12 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
                 onRetry={(upload) => void uploadOne(upload.file, upload.role, upload.key)}
                 onMove={(assetId, role) => rememberMeta(assetId, { role })}
               />
+              <form className="mt-4 grid gap-2" onSubmit={addReferenceLink}>
+                <label className="grid gap-1 text-sm text-white/75">Project reference link
+                  <input required type="url" name="url" placeholder="https://…" className="min-w-0 rounded-lg border border-white/15 bg-white/5 px-2 py-1.5 text-sm text-white" />
+                </label>
+                <button type="submit" disabled={addingReference} className="justify-self-start rounded-lg border border-white/15 px-2 py-1.5 text-sm text-white disabled:opacity-50">Add reference link</button>
+              </form>
             </aside>
 
             <section aria-label="Preview" className="border-b border-white/10 p-5 lg:border-b-0">
@@ -227,6 +256,10 @@ export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
             </section>
 
             <aside aria-label="Direction" className="p-5 lg:border-l lg:border-white/10">
+              {libraryCount > 0 ? <label className="mb-4 flex items-center gap-2 text-sm text-white/75">
+                <input type="checkbox" checked={useStyleLibrary} onChange={(event) => setUseStyleLibrary(event.target.checked)} />
+                Match my style library ({libraryCount})
+              </label> : <Link href="/library" className="mb-4 inline-block text-sm text-white/75 underline">Add a style reference to your library</Link>}
               <DirectionPanel
                 revising={revisingNumber}
                 styleName={styleName}
