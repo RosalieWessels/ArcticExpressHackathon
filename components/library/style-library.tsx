@@ -10,13 +10,18 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { VideoAsset } from "@/types";
 
-const isImporting = (asset: VideoAsset) => !asset.ready && !asset.error;
+/** Only link imports finish on the server, so only they are worth polling for. */
+const isImporting = (asset: VideoAsset) => !asset.ready && !asset.error && Boolean(asset.sourceUrl);
+/** A file upload whose bytes never arrived (failed, or the tab closed mid-upload). It will not finish by itself. */
+const isIncomplete = (asset: VideoAsset) => !asset.ready && !asset.error && !asset.sourceUrl;
 const perEdit = 5;
 
 export function StyleLibrary() {
   const [items, setItems] = useState<VideoAsset[]>();
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  /** The asset whose file this tab is uploading right now, so polling doesn't call it incomplete. */
+  const [uploadingId, setUploadingId] = useState<string>();
   const importing = items?.some(isImporting) ?? false;
   const reduce = useReducedMotion();
 
@@ -68,11 +73,23 @@ export function StyleLibrary() {
     void action(async () => {
       if (file.size > 2 * 1024 * 1024 * 1024) throw new Error("Videos can be up to 2 GB.");
       const contentType = file.type || (/\.mov$/i.test(file.name) ? "video/quicktime" : "video/mp4");
-      const ticket = await api<{ uploadUrl: string; headers: Record<string, string> }>("/api/library/uploads", json({
+      const ticket = await api<{ asset: VideoAsset; uploadUrl: string; headers: Record<string, string> }>("/api/library/uploads", json({
         filename: file.name, contentType,
       }));
-      const response = await fetch(mediaUrl(ticket.uploadUrl), { method: "PUT", headers: ticket.headers, body: file });
-      if (!response.ok) throw new Error("The video upload failed.");
+      setUploadingId(ticket.asset.id);
+      try {
+        const response = await fetch(mediaUrl(ticket.uploadUrl), { method: "PUT", headers: ticket.headers, body: file });
+        if (!response.ok) {
+          const detail = await response.json().then((body: { error?: unknown }) => body.error).catch(() => undefined);
+          throw new Error(typeof detail === "string" ? `The video upload failed: ${detail}` : "The video upload failed.");
+        }
+      } catch (failure) {
+        // Don't leave a placeholder that never becomes ready. Best effort: the error below matters more.
+        await api<void>(`/api/library/${encodeURIComponent(ticket.asset.id)}`, { method: "DELETE" }).catch(() => undefined);
+        throw failure instanceof TypeError ? new Error("The video upload failed. Check your connection and try again.") : failure;
+      } finally {
+        setUploadingId(undefined);
+      }
       setItems(await api<VideoAsset[]>("/api/library"));
       form.reset();
     });
@@ -144,9 +161,10 @@ export function StyleLibrary() {
                         </a>
                       ) : <p className="truncate text-sm font-medium">{asset.filename}</p>}
                       <div className="mt-1 flex flex-wrap items-center gap-2">
-                        <StatusChip asset={asset} />
+                        <StatusChip asset={asset} uploading={asset.id === uploadingId} />
                       </div>
                       {asset.error && <small className="mt-1.5 block text-[0.8125rem] text-destructive" role="status">{asset.error}</small>}
+                      {isIncomplete(asset) && asset.id !== uploadingId && <small className="mt-1.5 block text-[0.8125rem] text-destructive" role="status">This upload didn&rsquo;t finish. Remove it and upload the file again.</small>}
                     </div>
                     <button type="button" disabled={pending} onClick={() => remove(asset)}
                       aria-label={`Remove ${asset.filename}`}
@@ -186,13 +204,13 @@ export function StyleLibrary() {
   );
 }
 
-function StatusChip({ asset }: { asset: VideoAsset }) {
-  const state = isImporting(asset) ? "importing" : asset.error ? "failed" : "saved";
+function StatusChip({ asset, uploading }: { asset: VideoAsset; uploading: boolean }) {
+  const state = isImporting(asset) || uploading ? "importing" : asset.error || isIncomplete(asset) ? "failed" : "saved";
   return (
     <span className={cn("inline-flex items-center gap-1.5 rounded-sm px-1.5 py-0.5 text-[0.75rem] font-medium",
       state === "importing" ? "bg-lamp/15 text-ochre" : state === "failed" ? "bg-destructive/10 text-destructive" : "bg-aurora/12 text-aurora")}>
       <span className={cn("size-1.5 rounded-full", state === "importing" ? "animate-pulse bg-lamp" : state === "failed" ? "bg-destructive" : "bg-aurora")} aria-hidden="true" />
-      {state === "importing" ? "Downloading…" : state === "failed" ? "Failed" : "Saved"}
+      {state === "importing" ? (uploading ? "Uploading…" : "Downloading…") : state === "failed" ? (isIncomplete(asset) ? "Incomplete" : "Failed") : "Saved"}
     </span>
   );
 }
