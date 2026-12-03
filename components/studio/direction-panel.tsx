@@ -12,8 +12,9 @@ const editChips = [
   "Rounded white caption cards",
   "Yellow emphasis on the active word",
   "Fade in each caption",
+  "Show pictures of what I mention",
 ];
-const revisionChips = ["Bigger captions", "Use shorter caption phrases", "Remove the opening label"];
+const revisionChips = ["Bigger captions", "Use shorter caption phrases", "Remove the opening label", "Show pictures of what I mention"];
 
 export interface DirectionInput {
   prompt: string;

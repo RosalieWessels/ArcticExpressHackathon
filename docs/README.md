@@ -39,10 +39,13 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-03 | [Keenable trend monitor: catch breaking stories in a creator's niche first](2026-12-03-keenable-trend-monitor.md) | Keenable monitors, trends, MCP, dashboard (spec) |
 | 2026-12-03 | [Send Studio edit direction to Claude on Boat](2026-12-03-studio-prompt-on-boat.md) | Studio, jobs, Boat |
 | 2026-12-03 | [Live previews for Boat edits](2026-12-03-boat-live-preview.md) | Studio, jobs, Storage, Boat |
+| 2026-12-03 | [Recover stalled Boat edits in Studio](2026-12-03-studio-upload-recovery.md) | Studio, uploads, jobs, Boat |
 | 2026-12-03 | [Keenable trend radar: built (instant search, watches, Make a video, MCP tools)](2026-12-03-keenable-trend-radar.md) | `lib/keenable`, trend routes, Keenable webhook, MCP, store, dashboard |
 | 2026-12-03 | [Trend radar sources: web news, research, Instagram, TikTok, X and YouTube Shorts](2026-12-03-trend-radar-sources.md) | `lib/keenable`, trend settings route, MCP, store, dashboard |
 | 2026-12-03 | [Welcome credits: 500 instead of 40](2026-12-03-welcome-credits-500.md) | Config, Creem wallet, landing pricing |
 | 2026-12-03 | [Rename to Atelier, with the doorway logo](2026-12-03-atelier-brand.md) | Brand, logo, header, titles |
 | 2026-12-03 | [App home, sidebar shell, unified Ideas and the night theme](2026-12-03-app-home-and-ideas.md) | App shell, home, ideas, account, studio |
 | 2026-12-03 | [Renaissance redesign: Creation of Adam hero, plaster and ink, classical ornaments](2026-12-03-renaissance-redesign.md) | UI theme, homepage, app, brand |
+| 2026-12-03 | [Boat picture pop-ups and a local SSH tunnel for Boat jobs](2026-12-03-boat-pictures-and-tunnel.md) | `worker`, `lib/editing`, Studio chips |
+| 2026-12-03 | [Content library: reuse uploaded clips and B-roll across projects](2026-12-03-content-library.md) | Content library, projects, studio, MCP |
 | 2026-12-03 | [Content gaps: what similar creators post that you don't, and what to post next](2026-12-03-content-gaps.md) | `lib/keenable/gaps.ts`, gaps routes and page, MCP, store |

@@ -18,10 +18,17 @@ export const instagramHandle = z.string().trim().min(1, "Enter an Instagram hand
   .refine((value) => /^[a-z0-9._]{1,30}$/.test(value), "Enter a valid Instagram handle, like @chrispathway.");
 export const createGapAnalysisInput = z.object({ handle: instagramHandle });
 export const updateTrendWatchInput = z.object({ status: z.enum(["active", "paused"]) });
+export const footageRole = z.enum(["clip", "broll"]);
+export const maxClipsPerImport = 20;
+export const clipIds = z.array(id).min(1).max(maxClipsPerImport)
+  .describe("Footage asset IDs from the content library (list_content_library)");
 export const createProjectInput = z.object({
   title: z.string().trim().min(1).max(120),
   creativeProfileId: id.optional(),
+  assetIds: clipIds.optional().describe("Clips from the content library to start the project with"),
 });
+export const addClipsInput = z.object({ assetIds: clipIds });
+export const clipRoleInput = z.object({ role: footageRole });
 export const createProfileInput = z.object({
   name: z.string().trim().min(1).max(80),
   description: z.string().trim().min(1).max(400),
@@ -42,6 +49,8 @@ export const uploadInput = z.object({
   filename: z.string().trim().min(1).max(200),
   contentType: z.enum(["video/mp4", "video/webm", "video/quicktime"]),
   kind: z.enum(["footage", "reference"]),
+  /** Footage only; ignored for references. */
+  role: footageRole.optional(),
 });
 export const referenceLinkHosts = ["instagram.com", "tiktok.com", "youtube.com", "youtu.be"] as const;
 export const referenceLinkInput = z.object({
@@ -64,6 +73,7 @@ export const editInput = z.object({
   researchContext: researchContext.optional(),
   maxCredits: z.number().int().positive().optional(),
   revisionOf: id.optional(),
+  sourceAssetId: id.optional(),
   /** Add the creator's saved style references to this edit. Defaults to true. */
   useStyleLibrary: z.boolean().optional(),
 });

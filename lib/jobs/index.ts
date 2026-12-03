@@ -4,16 +4,17 @@ import { appUrl, autoEditUploads, dataMode, editorMode } from "@/lib/config";
 import { estimateCost, restoreCredits, spendCredits } from "@/lib/creem/credits";
 import { assertStyleAccess } from "@/lib/creem/styles";
 import { startEditingJob } from "@/lib/editing";
-import { stopBoatExecution } from "@/lib/editing/boat";
+import { inspectBoatExecution, stopBoatExecution } from "@/lib/editing/boat";
 import { AppError } from "@/lib/http";
 import { libraryReferencesForEdit } from "@/lib/library";
 import { getProject, requireProject } from "@/lib/projects";
-import { store } from "@/lib/projects/store";
+import { store, type StoredJob } from "@/lib/projects/store";
 import { confirmUploaded, objectKeyFor, signedMediaUrl, signedPreviewUrl } from "@/lib/storage";
 import {
   jobStatuses, type CreativeProfile, type EditJob, type EditMode, type EditPlan, type JobEvent, type JobRecord, type User, type VideoAsset,
 } from "@/types";
-import type { editInput, jobEventInput, uploadCompletionInput } from "@/lib/schemas";
+import { jobEventInput } from "@/lib/schemas";
+import type { editInput, uploadCompletionInput } from "@/lib/schemas";
 
 function hash(token: string) {
   return createHash("sha256").update(token).digest();
@@ -27,7 +28,7 @@ async function scopedJob(user: User, jobId: string) {
 }
 
 export async function getJobStatus(user: User, jobId: string) {
-  return (await scopedJob(user, jobId)).record;
+  return refreshBoatJob((await scopedJob(user, jobId)).record);
 }
 
 export async function getEditPreview(user: User, jobId: string) {
@@ -107,7 +108,9 @@ export async function submitEdit(
   const creativeProfile = !automatic && project.creativeProfileId ? await state.getProfile(project.creativeProfileId) : undefined;
   await assertStyleAccess(user, creativeProfile);
   const mode: EditMode = input.plan ? "render" : "autonomous";
-  const footage = assets.filter((asset) => asset.ready && asset.kind === "footage");
+  const sourceAssetId = automatic?.asset.id ?? input.sourceAssetId;
+  const footage = assets.filter((asset) =>
+    asset.ready && asset.kind === "footage" && (!sourceAssetId || asset.id === sourceAssetId));
   const references = assets.filter((asset) => asset.ready && asset.kind === "reference");
   if (automatic) {
     const projectAssets = await state.listAssets(project.id);
@@ -119,7 +122,12 @@ export async function submitEdit(
     references.push(previous.asset);
   }
   const planAssets = input.plan ? await planMedia(input.plan, assets) : [];
-  if (!input.plan && !footage.length) throw new AppError(409, "Upload footage before starting an edit.");
+  if (!input.plan && !footage.length) {
+    throw new AppError(409, sourceAssetId ? "This clip is no longer available in the project." : "Upload footage before starting an edit.");
+  }
+  if (!input.plan && editorMode() === "boat" && footage.length > 1) {
+    throw new AppError(409, "Choose one clip to edit.");
+  }
   // The creator's saved style library applies to every autonomous edit (including automatic upload
   // edits) unless they turn it off. Plan renders use only the clips their plan names.
   if (!input.plan && input.useStyleLibrary !== false) {
@@ -157,7 +165,7 @@ export async function submitEdit(
   const { credits } = estimateCost(mode);
   const timestamp = new Date().toISOString();
   const record: JobRecord = {
-    id: jobId, projectId: project.id, sourceAssetId: automatic?.asset.id, revisionOf: input.revisionOf, credits, mode, plan: input.plan,
+    id: jobId, projectId: project.id, sourceAssetId, revisionOf: input.revisionOf, credits, mode, plan: input.plan,
     event: { jobId, status: "queued", progress: 0 }, createdAt: timestamp, updatedAt: timestamp,
   };
   const stored = { record, ownerId: user.id, callbackHash: hash(callbackToken).toString("hex"), outputObjectKey: output.objectKey };
@@ -194,7 +202,9 @@ export async function submitEdit(
       throw new AppError(503, "Could not dispatch the editing job.");
     }
     try {
-      const { after } = await state.updateJob(jobId, ({ record: current }) => ({ ...current, executionId }));
+      const { after } = await state.updateJob(jobId, ({ record: current }) => ({
+        ...current, executionId, updatedAt: new Date().toISOString(),
+      }));
       if (after && isTerminal(after.event.status)) await stopBoatExecution(executionId);
     } catch (error) {
       await stopBoatExecution(executionId);
@@ -216,17 +226,65 @@ export async function submitEdit(
 }
 
 const isTerminal = (status: JobEvent["status"]) => status === "completed" || status === "failed";
+const boatChecks = new Map<string, Promise<JobRecord | undefined>>();
+
+/** Boat callbacks drive progress. Poll Boat directly when an active job goes quiet. */
+export async function refreshBoatJob(record: JobRecord): Promise<JobRecord> {
+  if (!record.executionId?.startsWith("boat:") || isTerminal(record.event.status) ||
+      Date.now() - Date.parse(record.updatedAt) < 30_000) return record;
+
+  let check = boatChecks.get(record.id);
+  if (!check) {
+    check = reconcileBoatJob(record, record.executionId)
+      .catch(() => undefined)
+      .finally(() => {
+        setTimeout(() => boatChecks.delete(record.id), 15_000).unref();
+      });
+    boatChecks.set(record.id, check);
+  }
+  return await check ?? record;
+}
+
+async function reconcileBoatJob(record: JobRecord, executionId: string) {
+  const status = await inspectBoatExecution(executionId);
+  if (!status) return;
+  const job = await store().getJob(record.id);
+  if (!job || job.record.executionId !== executionId || job.record.updatedAt !== record.updatedAt) return job?.record;
+  let event: z.infer<typeof jobEventInput> | undefined;
+  if (status.fallback) {
+    const result = jobEventInput.safeParse(JSON.parse(status.fallback));
+    if (result.success && result.data.jobId === record.id) event = result.data;
+  }
+  if (status.exited && (!event || !isTerminal(event.status))) {
+    event = {
+      jobId: record.id, status: "failed", progress: record.event.progress,
+      message: status.message ?? "The editing machine stopped before the video was ready. Your clip is still uploaded.",
+    };
+  }
+  const currentPreview = "preview" in record.event ? record.event.preview : undefined;
+  if (!event || (!isTerminal(event.status) && event.progress === record.event.progress &&
+    event.status === record.event.status && event.preview === currentPreview)) return;
+  const after = await recordJobEvent(job, event, executionId);
+  if (after && isTerminal(after.event.status)) await stopBoatExecution(executionId);
+  return after;
+}
 
 export async function applyJobEvent(jobId: string, authorization: string | null, input: z.infer<typeof jobEventInput>) {
-  const state = store();
-  const job = await state.getJob(jobId);
+  const job = await store().getJob(jobId);
   const token = /^Bearer ([a-f0-9]{64})$/.exec(authorization ?? "")?.[1];
   if (!job || !token || !timingSafeEqual(hash(token), Buffer.from(job.callbackHash, "hex"))) {
     throw new AppError(401, "Invalid job callback credentials.");
   }
   if (input.jobId !== jobId) throw new AppError(400, "Callback job ID does not match.");
+  const after = await recordJobEvent(job, input);
+  if (after && isTerminal(after.event.status)) return after.executionId;
+}
+
+async function recordJobEvent(job: StoredJob, input: z.infer<typeof jobEventInput>, expectedExecutionId?: string) {
   if (isTerminal(job.record.event.status)) return;
 
+  const state = store();
+  const jobId = job.record.id;
   const { status, result, preview, ...eventFields } = input;
   if ((preview === "source" && status !== "transcribing") || (preview === "styled" && status !== "rendering")) {
     throw new AppError(400, "The preview does not match the job stage.");
@@ -247,6 +305,7 @@ export async function applyJobEvent(jobId: string, authorization: string | null,
 
   const { after } = await state.updateJob(jobId, ({ record }) => {
     if (isTerminal(record.event.status)) return undefined;
+    if (expectedExecutionId && (record.executionId !== expectedExecutionId || record.updatedAt !== job.record.updatedAt)) return undefined;
     if (status !== "failed" && (
       input.progress < record.event.progress || jobStatuses.indexOf(status) < jobStatuses.indexOf(record.event.status)
     )) return undefined;
@@ -268,5 +327,5 @@ export async function applyJobEvent(jobId: string, authorization: string | null,
   } else if (status === "failed") {
     await restoreCredits(ownerId, after.credits, jobId, after.creditTransactionId);
   }
-  if (isTerminal(status)) return after.executionId;
+  return after;
 }
