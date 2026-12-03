@@ -43,7 +43,7 @@ None for the studio. For live uploads and edits see `docs/2026-12-03-firebase-ba
 ## Open issues and next steps
 
 - **Oljen:** add a `role` (or `broll`) field to footage assets so B-roll survives across devices; today roles and thumbnails live in one browser's `localStorage`.
-- **Rosalie:** the Boat baseline accepts exactly one footage clip and no references, so a studio project with several clips will be refused by Boat until the worker supports multi-clip edits. The mock editor returns the sample test pattern regardless of the brief.
+- **Rosalie:** Boat edits accept exactly one footage clip (`lib/editing/boat.ts`), so a studio project with several clips or B-roll is refused by Boat until the worker supports multi-clip edits. Style references are accepted but not used yet (since `068a951`, every Boat edit renders face-aware captions in the ground-truth style). The mock editor returns the sample test pattern regardless of the brief.
 - An endpoint for input-asset preview URLs would allow thumbnails and a raw-versus-edit compare in the studio.
 - Show `JobRecord.plan` (the `EditPlan`) next to the video once render mode produces real plans.
 - No way to remove an uploaded clip yet (no delete endpoint).
