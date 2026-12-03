@@ -29,11 +29,16 @@ function siteName(url: string) {
  */
 export async function addReferenceLink(user: User, input: z.infer<typeof referenceLinkInput>) {
   await requireProject(user, input.projectId);
+  return startLinkImport(user, input.projectId, input.url);
+}
+
+/** Saves a not-ready reference and starts the download. Callers check that `projectId` belongs to the user. */
+export async function startLinkImport(user: User, projectId: string, url: string) {
   const id = randomUUID();
   const asset: VideoAsset = {
-    id, projectId: input.projectId, kind: "reference", filename: `${siteName(input.url)} video`,
+    id, projectId, kind: "reference", filename: `${siteName(url)} video`,
     contentType: "video/mp4", objectKey: objectKeyFor(user.id, "reference", id, "video/mp4"),
-    ready: false, sourceUrl: input.url,
+    ready: false, sourceUrl: url, createdAt: new Date().toISOString(),
   };
   await store().saveAsset(asset, user.id);
   void importLink(asset, user.id);

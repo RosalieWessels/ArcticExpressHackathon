@@ -17,6 +17,7 @@ export function ProjectEditor({ projectId }: { projectId: string }) {
   const [research, setResearch] = useState<ResearchContext>();
   const [preview, setPreview] = useState<{ url: string; jobId: string }>();
   const [revisionOf, setRevisionOf] = useState<string>();
+  const [libraryCount, setLibraryCount] = useState<number>();
   const projectPath = `/api/projects/${encodeURIComponent(projectId)}`;
   const hasActive = (data?.jobs.some(isActive) || data?.assets.some(isImporting)) ?? false;
 
@@ -36,6 +37,12 @@ export function ProjectEditor({ projectId }: { projectId: string }) {
     void refresh();
     return () => { cancelled = true; clearTimeout(timer); };
   }, [projectPath, hasActive]);
+
+  useEffect(() => {
+    api<VideoAsset[]>("/api/library")
+      .then((items) => setLibraryCount(Math.min(items.filter((item) => item.ready).length, 5)))
+      .catch(() => setLibraryCount(0));
+  }, []);
 
   async function action(work: () => Promise<void>) {
     setError("");
@@ -93,7 +100,7 @@ export function ProjectEditor({ projectId }: { projectId: string }) {
     void action(async () => {
       const job = await api<JobRecord>("/api/jobs", json({
         projectId, instructions: fields.get("instructions"), script: fields.get("script"),
-        researchContext: research, revisionOf,
+        researchContext: research, revisionOf, useStyleLibrary: libraryCount ? fields.get("useStyleLibrary") === "on" : undefined,
       }));
       setData((current) => current && { ...current, jobs: [job, ...current.jobs.filter((entry) => entry.id !== job.id)] });
       setRevisionOf(undefined);
@@ -156,6 +163,12 @@ export function ProjectEditor({ projectId }: { projectId: string }) {
             <form className="form-stack" onSubmit={edit}>
               <label>Editing instructions<textarea name="instructions" placeholder="What should this cut feel like?" rows={4} required maxLength={4000} /></label>
               <label>Script (optional)<textarea name="script" rows={3} maxLength={10000} /></label>
+              {libraryCount ? <label className="check-row">
+                <input type="checkbox" name="useStyleLibrary" defaultChecked />
+                Match my style library ({libraryCount} saved {libraryCount === 1 ? "video" : "videos"})
+              </label> : libraryCount === 0 && <small className="library-note">
+                Tip: save reels you love to your <Link href="/library">style library</Link> and every edit will follow them.
+              </small>}
               <div className="actions">
                 <Button disabled={pending || !data.assets.some((asset) => asset.ready && asset.kind === "footage")}>{revisionOf ? "Queue revision" : "Start edit"}</Button>
                 {revisionOf && <Button variant="outline" type="button" onClick={() => setRevisionOf(undefined)}>Cancel revision</Button>}

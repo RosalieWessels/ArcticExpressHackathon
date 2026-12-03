@@ -26,4 +26,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | --- | --- | --- |
 | 2026-12-03 | [Creem payments: credit packs and agent payments](2026-12-03-creem-payments.md) | Creem, billing, MCP |
 | 2026-12-03 | [Firebase backend: Auth, Firestore and per-creator Storage](2026-12-03-firebase-backend.md) | Firebase, storage, projects, jobs |
-| 2026-12-03 | [Style references from Instagram, TikTok and YouTube links](2026-12-03-reference-links.md) | Storage, project page, MCP |
+| 2026-12-03 | [Style library and reference links](2026-12-03-reference-links.md) | Library, storage, project page, MCP |

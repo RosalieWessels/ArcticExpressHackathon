@@ -25,6 +25,7 @@ export interface VideoAsset {
   sourceUrl?: string;
   /** Set when importing from `sourceUrl` failed. */
   error?: string;
+  createdAt?: string;
 }
 
 export interface CreativeProfile {

@@ -57,9 +57,15 @@ export async function signedMediaUrl(asset: VideoAsset, method: "GET" | "PUT", o
 
 export async function createUpload(user: User, input: z.infer<typeof uploadInput>) {
   await requireProject(user, input.projectId);
+  return createAssetUpload(user, input);
+}
+
+/** Creates the asset record and a signed PUT URL. Callers check that `projectId` belongs to the user. */
+export async function createAssetUpload(user: User, input: z.infer<typeof uploadInput>) {
   const id = randomUUID();
   const asset: VideoAsset = {
     ...input, id, objectKey: objectKeyFor(user.id, input.kind, id, input.contentType), ready: false,
+    createdAt: new Date().toISOString(),
   };
   await store().saveAsset(asset, user.id);
   const firebase = dataMode() === "firebase";
@@ -81,6 +87,13 @@ export async function confirmUploaded(asset: VideoAsset, ownerId: string): Promi
   const ready = { ...asset, ready: true };
   await store().saveAsset(ready, ownerId);
   return ready;
+}
+
+/** Removes an asset's bytes from storage. Missing objects are ignored. */
+export async function deleteMedia(asset: VideoAsset) {
+  if (asset.objectKey === sampleObjectKey) return;
+  if (dataMode() === "memory") memoryMedia().delete(asset.objectKey);
+  else await bucket().file(asset.objectKey).delete({ ignoreNotFound: true });
 }
 
 /** Serves and accepts bytes for the memory demo's signed URLs. */

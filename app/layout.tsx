@@ -18,6 +18,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           <Link href="/" className="brand"><Aperture size={23} aria-hidden="true" /> Creator Studio</Link>
           <nav aria-label="Main navigation">
             <Link href="/dashboard">Projects</Link>
+            <Link href="/library">Style library</Link>
             <Link href="/onboarding">Creative profiles</Link>
           </nav>
         </header>

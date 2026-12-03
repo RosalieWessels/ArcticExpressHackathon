@@ -7,9 +7,10 @@ import { AppError, errorMessage } from "@/lib/http";
 import { getJobStatus, getVideo, submitEdit } from "@/lib/jobs";
 import { researchTopic } from "@/lib/keenable";
 import { createProject, listCreatorProfiles } from "@/lib/projects";
-import { checkoutInput, createProjectInput, editInput, id, referenceLinkInput, topic, uploadInput } from "@/lib/schemas";
+import { checkoutInput, createProjectInput, editInput, id, libraryLinkInput, referenceLinkInput, topic, uploadInput } from "@/lib/schemas";
 import { createUpload } from "@/lib/storage";
 import { addReferenceLink } from "@/lib/storage/links";
+import { addLibraryLink, listStyleLibrary } from "@/lib/library";
 import type { User } from "@/types";
 
 function tool<Input>(handler: (input: Input) => unknown) {
@@ -40,6 +41,13 @@ export function createMcpServer(user: User) {
       + "poll the project until the asset is ready before starting an edit.",
     inputSchema: referenceLinkInput,
   }, tool((input) => addReferenceLink(user, input)));
+  server.registerTool("list_style_library", {
+    description: "List the creator's saved style references. The newest ready ones are added to every edit automatically.",
+  }, tool(() => listStyleLibrary(user)));
+  server.registerTool("save_style_reference", {
+    description: "Save an Instagram, TikTok or YouTube video to the creator's style library so every future edit follows that style.",
+    inputSchema: libraryLinkInput,
+  }, tool((input) => addLibraryLink(user, input)));
   server.registerTool("research_topic", { description: "Find supporting sources for a story topic.", inputSchema: z.object({ topic }) },
     tool((input) => researchTopic(input.topic)));
   server.registerTool("estimate_cost", { description: "Estimate the production credits for one edit." }, tool(estimateCost));

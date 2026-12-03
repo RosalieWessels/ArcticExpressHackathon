@@ -4,6 +4,7 @@ import { appUrl } from "@/lib/config";
 import { estimateCost, reserveCredits, restoreCredits } from "@/lib/creem/credits";
 import { startEditingJob } from "@/lib/editing";
 import { AppError } from "@/lib/http";
+import { libraryReferencesForEdit } from "@/lib/library";
 import { getProject, requireProject } from "@/lib/projects";
 import { store } from "@/lib/projects/store";
 import { confirmUploaded, objectKeyFor, signedMediaUrl } from "@/lib/storage";
@@ -42,6 +43,8 @@ export async function submitEdit(user: User, input: z.infer<typeof editInput>) {
     references.push(previous.asset);
   }
   if (!footage.length) throw new AppError(409, "Upload footage before starting an edit.");
+  // The creator's saved style library applies to every edit unless they turn it off.
+  if (input.useStyleLibrary !== false) references.push(...await libraryReferencesForEdit(user));
 
   const state = store();
   const jobId = randomUUID();
