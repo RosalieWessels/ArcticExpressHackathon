@@ -38,15 +38,24 @@ export interface StyleView {
 type SplitStatus = StyleView["splitStatus"];
 type ListedProfile = CreativeProfile & { listing: NonNullable<CreativeProfile["listing"]> };
 
-/** Creem keeps 2% of each split payout. */
+/** Creem's platform fee: 3.9% + 40 minor units of the order total, tax included. */
+const platformFeeRate = 0.039;
+const platformFeeFixed = 40;
+/** Creem's 2% split fee, taken from the net before the shares are calculated. */
 const splitFee = 0.02;
 const splitCacheMs = 60_000;
 
 export const styleExternalId = (profileId: string) => `creator-studio-style-${profileId}`;
 
-/** Estimated author share in minor units: amount paid minus tax, minus the split fee, times the share. */
+/**
+ * Estimated author share in minor units, the way Creem computes a split: amount paid minus tax and
+ * Creem's platform fee (3.9% + 40 of the total), minus the 2% split fee, times the share.
+ * A €9.00 sale with €1.56 VAT and a 70% share gives €4.59.
+ */
 export function estimateAuthorShare(amountPaid: number, taxAmount: number, sharePercent: number) {
-  return Math.round((amountPaid - taxAmount) * (1 - splitFee) * sharePercent / 100);
+  const platformFee = Math.round(amountPaid * platformFeeRate) + platformFeeFixed;
+  const net = Math.max(0, amountPaid - taxAmount - platformFee);
+  return Math.round(net * (1 - splitFee) * sharePercent / 100);
 }
 
 function formatPrice(price: number, currency: string) {
@@ -457,13 +466,16 @@ export function listStyleEarnings(user: User): {
       name: profile.name,
       sales: sold.length,
       grossPaid: sold.reduce((sum, license) => sum + (license.amountPaid ?? 0), 0),
-      estimatedEarnings: sold.reduce((sum, license) => sum + (license.authorShare ?? 0), 0),
+      // Recomputed from the stored payment so older licenses follow the current fee model.
+      estimatedEarnings: sold.reduce((sum, license) => sum + (license.amountPaid !== undefined && license.sharePercent !== undefined
+        ? estimateAuthorShare(license.amountPaid, license.taxAmount ?? 0, license.sharePercent)
+        : license.authorShare ?? 0), 0),
       currency: profile.listing.currency,
       splitStatus: splitStatus(profile),
     };
   });
   return {
     styles,
-    note: "Earnings are estimates (amount paid minus tax, minus Creem's 2% split fee, times your share). Creem pays splits out; see the Creem dashboard for actual payouts.",
+    note: "Earnings are estimates: amount paid minus tax and Creem's platform fee (3.9% + 40 cents), minus the 2% split fee, times your share. Creem pays splits out; see the Creem dashboard for actual payouts.",
   };
 }

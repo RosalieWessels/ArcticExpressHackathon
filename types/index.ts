@@ -67,7 +67,7 @@ export interface StyleLicense {
   licenseKey?: string;
   amountPaid?: number;
   currency?: string;
-  /** Estimated author share in minor units: amount paid minus tax, minus the 2% split fee, times sharePercent. */
+  /** Estimated author share in minor units: amount paid minus tax and Creem's platform fee, minus the 2% split fee, times sharePercent. */
   authorShare?: number;
   createdAt: string;
   /** Tax included in amountPaid, in minor units. */

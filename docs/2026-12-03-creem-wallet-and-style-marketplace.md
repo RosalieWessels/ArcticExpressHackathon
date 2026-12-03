@@ -74,10 +74,13 @@ Judges should see Creem as the billing engine, not just a checkout button. Movin
 - **Faked-Creem test script** (scratchpad, not in the repo): the earlier pack, webhook and refund cases, plus the style flow: locked → checkout → paid webhook with license key → unlocked once with no credits → 409 on a second purchase → a refund revokes access.
 - **Split:** `npm run creem:setup` created split `split_4Z0Th0iZwe25ymyEKcDM2c` (70% of the style product to the demo author store). `GET /api/styles` reports `splitStatus: "active"`.
 - **In Chrome:** the dashboard renders the marketplace and the "Synced with Creem wallet" badge without console errors. "Unlock for €9.00" opens Creem's hosted checkout for `prod_4ubaoTDTjpeO84adSnDpc` with the right price and description.
-- **Not verified yet:**
-  - A paid style purchase, and the license key arriving by webhook. The card must be typed by a person: a password manager extension blocks automated input in the card field.
-  - That the split payout shows in SplitsHub after that purchase.
-  - Publishing a new style live.
+- **A paid style purchase, end to end** (test card typed by a person; a password manager extension blocks automated input in the card field):
+  - Creem recorded €9.00 paid with €1.56 VAT (order `ord_5zN4kjEfM6uEwo5Mt4LuEs`).
+  - The webhook reached the app through the tunnel; Creem shows a 0% error rate for the endpoint.
+  - The dashboard showed "Style unlocked." with the Creem license key, `GET /api/styles` reports the style as unlocked, and the credit balance did not change.
+  - SplitsHub shows the split active, with $7.05 split revenue and **$4.93 paid to the author store** (70%).
+- **Earnings estimate:** it now gives €4.59 for that sale. At the day's EUR/USD rate that matches Creem's $4.93. The old formula gave €5.10.
+- **Not verified yet:** publishing a new style live through "Sell this style".
 
 ## Setup outside the repo
 
@@ -99,12 +102,15 @@ Judges should see Creem as the billing engine, not just a checkout button. Movin
 - **The app credits the wallet through the API**, keyed by the order ID, rather than Creem's product `customerCredits` feature. Auto-granting alongside our webhook risks double credits, and its refund behaviour isn't documented.
 - **No auto top-up:** card-on-file charges need Creem support to enable them.
 - **Refunds never make a balance negative**, because Creem forbids it. The shortfall is noted in the ledger.
-- **Split payouts don't appear in Creem's API or webhook payloads.** Author earnings are therefore an **estimate**: (paid − tax) × 0.98 × share. Real payouts show in the Creem dashboard.
+- **Split payouts don't appear in Creem's API or webhook payloads.** Author earnings are therefore an **estimate**, following Creem's fee docs:
+  - Net = paid − tax − Creem's platform fee (3.9% + 40 cents, charged on the total including tax).
+  - Author share = net × 0.98 (the 2% split fee) × share.
+  - Earnings are recomputed from each license's stored payment, so a fee-model change also corrects older sales.
+  - Creem's SplitsHub shows amounts in USD, so it will differ from the estimate by the exchange rate. Real payouts show in the Creem dashboard.
 - **Republishing with a changed share or recipient deletes and recreates the split**, because Creem has no split update endpoint. A changed price creates a new product with the same external_id.
 
 ## Open issues and next steps
 
-- Do a real style purchase to confirm the license key arrives and the split shows in Creem's SplitsHub.
 - Claim or replace the sandbox author store before 2026-12-10, or the split loses its recipient.
 - Wallet links and listings are still in memory. On restart the wallet is found again by email, but listings and licenses are lost. They should move to Firestore.
 - The wallet's customer email is a placeholder (`<userId>@example.com`) until Firebase Auth gives real emails.
