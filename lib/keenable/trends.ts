@@ -20,16 +20,94 @@ function client() {
   return apiKey ? new Keenable({ apiKey, timeoutMs: 15000, maxRetries: 1, clientSource: "Creator Studio" }) : undefined;
 }
 
-/** What we send Keenable for a niche. "breaking news in X" ranked story headlines above evergreen pages in testing. */
-export const nicheQuery = (niche: string) => `breaking news in ${niche}`;
+/**
+ * What we send Keenable. A short niche ("AI", "machine learning") gets "breaking news in X", which ranked
+ * story headlines above evergreen pages in testing. A longer description in the creator's own words
+ * ("open-source LLM releases from European labs") is sent as written.
+ */
+export const nicheQuery = (niche: string) => niche.trim().split(/\s+/).length > 4 ? niche.trim() : `breaking news in ${niche.trim()}`;
 
 const objective = (niche: string) =>
-  `Find the newest news stories about ${niche} that a short-form video creator could cover today. ` +
+  `Find the newest news stories that match what this short-form video creator asked for: "${niche}". ` +
+  "They want stories they could cover today. " +
   "Prefer original reporting and announcements in English over listicles, evergreen guides or product pages.";
 
 /** Scoped per creator and per source (instant search or one watch), so one never overwrites another's item. */
 function itemId(ownerId: string, scope: string, url: string) {
   return createHash("sha256").update(`${ownerId}\n${scope}\n${url}`).digest("hex").slice(0, 32);
+}
+
+/**
+ * Turns a page excerpt into one readable line: drops markdown images, link targets, headings,
+ * emphasis and the repeated headline, and marks a cut-in start with an ellipsis.
+ */
+export function cleanExcerpt(text: string | null | undefined, title = "", max = 600) {
+  if (!text) return undefined;
+  let clean = text
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")          // ![alt](src)
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")         // [text](href) -> text
+    .replace(/<[^>]+>/g, " ")                       // stray HTML
+    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, "") // headings, quotes, list markers
+    .replace(/(\*\*|__|\*|_|`)/g, "")                // emphasis and code
+    .replace(/\s+/g, " ")
+    .trim();
+  const lowerTitle = title.trim().toLowerCase();
+  if (lowerTitle && clean.toLowerCase().startsWith(lowerTitle)) clean = clean.slice(lowerTitle.length).replace(/^[\s:|–—-]+/, "");
+  if (!clean) return undefined;
+  if (/^[a-z,;)]/.test(clean)) clean = `…${clean}`;
+  if (clean.length > max) clean = `${clean.slice(0, max).replace(/\s+\S*$/, "")}…`;
+  return clean;
+}
+
+const stopWords = new Set(["the", "and", "for", "with", "that", "this", "from", "its", "has", "had", "have", "are", "was",
+  "were", "will", "new", "how", "why", "what", "into", "out", "about", "after", "over", "here", "says", "say", "not", "but"]);
+
+function titleWords(title: string) {
+  return new Set(title.toLowerCase().replace(/['’]s\b/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").split(" ")
+    .filter((word) => word.length >= 2 && !stopWords.has(word)));
+}
+
+/** Capitalized words in a headline (people, companies, products, and the first word). */
+function headlineNames(title: string) {
+  const words = title.replace(/['’]s\b/g, "").split(/[^\p{L}\p{N}$.]+/u);
+  return new Set(words.filter((word) => /^\p{Lu}\p{Ll}{2,}/u.test(word)).map((word) => word.toLowerCase()));
+}
+
+const overlap = (a: Set<string>, b: Set<string>) => {
+  let shared = 0;
+  for (const word of a) if (b.has(word)) shared++;
+  return { shared, ratio: Math.min(a.size, b.size) ? shared / Math.min(a.size, b.size) : 0 };
+};
+
+/** Same story when most words match, or when two names match and a good share of words do. */
+function sameStory(a: { words: Set<string>; names: Set<string> }, b: { words: Set<string>; names: Set<string> }) {
+  if (a.words.size < 3 || b.words.size < 3) return false;
+  const { ratio } = overlap(a.words, b.words);
+  return ratio >= 0.55 || (ratio >= 0.3 && overlap(a.names, b.names).shared >= 2);
+}
+
+const englishWords = new Set(["the", "and", "of", "to", "in", "is", "for", "with", "on", "that", "its", "it", "by", "as", "at", "an", "are", "from", "this"]);
+
+/** Rough check that a result is in English: Latin script and some common English words. */
+function looksEnglish(text: string) {
+  const letters = text.match(/\p{L}/gu) ?? [];
+  if (!letters.length) return false;
+  const latin = letters.filter((letter) => /[A-Za-z]/.test(letter)).length;
+  if (latin / letters.length < 0.9) return false;
+  const words = text.toLowerCase().split(/[^a-z]+/);
+  return words.filter((word) => englishWords.has(word)).length >= 3;
+}
+
+/** Keeps the first (newest) item per story and counts the other outlets in `sameStory`. */
+export function groupStories(items: TrendItem[]): TrendItem[] {
+  const kept: { item: TrendItem; words: Set<string>; names: Set<string> }[] = [];
+  for (const item of items) {
+    const key = { words: titleWords(item.title), names: headlineNames(item.title) };
+    const match = kept.find((entry) => sameStory(entry, key));
+    if (match) match.item.sameStory = (match.item.sameStory ?? 0) + 1;
+    else kept.push({ item: { ...item }, ...key });
+  }
+  return kept.map(({ item }) => item);
 }
 
 /** Drops a publication time in the future: date-only values come back padded to noon UTC. */
@@ -72,30 +150,35 @@ export async function findBreakingNews(user: User, niche: string): Promise<Trend
   return items;
 }
 
-async function searchKeenable(keenable: Keenable, user: User, niche: string): Promise<TrendItem[]> {
+/** `watchId` stores the results as that watch's items (used to fill a new watch's feed). */
+async function searchKeenable(keenable: Keenable, user: User, niche: string, watchId?: string): Promise<TrendItem[]> {
   // `publishedAfter` takes a date, so "yesterday" covers at least the last 24 hours.
   const since = new Date(Date.now() - 24 * 3600_000).toISOString().slice(0, 10);
   try {
     const response = await keenable.search(nicheQuery(niche), {
-      publishedAfter: since, maxResults: 10, snippetMaxLength: 400, objective: objective(niche),
+      publishedAfter: since, maxResults: 20, snippetMaxLength: 800, objective: objective(niche),
     });
     const foundAt = new Date().toISOString();
     const cutoff = new Date(Date.now() - 24 * 3600_000).toISOString();
-    return response.results
-      .filter(({ url, publishedAt }) => /^https?:\/\//i.test(url) && (!publishedAt || publishedAt >= cutoff))
+    const items = response.results
+      .filter(({ url, publishedAt, title, snippet }) => /^https?:\/\//i.test(url) && (!publishedAt || publishedAt >= cutoff)
+        && looksEnglish(`${title} ${snippet?.slice(0, 400) ?? ""}`))
       .map((result): TrendItem => ({
-        id: itemId(user.id, "search", result.url),
+        id: itemId(user.id, watchId ?? "search", result.url),
         ownerId: user.id,
+        watchId,
+        fromSearch: watchId ? true : undefined,
         niche,
         title: (result.title || result.url).slice(0, 300),
         url: result.url,
         source: hostname(result.url),
         publishedAt: pastOnly(result.publishedAt),
-        excerpt: result.snippet?.slice(0, 600) || undefined,
+        excerpt: cleanExcerpt(result.snippet, result.title),
         foundAt,
         provider: "keenable",
       }))
       .sort((a, b) => (b.publishedAt ?? "").localeCompare(a.publishedAt ?? ""));
+    return groupStories(items).slice(0, 10);
   } catch (error) {
     keenableError(error);
   }
@@ -216,8 +299,14 @@ export async function createTrendWatch(user: User, input: { niche: string; inter
     await keenable.monitors.delete(monitor.id).catch(() => undefined);
     throw error;
   }
-  // A new monitor only reports results found after it exists: run it now instead of waiting for the schedule.
+  // A new monitor only reports stories that appear after it exists: its first run is a baseline with
+  // no results. Fill the feed with the last 24 hours now, so the creator sees stories right away.
   await keenable.monitors.trigger(monitor.id).catch(() => undefined);
+  try {
+    await store().saveTrendItems(await searchKeenable(keenable, user, input.niche, id));
+  } catch {
+    // The watch works without the head start; its monitor brings new stories on the next runs.
+  }
   return watch;
 }
 
@@ -270,7 +359,7 @@ function monitorItem(watch: TrendWatch, result: MonitorResult): TrendItem {
     publishedAt: pastOnly(result.publishedAt),
     importance: result.importance ?? undefined,
     sameStory: result.sameStory,
-    excerpt: result.text?.slice(0, 600),
+    excerpt: cleanExcerpt(result.text, result.title ?? ""),
     foundAt: result.matchedAt ?? new Date().toISOString(),
     provider: "keenable",
   };
@@ -306,7 +395,7 @@ export async function getTrendItems(user: User, options: { watchId?: string; min
   const limit = Math.min(options.limit ?? 30, 100);
   const perWatch = await Promise.all(watches.map((watch) => store().listTrendItems(user.id, { watchId: watch.id, limit: 100 })));
   return perWatch.flat()
-    .filter((item) => (item.importance ?? 0) >= floor)
+    .filter((item) => item.fromSearch || (item.importance ?? 0) >= floor)
     .sort((a, b) => b.foundAt.localeCompare(a.foundAt))
     .slice(0, limit);
 }
@@ -335,7 +424,7 @@ export async function startProjectFromTrend(user: User, itemIdValue: string): Pr
       for (const result of related.results) {
         if (sources.length >= 5) break;
         if (!/^https?:\/\//i.test(result.url) || sources.some((source) => source.url === result.url)) continue;
-        sources.push({ title: (result.title || result.url).slice(0, 300), url: result.url, excerpt: result.snippet?.slice(0, 600) || undefined });
+        sources.push({ title: (result.title || result.url).slice(0, 300), url: result.url, excerpt: cleanExcerpt(result.snippet, result.title) });
       }
     } catch {
       // The headline's own source is enough to start.

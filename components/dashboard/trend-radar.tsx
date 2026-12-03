@@ -81,6 +81,7 @@ function Headline({ item, now, pending, onMakeVideo }: {
             <span className="sr-only">Importance: </span>{importance}
           </span>}
           {(item.sameStory ?? 0) > 0 && <span>+{item.sameStory} outlet{item.sameStory === 1 ? "" : "s"}</span>}
+          {item.fromSearch && <span className="trend-badge" title="Found when you started this watch; new stories get an importance score">Last 24 h</span>}
           {item.provider === "mock" && <span className="trend-badge" title="Sample data: no Keenable key is set">Demo</span>}
         </div>
       </div>
@@ -262,7 +263,7 @@ export function TrendRadar() {
       <form onSubmit={search} className="form-stack">
         <label>Your niche
           <input name="niche" value={niche} onChange={(event) => setNiche(event.target.value)}
-            required minLength={2} maxLength={120} placeholder="e.g. AI, machine learning, developer tools" />
+            required minLength={2} maxLength={200} placeholder="A topic, or your own words: e.g. open-source AI models from European labs" />
         </label>
         <div className="trend-chips" id="trend-niche-examples" role="group" aria-label="Example niches">
           {exampleNiches.map((example) => (

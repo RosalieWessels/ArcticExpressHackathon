@@ -17,9 +17,17 @@ This makes Keenable a core product feature for the main track, as the spec expla
 ## What changed
 
 - **`lib/keenable/trends.ts`** (new): all trend logic, shared by the web routes and MCP.
-  - **`findBreakingNews`:** instant search with `publishedAfter` set to yesterday and an `objective`. Results are filtered to the last 24 hours, and publication times in the future are dropped (Keenable pads date-only values to noon UTC). Items are stored so a project can start from one.
+  - **`findBreakingNews`:** instant search with `publishedAfter` set to yesterday and an `objective` that quotes the creator's words. It asks for 20 results and then:
+    - keeps the last 24 hours and drops publication times in the future (Keenable pads date-only values to noon UTC);
+    - drops non-English results (`looksEnglish`: Latin script plus common English words);
+    - cleans excerpts (`cleanExcerpt`): strips markdown images, link targets, headings and emphasis, removes the repeated headline, and marks a cut-in start with "…";
+    - groups the same story from several outlets (`groupStories`). The newest headline is kept and the others are counted in `sameStory`, shown as "+N outlets". Two headlines count as the same story when at least 55% of the shorter one's words match, or when 30% match and they share two capitalized names.
+
+    It then returns at most 10 items and stores them so a project can start from one.
+  - **The creator's own words:** the niche is free text of up to 200 characters. Up to four words get "breaking news in …"; anything longer is sent as written, for example "open-source AI models released by European labs".
   - **`createTrendWatch`, `listTrendWatches`, `setTrendWatchStatus`, `deleteTrendWatch`:** Keenable search monitors.
     - Creating a monitor sends idempotency key `watch:<id>` and metadata `{ app: "creator-studio", userId, watchId }`, then `trigger()`s the first run immediately.
+    - **The first run is only a baseline.** In a live test it finished in 27 ms with 0 results, and a monitor reports only stories that appear after it exists. So a new watch's feed is filled straight away with that niche's instant-search results, saved as the watch's items with `fromSearch: true`. They're shown with a "Last 24 h" badge, and the feed lists them even though they have no importance score. When the monitor later finds the same URL, its item replaces the seeded one.
     - Each creator can have at most 3 watches.
     - If saving the watch fails after the monitor is created, the monitor is deleted so it doesn't keep running untracked.
     - Listing a creator's watches refreshes status, `nextRunAt` and the disabled reason from Keenable.
@@ -40,7 +48,7 @@ This makes Keenable a core product feature for the main track, as the spec expla
   - `POST /api/webhooks/keenable` (raw body, no user auth)
 - **`lib/mcp/index.ts`:** six new tools: `find_breaking_news`, `watch_niche`, `list_trend_watches`, `get_trends`, `stop_watching_niche` (added beyond the spec so agents can clean up), and `start_project_from_trend`. The README's tool list is updated.
 - **`types/index.ts`:**
-  - New `TrendWatch` and `TrendItem` types, and the `trendIntervals` list.
+  - New `TrendWatch` and `TrendItem` types (with `TrendItem.fromSearch` marking seeded items), and the `trendIntervals` list.
   - Optional `Project.trend`.
 - **`lib/schemas.ts`:** `niche`, `trendInterval`, `createTrendWatchInput`, `updateTrendWatchInput`.
 - **`lib/projects/store.ts`** (Oljen's area):
@@ -70,12 +78,14 @@ Verified against the live Keenable API with the dev server in demo auth mode:
   - The 3-watch cap and input validation return 409 and 400 with messages.
 - **Make a video:** returned 201 with a project, 5 research sources and a starter prompt. `project.trend` is saved.
 - **Webhook:** a garbage body or an unknown watch returns 400 JSON.
+- **Dashboard, clicked through in Chrome:** **Find stories**, **Watch this niche**, pause, resume, delete and **Make a video** all worked with no console errors. A new "Startups" watch showed 10 headlines immediately.
+- **Excerpt cleanup and story grouping:** checked on real headlines. Three OpenAI cybersecurity headlines became one with "+2 outlets", and three Discovery Loop funding headlines became one. Different Anthropic stories stayed separate.
 - **MCP tools:** tested in-process against `createMcpServer` with mock data. All six tools are listed, and the success and error paths pass. The live `/api/mcp` endpoint needs a connector key (`CONNECTOR_KEY_REQUIRED=true`).
 - Every test monitor was deleted afterwards.
 
 Not verified:
 
-- Real monitor results arriving after a triggered run. The results route returned 200 with no items right after creation, which is expected. A longer test was still running at commit time.
+- Real monitor results arriving after a later run. A test watch was polled for 8 minutes and got none, because its first run was a baseline (see above). New stories should arrive on the next scheduled runs.
 - The webhook path with a real signed Keenable delivery, which needs a stable public URL.
 - The Firestore store implementations, which typecheck but ran only in memory mode.
 - The dashboard panel in a browser. `/dashboard` returns 200, but the buttons were not clicked.
@@ -98,7 +108,8 @@ Not verified:
 
 - **Studio prefill (Christian):** read `project.trend.researchContext` and `project.trend.starterPrompt` in the studio, and send them with the first edit request.
 - **3-watch cap:** the check isn't atomic, so two simultaneous requests could both get through. That's fine for the demo.
-- **Non-English results:** some instant results are in other languages despite the `objective`. A language filter would help.
+- **Grouping is a heuristic:** a story worded very differently by two outlets can still appear twice.
+- **Language:** the language filter is rough. It removes non-Latin scripts and text without common English words, but may still let other Latin-script languages through. It also means non-English creators get no results; make the language configurable if needed.
 - **Dashboard gaps:** the watch list doesn't show the cap or how many watches are left, and a watch has no "last checked" time.
 - **Later features from the spec:** notifications for importance-5 stories, and per-watch pricing through Creem.
 

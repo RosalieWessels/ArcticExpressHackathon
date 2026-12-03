@@ -317,6 +317,8 @@ export interface TrendItem {
   importance?: number;
   /** How many more outlets reported the same story. */
   sameStory?: number;
+  /** Seeded from instant search when the watch was created (no importance score yet). */
+  fromSearch?: boolean;
   /** Page text excerpt, used as research when a project starts from the item. */
   excerpt?: string;
   foundAt: string;
