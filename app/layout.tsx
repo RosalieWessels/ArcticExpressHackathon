@@ -1,7 +1,14 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { Aperture } from "lucide-react";
+import { Archivo } from "next/font/google";
+import { SiteHeader } from "@/components/site-header";
 import "./globals.css";
+
+const archivo = Archivo({
+  subsets: ["latin"],
+  axes: ["wdth"],
+  variable: "--font-archivo",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: { default: "Creator Studio", template: "%s | Creator Studio" },
@@ -10,17 +17,15 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
+    <html lang="en" className={archivo.variable} suppressHydrationWarning>
+      <head>
+        {/* Entrance animations only hide content once JavaScript is running (see components/reveal.tsx). */}
+        <script dangerouslySetInnerHTML={{ __html: "document.documentElement.classList.add('reveal-ready')" }} />
+      </head>
       <body>
         <a href="#main" className="skip-link">Skip to content</a>
-        <header className="site-header">
-          <Link href="/" className="brand"><Aperture size={23} aria-hidden="true" /> Creator Studio</Link>
-          <nav aria-label="Main navigation">
-            <Link href="/dashboard">Projects</Link>
-            <Link href="/onboarding">Creative profiles</Link>
-          </nav>
-        </header>
-        <main id="main" className="shell">{children}</main>
+        <SiteHeader />
+        <main id="main">{children}</main>
       </body>
     </html>
   );

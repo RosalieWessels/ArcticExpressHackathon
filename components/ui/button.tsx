@@ -3,7 +3,15 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 export const buttonVariants = cva("studio-button", {
-  variants: { variant: { default: "studio-button-primary", outline: "studio-button-outline" } },
+  variants: {
+    variant: {
+      default: "studio-button-primary",
+      outline: "studio-button-outline",
+      // For use on the night sky.
+      snow: "studio-button-snow",
+      glass: "studio-button-glass",
+    },
+  },
   defaultVariants: { variant: "default" },
 });
 

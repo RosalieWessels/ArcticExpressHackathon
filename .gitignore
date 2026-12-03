@@ -8,3 +8,11 @@ out/
 worker/.venv/
 worker/renders/
 next-env.d.ts
+.claude/settings.local.json
+
+# Source footage (too large for git); compressed web versions live in public/media/
+public/Raw.MP4
+public/Edited.mp4
+public/SWE_Roadmap.mov
+public/swe_roadmap.MP4
+__pycache__/
