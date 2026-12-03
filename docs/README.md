@@ -59,3 +59,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-03 | [Content gaps: the creator's own photo, and fewer missing photos](2026-12-03-gaps-creator-photo.md) | `lib/keenable/gaps.ts`, gaps page |
 | 2026-12-03 | [Style marketplace: its own page and a sidebar link](2026-12-03-marketplace-sidebar.md) | Sidebar, command palette, `/marketplace` page |
 | 2026-12-03 | [Roast behind an icon in the studio](2026-12-03-roast-icon.md) | Studio UI, roast |
+| 2026-12-03 | [Style library: no more stuck "Downloading…" uploads](2026-12-03-library-stuck-upload.md) | Style library page |
