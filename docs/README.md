@@ -39,4 +39,5 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-03 | [Keenable trend monitor: catch breaking stories in a creator's niche first](2026-12-03-keenable-trend-monitor.md) | Keenable monitors, trends, MCP, dashboard (spec) |
 | 2026-12-03 | [Keenable trend radar: built (instant search, watches, Make a video, MCP tools)](2026-12-03-keenable-trend-radar.md) | `lib/keenable`, trend routes, Keenable webhook, MCP, store, dashboard |
 | 2026-12-03 | [Trend radar sources: web news, research, Instagram, TikTok, X and YouTube Shorts](2026-12-03-trend-radar-sources.md) | `lib/keenable`, trend settings route, MCP, store, dashboard |
+| 2026-12-03 | [Welcome credits: 500 instead of 40](2026-12-03-welcome-credits-500.md) | Config, Creem wallet, landing pricing |
 | 2026-12-03 | [Rename to Atelier, with the doorway logo](2026-12-03-atelier-brand.md) | Brand, logo, header, titles |
