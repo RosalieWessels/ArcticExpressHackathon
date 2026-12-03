@@ -1,0 +1,246 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { ChevronLeft, X } from "lucide-react";
+import { api, json, mediaUrl, message } from "@/components/api";
+import { DirectionPanel, type DirectionInput } from "./direction-panel";
+import { captureThumbnail, loadClipMeta, putWithProgress, saveClipMeta, videoContentType, type ClipMeta, type Role } from "./media";
+import { MediaBin, type PendingUpload } from "./media-bin";
+import { isActive, Monitor } from "./monitor";
+import type { CreativeProfile, JobRecord, Project, VideoAsset } from "@/types";
+
+type ProjectData = { project: Project; assets: VideoAsset[]; jobs: JobRecord[] };
+
+/**
+ * The editing studio: upload clips, B-roll and style references, describe the video, and review versions.
+ * It talks only to the app's API, so it works the same with the mock editor and with Firebase + Boat.
+ */
+export function Studio({ projectId, autoEditCredits, maxUploadBytes }: {
+  projectId: string;
+  /** Set when this server starts an edit automatically after a footage upload. */
+  autoEditCredits?: number;
+  maxUploadBytes: number;
+}) {
+  const [data, setData] = useState<ProjectData>();
+  const [error, setError] = useState("");
+  const [billing, setBilling] = useState<{ credits: number; editCost: number }>();
+  const [styleName, setStyleName] = useState<string>();
+  const [meta, setMeta] = useState<Record<string, ClipMeta>>({});
+  const [uploads, setUploads] = useState<PendingUpload[]>([]);
+  const [selectedId, setSelectedId] = useState<string>();
+  const [videoUrls, setVideoUrls] = useState<Record<string, string>>({});
+  const [revisionOf, setRevisionOf] = useState<string>();
+  const [submitting, setSubmitting] = useState(false);
+  const projectPath = `/api/projects/${encodeURIComponent(projectId)}`;
+  const hasActive = data?.jobs.some(isActive) ?? false;
+  const metaRef = useRef(meta);
+
+  const rememberMeta = useCallback((assetId: string, entry: ClipMeta) => {
+    const next = { ...metaRef.current, [assetId]: { ...metaRef.current[assetId], ...entry } };
+    metaRef.current = next;
+    setMeta(next);
+    saveClipMeta(projectId, next);
+  }, [projectId]);
+
+  const loadBilling = useCallback(() => {
+    api<{ credits: number; editCost: number }>("/api/billing").then(setBilling).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    metaRef.current = loadClipMeta(projectId);
+    setMeta(metaRef.current);
+    loadBilling();
+  }, [projectId, loadBilling]);
+
+  // Project data; polls while an edit is running, and refreshes the balance when one finishes.
+  useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        const next = await api<ProjectData>(projectPath);
+        if (cancelled) return;
+        setData(next);
+        if (next.jobs.some(isActive)) timer = setTimeout(refresh, 1000);
+        else loadBilling();
+      } catch (failure) {
+        if (!cancelled) setError(message(failure));
+      }
+    }
+    void refresh();
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [projectPath, hasActive, loadBilling]);
+
+  // The project's style, by name.
+  const profileId = data?.project.creativeProfileId;
+  useEffect(() => {
+    if (!profileId) return setStyleName(undefined);
+    api<CreativeProfile[]>("/api/profiles")
+      .then((profiles) => setStyleName(profiles.find((profile) => profile.id === profileId)?.name))
+      .catch(() => undefined);
+  }, [profileId]);
+
+  // Select the newest version by default.
+  useEffect(() => {
+    if (!selectedId && data?.jobs.length) setSelectedId(data.jobs[0].id);
+  }, [data, selectedId]);
+
+  // Load the playable URL once the selected version is done.
+  const selected = data?.jobs.find((job) => job.id === selectedId);
+  const selectedDone = selected?.event.status === "completed";
+  useEffect(() => {
+    if (!selectedId || !selectedDone || videoUrls[selectedId]) return;
+    api<{ url: string }>(`/api/jobs/${selectedId}/video`)
+      .then((result) => setVideoUrls((current) => ({ ...current, [selectedId]: mediaUrl(result.url) })))
+      .catch((failure) => setError(message(failure)));
+  }, [selectedId, selectedDone, videoUrls]);
+
+  const patchUpload = (key: string, patch: Partial<PendingUpload>) =>
+    setUploads((current) => current.map((upload) => (upload.key === key ? { ...upload, ...patch } : upload)));
+
+  async function uploadOne(file: File, role: Role, key = crypto.randomUUID()) {
+    const type = videoContentType(file);
+    const base: PendingUpload = { key, name: file.name, role, progress: 0, status: "uploading", file };
+    setUploads((current) => [...current.filter((upload) => upload.key !== key), base]);
+    if (!type) return patchUpload(key, { status: "failed", error: "Use MP4, MOV or WebM." });
+    if (file.size > maxUploadBytes) return patchUpload(key, { status: "failed", error: `Larger than ${Math.round(maxUploadBytes / 1024 ** 2)} MB.` });
+
+    const preview = captureThumbnail(file).then((result) => { if (result.thumb) patchUpload(key, { thumb: result.thumb }); return result; });
+    try {
+      const ticket = await api<{ asset: VideoAsset; uploadUrl: string; headers: Record<string, string> }>("/api/uploads", json({
+        projectId, filename: file.name, contentType: type, kind: role === "reference" ? "reference" : "footage",
+      }));
+      await putWithProgress(mediaUrl(ticket.uploadUrl), ticket.headers, file, (progress) => patchUpload(key, { progress }));
+      patchUpload(key, { status: "processing", progress: 1 });
+      const { asset, job } = await api<{ asset: VideoAsset; job?: JobRecord }>(`/api/uploads/${ticket.asset.id}/complete`, { method: "POST" });
+      const { thumb, duration } = await preview;
+      rememberMeta(asset.id, { role, thumb, duration });
+      setUploads((current) => current.filter((upload) => upload.key !== key));
+      setData((current) => current && {
+        ...current,
+        assets: [...current.assets.filter((entry) => entry.id !== asset.id), asset],
+        jobs: job ? [job, ...current.jobs.filter((entry) => entry.id !== job.id)] : current.jobs,
+      });
+      if (job) setSelectedId(job.id);
+    } catch (failure) {
+      patchUpload(key, { status: "failed", error: message(failure) });
+    }
+  }
+
+  async function addFiles(files: File[], role: Role) {
+    setError("");
+    for (const file of files) await uploadOne(file, role);
+  }
+
+  async function startEdit(input: DirectionInput) {
+    if (!data) return false;
+    setSubmitting(true);
+    setError("");
+    try {
+      const footage = data.assets.filter((asset) => asset.ready && asset.kind === "footage");
+      const broll = footage.filter((asset) => meta[asset.id]?.role === "broll").map((asset) => asset.filename);
+      const clips = footage.filter((asset) => meta[asset.id]?.role !== "broll").map((asset) => asset.filename);
+      // The API has no B-roll field yet, so the roles travel in the brief.
+      const roles = broll.length
+        ? `\n\nMain clips: ${clips.join(", ") || "none"}. B-roll: ${broll.join(", ")}. Use the B-roll as cutaways over the main clips.`
+        : "";
+      const job = await api<JobRecord>("/api/jobs", json({
+        projectId,
+        instructions: `${input.prompt.trim()}${roles}`.slice(0, 4000),
+        script: input.script,
+        researchContext: input.researchContext,
+        revisionOf,
+      }));
+      setData((current) => current && { ...current, jobs: [job, ...current.jobs.filter((entry) => entry.id !== job.id)] });
+      setSelectedId(job.id);
+      setRevisionOf(undefined);
+      loadBilling();
+      return true;
+    } catch (failure) {
+      setError(message(failure));
+      return false;
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const ready = data?.assets.filter((asset) => asset.ready && asset.kind !== "output") ?? [];
+  const hasFootage = ready.some((asset) => asset.kind === "footage");
+  const busyUploads = uploads.some((upload) => upload.status !== "failed");
+  const revisingNumber = revisionOf && data ? data.jobs.length - data.jobs.findIndex((job) => job.id === revisionOf) : undefined;
+  const blockedReason = !hasFootage ? "Add at least one clip first." : busyUploads ? "Wait for the uploads to finish." : undefined;
+
+  return (
+    <div className="relative left-1/2 w-[min(calc(100vw-2rem),92rem)] -translate-x-1/2">
+      <div className="overflow-hidden rounded-[20px] border border-white/10 bg-[#0c1530] text-white shadow-[0_40px_100px_-40px_rgb(6_14_36/0.7)]">
+        {/* Top bar */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-white/10 px-5 py-3.5">
+          <Link href="/dashboard" className="flex items-center gap-1 text-sm text-white/55 hover:text-white">
+            <ChevronLeft size={16} aria-hidden="true" />Projects
+          </Link>
+          <h1 className="font-semiwide text-lg font-bold tracking-[-0.01em]">{data?.project.title ?? "Project"}</h1>
+          {styleName && <span className="text-sm text-white/45">{styleName} style</span>}
+          <span className="ml-auto text-sm tabular-nums text-white/60">{billing ? `${billing.credits} credits` : ""}</span>
+        </div>
+
+        {error && (
+          <div role="alert" className="flex items-start justify-between gap-3 border-b border-[#ffb4a6]/25 bg-[#ffb4a6]/[0.08] px-5 py-3 text-sm text-[#ffd6cc]">
+            {error}
+            <button type="button" onClick={() => setError("")} aria-label="Dismiss" className="text-[#ffd6cc]/70 hover:text-white"><X size={16} /></button>
+          </div>
+        )}
+
+        {!data && !error && <p className="px-5 py-16 text-center text-white/50">Loading the studio…</p>}
+
+        {data && (
+          <div className="grid lg:min-h-[46rem] lg:grid-cols-[19rem_minmax(0,1fr)_22rem]">
+            <aside aria-label="Media" className="border-b border-white/10 p-5 lg:border-b-0 lg:border-r">
+              {autoEditCredits !== undefined && (
+                <p className="mb-4 rounded-lg bg-lamp/10 px-3 py-2 text-xs leading-relaxed text-lamp">
+                  On this server, uploading a clip also starts an edit right away ({autoEditCredits} credits).
+                </p>
+              )}
+              <MediaBin
+                assets={ready}
+                meta={meta}
+                uploads={uploads}
+                maxUploadBytes={maxUploadBytes}
+                onFiles={addFiles}
+                onRetry={(upload) => void uploadOne(upload.file, upload.role, upload.key)}
+                onMove={(assetId, role) => rememberMeta(assetId, { role })}
+              />
+            </aside>
+
+            <section aria-label="Preview" className="border-b border-white/10 p-5 lg:border-b-0">
+              <Monitor
+                jobs={data.jobs}
+                selectedId={selectedId}
+                videoUrl={selectedId ? videoUrls[selectedId] : undefined}
+                hasFootage={hasFootage}
+                onSelect={setSelectedId}
+                onRevise={(jobId) => {
+                  setRevisionOf(jobId);
+                  document.getElementById("studio-prompt")?.focus();
+                }}
+              />
+            </section>
+
+            <aside aria-label="Direction" className="p-5 lg:border-l lg:border-white/10">
+              <DirectionPanel
+                revising={revisingNumber}
+                styleName={styleName}
+                credits={billing?.credits}
+                editCost={billing?.editCost}
+                blockedReason={blockedReason}
+                submitting={submitting}
+                onSubmit={startEdit}
+                onCancelRevision={() => setRevisionOf(undefined)}
+              />
+            </aside>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

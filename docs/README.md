@@ -31,3 +31,5 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-03 | [Connector-mode MCP tools: analyze, learn a style, render an EditPlan](2026-12-03-agent-mcp-tools.md) | MCP, analysis, jobs, EditPlan |
 | 2026-12-03 | [Connect Claude: personal connector keys for the MCP endpoint](2026-12-03-mcp-connector-keys.md) | MCP auth, dashboard |
 | 2026-12-03 | [Boat editing and automatic upload dispatch](2026-12-03-boat-upload-dispatch.md) | Boat, portal uploads, jobs, editing |
+| 2026-12-03 | [Homepage: Arctic night hero, real creator reels and the snow theme](2026-12-03-homepage.md) | Landing page, theme, header, media |
+| 2026-12-03 | [Editing studio: drag-and-drop media, prompt, live progress, versions](2026-12-03-editing-studio.md) | Project page, uploads, jobs UI |
