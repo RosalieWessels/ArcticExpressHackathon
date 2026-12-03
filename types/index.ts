@@ -494,6 +494,6 @@ export interface GapAnalysis {
   ideas: GapIdea[];
   createdAt: string;
   provider: "mock" | "keenable";
-  /** Set once creator photos and reel thumbnails were looked up (POST /api/gaps/:id/images), so it runs once. */
+  /** When photos and reel thumbnails were last looked up (POST /api/gaps/:id/images). Missing ones are retried later. */
   imagesAddedAt?: string;
 }
