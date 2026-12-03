@@ -1,0 +1,99 @@
+import { mkdtemp, readFile, rm, unlink } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import type { EditJob, JobEvent } from "../types";
+import { renderBaseline } from "./baseline.ts";
+import { postJobEvent } from "./callback.ts";
+import { runClaudePreview } from "./claude-preview.ts";
+import { downloadMedia, uploadMedia } from "./media.ts";
+import { runReferencePreview } from "./reference-preview.ts";
+
+async function runJob(jobPath: string) {
+  const text = await readFile(jobPath, "utf8");
+  await unlink(jobPath);
+  const job: EditJob = JSON.parse(text);
+  let progress = 0;
+  const report = async (status: "initializing" | "rendering" | "uploading", percent: number, message: string) => {
+    await postJobEvent(job, { jobId: job.jobId, status, progress: percent, message });
+    progress = percent;
+  };
+  const workspace = await mkdtemp(join(process.cwd(), ".edit-"));
+  try {
+    const input = join(workspace, "source.mp4");
+    const output = join(workspace, "result.mp4");
+    await report("initializing", 10, "Downloading source footage.");
+    await downloadMedia(job.footageUrls[0], input);
+    await report("rendering", 65, "Rendering the FFmpeg baseline.");
+    const durationSeconds = await renderBaseline(input, output);
+    await report("uploading", 90, "Uploading the rendered preview.");
+    await uploadMedia(job.outputUploadUrl, output, "PUT", "video/mp4");
+    const completed: JobEvent = {
+      jobId: job.jobId, status: "completed", progress: 100,
+      result: { jobId: job.jobId, durationSeconds, outputObjectKey: job.outputObjectKey },
+    };
+    await postJobEvent(job, completed);
+  } catch {
+    await postJobEvent(job, {
+      jobId: job.jobId, status: "failed", progress, message: "The Boat baseline could not finish this edit.",
+    });
+    throw new Error("Boat baseline failed.");
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
+}
+
+async function main() {
+  const [mode, input, output, option] = process.argv.slice(2);
+  const preset = option === "animate" ? "animate" : "baseline";
+  if (mode === "claude-preview" && input && output) {
+    const envelope = await readFile(input, "utf8");
+    await unlink(input);
+    const { sourceUrl, apiKey }: { sourceUrl: string; apiKey: string } = JSON.parse(envelope);
+    await runClaudePreview(sourceUrl, apiKey, resolve(output));
+    return;
+  }
+  if (mode === "reference-preview" && input && output) {
+    const envelope = await readFile(input, "utf8");
+    await unlink(input);
+    const { sourceUrl, referenceUrl, apiKey }: { sourceUrl: string; referenceUrl: string; apiKey: string } = JSON.parse(envelope);
+    try {
+      await runReferencePreview(sourceUrl, referenceUrl, apiKey, resolve(output));
+    } catch (error) {
+      const details = error as { stderr?: string; message?: string };
+      const message = details.stderr?.trim().split("\n").slice(-6).join(" ") || details.message || "Unknown error";
+      console.error(`Reference preview failed: ${message.replace(/https?:\/\/\S+/g, "[URL]").slice(0, 800)}`);
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (mode === "file" && input && output) {
+    const durationSeconds = await renderBaseline(resolve(input), resolve(output), preset);
+    console.log(`Rendered ${durationSeconds.toFixed(2)} seconds.`);
+    return;
+  }
+  if (mode === "fetch-file" && input && output) {
+    const url = (await readFile(input, "utf8")).trim();
+    await unlink(input);
+    const workspace = await mkdtemp(join(process.cwd(), ".source-"));
+    try {
+      const source = join(workspace, "source");
+      await downloadMedia(url, source);
+      const durationSeconds = await renderBaseline(source, resolve(output), preset);
+      console.log(`Rendered ${durationSeconds.toFixed(2)} seconds.`);
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+    return;
+  }
+  if (mode === "job" && input && !output) {
+    await runJob(input);
+    return;
+  }
+  throw new Error("Expected 'file', 'fetch-file', 'claude-preview', 'reference-preview', or 'job' mode.");
+}
+
+main().catch((error: unknown) => {
+  const message = error instanceof Error ? error.message : "";
+  const safeError = /^(Claude |FFmpeg could not|Media download failed|Could not sample)/.test(message);
+  console.error(safeError ? message : "Editing failed. Check the input and confirm Node.js, FFmpeg, and FFprobe are available.");
+  process.exitCode = 1;
+});

@@ -255,6 +255,7 @@ export interface CreditCheckout {
 export interface JobRecord {
   id: string;
   projectId: string;
+  sourceAssetId?: string;
   executionId?: string;
   event: JobEvent;
   credits: number;

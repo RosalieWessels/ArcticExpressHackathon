@@ -1,9 +1,10 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { z } from "zod";
-import { appUrl } from "@/lib/config";
+import { appUrl, autoEditUploads } from "@/lib/config";
 import { estimateCost, restoreCredits, spendCredits } from "@/lib/creem/credits";
 import { assertStyleAccess } from "@/lib/creem/styles";
 import { startEditingJob } from "@/lib/editing";
+import { stopBoatExecution } from "@/lib/editing/boat";
 import { AppError } from "@/lib/http";
 import { getProject, requireProject } from "@/lib/projects";
 import { store } from "@/lib/projects/store";
@@ -36,6 +37,21 @@ export async function getVideo(user: User, jobId: string) {
 }
 
 const tolerance = 0.05;
+type DispatchScheduler = (dispatch: () => Promise<void>) => void;
+
+export async function completeUpload(user: User, assetId: string, scheduleDispatch: DispatchScheduler) {
+  const asset = await store().getAsset(assetId);
+  if (!asset || asset.kind === "output") throw new AppError(404, "Upload not found.");
+  await requireProject(user, asset.projectId);
+  const ready = await confirmUploaded(asset, user.id);
+  if (!ready.ready) throw new AppError(409, "The upload has not reached storage yet.");
+  const job = ready.kind === "footage" && autoEditUploads()
+    ? await submitEdit(user, { projectId: ready.projectId, instructions: "Prepare a first video version from this upload." }, {
+        asset: ready, scheduleDispatch,
+      })
+    : undefined;
+  return { asset: ready, job };
+}
 
 /** Every asset a plan uses must be a ready video in the project, and clips must fit inside it. */
 async function planMedia(plan: EditPlan, assets: VideoAsset[]) {
@@ -62,9 +78,21 @@ async function planMedia(plan: EditPlan, assets: VideoAsset[]) {
  * Starts an edit. With `plan`, the worker renders it as written ("render" mode, cheaper). Without
  * one, the worker's agent plans the cut from the instructions ("autonomous" mode).
  */
-export async function submitEdit(user: User, input: z.infer<typeof editInput> & { plan?: EditPlan }) {
-  const { project, assets } = await getProject(user, input.projectId);
-  const creativeProfile = project.creativeProfileId ? await store().getProfile(project.creativeProfileId) : undefined;
+export async function submitEdit(
+  user: User,
+  input: z.infer<typeof editInput> & { plan?: EditPlan },
+  automatic?: { asset: VideoAsset; scheduleDispatch: DispatchScheduler },
+) {
+  const state = store();
+  const jobId = automatic ? `upload-${automatic.asset.id}` : randomUUID();
+  if (automatic) {
+    const existing = await state.getJob(jobId);
+    if (existing) return existing.record;
+  }
+  const { project, assets } = automatic
+    ? { project: await requireProject(user, input.projectId), assets: [automatic.asset] }
+    : await getProject(user, input.projectId);
+  const creativeProfile = !automatic && project.creativeProfileId ? await state.getProfile(project.creativeProfileId) : undefined;
   await assertStyleAccess(user, creativeProfile);
   const mode: EditMode = input.plan ? "render" : "autonomous";
   const footage = assets.filter((asset) => asset.ready && asset.kind === "footage");
@@ -77,8 +105,6 @@ export async function submitEdit(user: User, input: z.infer<typeof editInput> & 
   const planAssets = input.plan ? await planMedia(input.plan, assets) : [];
   if (!input.plan && !footage.length) throw new AppError(409, "Upload footage before starting an edit.");
 
-  const state = store();
-  const jobId = randomUUID();
   const callbackToken = randomBytes(32).toString("hex");
   const output: VideoAsset = {
     id: jobId, projectId: project.id, kind: "output", filename: "Edit.mp4",
@@ -101,27 +127,61 @@ export async function submitEdit(user: User, input: z.infer<typeof editInput> & 
   const { credits } = estimateCost(mode);
   const timestamp = new Date().toISOString();
   const record: JobRecord = {
-    id: jobId, projectId: project.id, revisionOf: input.revisionOf, credits, mode, plan: input.plan,
+    id: jobId, projectId: project.id, sourceAssetId: automatic?.asset.id, revisionOf: input.revisionOf, credits, mode, plan: input.plan,
     event: { jobId, status: "queued", progress: 0 }, createdAt: timestamp, updatedAt: timestamp,
   };
-  record.creditTransactionId = await spendCredits(user, credits, input.maxCredits === undefined ? undefined : { maxCredits: input.maxCredits },
-    jobId, mode === "render" ? "Render of an edit plan" : "Edit or revision");
+  const stored = { record, ownerId: user.id, callbackHash: hash(callbackToken).toString("hex"), outputObjectKey: output.objectKey };
+  if (automatic && !await state.createJob({ ...stored, record: { ...record, credits: 0 } })) {
+    return (await scopedJob(user, jobId)).record;
+  }
+
+  let charged = false;
   try {
+    record.creditTransactionId = await spendCredits(user, credits, input.maxCredits === undefined ? undefined : { maxCredits: input.maxCredits },
+      jobId, automatic ? "Edit from uploaded footage" : mode === "render" ? "Render of an edit plan" : "Edit or revision");
+    charged = true;
     await state.saveAsset(output, user.id);
-    await state.saveJob({ record, ownerId: user.id, callbackHash: hash(callbackToken).toString("hex"), outputObjectKey: output.objectKey });
+    if (automatic) await state.updateJob(jobId, () => record);
+    else await state.saveJob(stored);
   } catch (error) {
-    await restoreCredits(user.id, credits, jobId, record.creditTransactionId);
+    if (automatic) {
+      const message = error instanceof AppError ? error.message : "Could not prepare the editing job.";
+      await state.updateJob(jobId, ({ record: current }) => ({
+        ...current, credits: 0, event: { jobId, status: "failed", progress: 0, message }, updatedAt: new Date().toISOString(),
+      }));
+    }
+    if (charged) await restoreCredits(user.id, credits, jobId, record.creditTransactionId);
     throw error;
   }
 
-  try {
-    record.executionId = await startEditingJob(job);
-  } catch {
-    await applyJobEvent(jobId, `Bearer ${callbackToken}`, { jobId, status: "failed", progress: 0, message: "Worker dispatch failed." });
-    throw new AppError(503, "Could not dispatch the editing job.");
+  async function dispatch() {
+    let executionId: string;
+    try {
+      executionId = await startEditingJob(job);
+    } catch (error) {
+      console.error("Worker dispatch failed", jobId, error instanceof Error ? error.name : "Unknown error");
+      await applyJobEvent(jobId, `Bearer ${callbackToken}`, { jobId, status: "failed", progress: 0, message: "Worker dispatch failed." });
+      throw new AppError(503, "Could not dispatch the editing job.");
+    }
+    try {
+      const { after } = await state.updateJob(jobId, ({ record: current }) => ({ ...current, executionId }));
+      if (after && isTerminal(after.event.status)) await stopBoatExecution(executionId);
+    } catch (error) {
+      await stopBoatExecution(executionId);
+      await applyJobEvent(jobId, `Bearer ${callbackToken}`, { jobId, status: "failed", progress: 0, message: "Could not record worker dispatch." });
+      throw error;
+    }
+    return executionId;
   }
-  const executionId = record.executionId;
-  await state.updateJob(jobId, ({ record: current }) => ({ ...current, executionId }));
+
+  if (automatic) {
+    automatic.scheduleDispatch(async () => {
+      try { await dispatch(); }
+      catch (error) { console.error("Automatic edit dispatch failed", jobId, error instanceof Error ? error.name : "Unknown error"); }
+    });
+    return record;
+  }
+  record.executionId = await dispatch();
   return record;
 }
 
@@ -173,4 +233,5 @@ export async function applyJobEvent(jobId: string, authorization: string | null,
   } else if (status === "failed") {
     await restoreCredits(ownerId, after.credits, jobId, after.creditTransactionId);
   }
+  if (isTerminal(status)) return after.executionId;
 }

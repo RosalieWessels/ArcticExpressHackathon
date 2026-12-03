@@ -30,20 +30,20 @@ The last command runs independently of Next.js and emits each progress event and
 
 - **Next.js App Router** serves the React dashboard, HTTP API, and stateless Streamable HTTP MCP endpoint. Tailwind CSS and shadcn/ui provide the UI foundation.
 - **Application services** in `lib/projects`, `lib/jobs`, `lib/storage`, `lib/keenable`, and `lib/creem` own the workflow. Both web and MCP callers resolve the same application user before calling these services.
-- **Persistence and storage** are mock implementations for V0. Firestore will store creator profiles, projects, asset metadata, version and job records, progress, and credit transactions. S3-compatible storage will hold media. Uploads and selected downloads use scoped, expiring URLs. The worker has no Firebase or S3 client.
-- **Editing** starts at `lib/editing/index.ts`. The mock runs a background timer against the local server and exercises the same upload and callback contracts planned for Boat. The live adapter will launch the isolated worker, return an execution ID, and leave transcription, editing, and rendering in the VM.
-- **Provider switch** defaults to `MOCK_MODE=true`. Setting `MOCK_MODE=false` exposes the unimplemented Firebase/Firestore and Boat boundaries through explicit errors. The optional sponsor demo paths below work with mock mode enabled.
+- **Persistence and storage** can run in memory for the local demo or use Firestore and Firebase Storage. The backend signs expiring input and output URLs for the worker. [Firebase backend setup](docs/2026-12-03-firebase-backend.md)
+- **Editing** starts at `lib/editing/index.ts`. The mock runs a background timer against the local server. The Boat adapter can dispatch a detached FFmpeg baseline with the shared upload and callback contract. Use the standalone commands below to test the worker independently of the app.
+- **Provider switches** default to mock behavior. `DATA_MODE`, `AUTH_MODE`, and `EDITOR_MODE` can be set independently. For dashboard Boat jobs, use Firebase Storage and a public HTTPS callback. The standalone Boat command works independently of these switches.
 
 ## Firebase web client
 
-Put the config from the Firebase console's web app settings into the `NEXT_PUBLIC_FIREBASE_*` variables in `.env.local`. Call `getFirebaseApp()` from `lib/firebase/client.ts` when wiring Firebase Auth or Firestore. It initializes the Web SDK on first use and reuses the same app. The mock workflow uses its local demo identity. Firebase Admin credentials and server-side ID-token verification are separate integration work. [Firebase web setup](https://firebase.google.com/docs/web/setup)
+Put the config from the Firebase console's web app settings into the `NEXT_PUBLIC_FIREBASE_*` variables in `.env.local`. Call `getFirebaseApp()` from `lib/firebase/client.ts` when wiring Firebase Auth or Firestore. It initializes the Web SDK on first use and reuses the same app. The mock workflow uses its local demo identity. See the [Firebase backend setup](docs/2026-12-03-firebase-backend.md) for Admin credentials and server-side ID-token verification. [Firebase web setup](https://firebase.google.com/docs/web/setup)
 
 ## Team ownership
 
 | Owner | Starting points | Integration responsibilities |
 | --- | --- | --- |
 | Rosalie | `lib/editing/`, `worker/`, `scripts/edit.ts` | Boat provisioning and lifecycle, Claude Agent SDK and editing skills, reference analysis, Faster-Whisper, FFmpeg, HyperFrames, media transfer and callbacks |
-| Oljen | `lib/firebase/`, `lib/storage/`, `lib/projects/`, `lib/jobs/`, application routes | Firebase Auth and Firestore, ownership and project state, S3-compatible signing, job dispatch, progress and persistent results |
+| Oljen | `lib/firebase/`, `lib/storage/`, `lib/projects/`, `lib/jobs/`, application routes | Firebase Auth and Firestore, ownership and project state, Firebase Storage signing, job dispatch, progress and persistent results |
 | Sangeeths | `lib/keenable/`, `lib/creem/`, `lib/mcp/`, sponsor routes | Keenable research and source review, Creem checkout and webhooks, durable production credits and budgets, agent access and paid MCP tools |
 | Christian | `app/` pages, `components/`, `app/globals.css` | Branding, dashboard, creator onboarding, uploads, script, job status, video preview and revisions, demo and creator testing |
 
@@ -61,6 +61,7 @@ Every commit includes a context doc in [`docs/`](docs/README.md), so teammates, 
 | `GET /api/projects/:projectId` | Read project, media, and job/version metadata |
 | `GET/POST /api/profiles` | List or create creative profiles |
 | `POST /api/uploads` | Issue a signed PUT URL and the required request headers |
+| `POST /api/uploads/:assetId/complete` | Confirm the uploaded object and queue the first edit for raw footage when automatic editing is enabled |
 | `POST /api/jobs` | Reserve credits and dispatch, returning HTTP 202 with job and execution IDs |
 | `GET /api/jobs/:jobId` | Read the latest progress |
 | `POST /api/jobs/:jobId/callback` | Deliver authenticated worker events |
@@ -90,6 +91,52 @@ Configure a Streamable HTTP MCP client with `http://localhost:3000/api/mcp` and 
 
 For an agent flow, get an estimate and balance, create a project, call `get_upload_url` and PUT the source file using the returned headers, then call `edit_video` with the authorized `maxCredits`. Poll `get_job_status` and call `get_video` once complete. Both edit tools return a job ID after dispatch. When the balance runs out, `edit_video` returns a 402 that points the agent to `list_credit_packs` and `request_credits`. `request_credits` returns a Creem checkout URL for the user to pay; the agent cannot pay by itself. It then polls `get_checkout_status` until the pack is credited and retries the edit. MCP is the tool transport. The application owns checkout, account balances and consumption. Live agent access needs identity verification and server-side budget delegation.
 
+## Develop the Boat editing worker
+
+Put local source files in `worker/inputs/` and rendered files in `worker/renders/`. Both directories are ignored by Git. With FFmpeg and FFprobe installed, render the baseline locally or run it on Boat with `BOAT_API_KEY` in `.env.local`.
+
+```sh
+mkdir -p worker/inputs worker/renders
+npm run edit:local -- public/demo/sample.mp4 worker/renders/local-baseline.mp4
+npm run edit:boat -- public/demo/sample.mp4 worker/renders/boat-baseline.mp4
+```
+
+For Firebase Storage, set a downloadable HTTPS URL in `.env.local`, for example `SWE_ROADMAP_DOWNLOAD_URL`. The VM fetches the object directly. The filename link on the Firebase object details page or the Firebase Web SDK's `getDownloadURL` supplies a media URL. Treat any embedded access token as a credential. [Firebase download docs](https://firebase.google.com/docs/storage/web/download-files)
+
+```sh
+npm run edit:boat -- --from-env SWE_ROADMAP_DOWNLOAD_URL worker/renders/roadmap-baseline.mp4
+```
+
+Add `--animate` before the source arguments to render a motion-graphics preview with a push-in, animated viewfinder, scan line, and moving accent bar. This standalone preset uses FFmpeg and retains the source audio.
+
+For a five-second talking-head preview, `--claude --from-env` samples three frames in the VM, sends those stills to the Claude Messages API for title copy and motion direction, and renders the returned plan with FFmpeg. This mode requires `ANTHROPIC_API_KEY`, FFmpeg's `drawtext` filter, and DejaVu fonts on the worker.
+
+```sh
+npm run edit:boat -- --claude --from-env SWE_ROADMAP_DOWNLOAD_URL worker/renders/roadmap-claude-opening.mp4
+```
+
+Add `--reference-env` to match a finished video. Inside Boat, Faster-Whisper transcribes the five-second source opening, Claude derives a caption style from reference stills, and HyperFrames renders the styled captions over the source. The worker installs the pinned tools and downloads the speech model and headless browser on first use.
+
+```sh
+npm run edit:boat -- --claude --from-env SWE_CODING_DOWNLOAD_URL worker/renders/swe-coding-reference-edit.mp4 --reference-env SWE_STYLE_REFERENCE_URL
+```
+
+Each standalone invocation creates one private small VM, runs FFmpeg, copies the result back, and stops the VM in cleanup. Boat has a 30-minute auto-stop as a fallback. The worker needs Node.js 22.7 or later. It installs FFmpeg if the Ubuntu base image lacks it and passwordless `sudo` is available. `BOAT_WORKER_SNAPSHOT` can point to a prepared image with those dependencies. [Boat TypeScript SDK](https://docs.boat.dev/sdks/typescript)
+
+The baseline normalizes one clip to H.264/AAC MP4 and preserves the existing footage. The production adapter takes the same source through `EditJob.footageUrls` and sends progress to an HTTPS callback. The standalone CLI stops its VM in cleanup. For portal jobs, a terminal callback schedules a stop and the Boat TTL is the fallback.
+
+### Start Boat automatically from the portal
+
+Set `DATA_MODE=firebase`, `AUTH_MODE=firebase`, `NEXT_PUBLIC_AUTH_MODE=firebase`, and `EDITOR_MODE=boat`. Configure Firebase Admin and the browser bucket CORS as described in the [Firebase backend setup](docs/2026-12-03-firebase-backend.md). Set `BOAT_API_KEY` and an `APP_BASE_URL` with a public HTTPS endpoint the worker can reach for callbacks.
+
+The project page shows the credit cost on the raw footage upload button. The browser uploads directly to Storage, then calls the completion endpoint. The backend checks that the asset belongs to the project owner and the object exists. It reserves credits and queues one job per raw asset, then starts Boat after sending the response. Video versions displays progress and the signed result. Reference uploads only register the file. The automatic job currently renders the single-clip FFmpeg baseline. The standalone Claude, Faster-Whisper, and HyperFrames reference workflow is available via the CLI above.
+
+`AUTO_EDIT_UPLOADS=false` disables automatic kickoff. Set `AUTO_EDIT_UPLOADS=true` with the mock editor to exercise the upload flow without a VM. Next.js schedules provisioning with `after()`, which is best effort if the web process stops before dispatch. Rendering runs in the detached VM.
+
+1. **Storage handoff.** The backend resolves raw and reference objects into expiring HTTPS download URLs, plus a signed output PUT URL and job-scoped callback credentials. Keep storage credentials on the backend.
+2. **Talking-head production.** Extract audio with FFmpeg and generate timestamped segments with Faster-Whisper. Use the transcript and creator instructions to draft a validated cut and overlay plan with the Claude Agent SDK. Preserve the original cut and use HyperFrames for captions, graphics, and approved B-roll placements. Pass `ANTHROPIC_API_KEY` into the Claude worker at runtime when using the Anthropic API directly. [Claude API key setup](https://platform.claude.com/docs/en/get-api-key)
+3. **Parallel jobs.** Prove two independent jobs with separate output keys, then add a concurrency limit, job-attempt tracking, and terminal cleanup. Use a clean worker snapshot to avoid reinstalling dependencies per job. Share probe/transcript artifacts across variants of the same footage.
+
 ## Arctic Express main-track paths
 
 Main-track judging requires working contributions from both Creem and Keenable. The no-key local demo uses mock sponsor data. The optional paths below let the team demo the provider calls with their hackathon accounts.
@@ -103,6 +150,6 @@ Main-track judging requires working contributions from both Creem and Keenable. 
   With a test key, **Creem's customer-credits wallet holds every balance**: each user is linked to a Creem customer with a `production` credit account, purchases credit it, edits debit it (a 402 when Creem reports `insufficient_balance`), failed edits reverse their debit, and refunds remove credits up to the remaining balance. The **style marketplace** sells one-time licenses for creators' editing styles: each style is a Creem product with a license key and a product split that pays the author their share (70% for the demo style "Arctic Cold Open" by the fictional creator Mira Lind, once `CREEM_DEMO_AUTHOR_STORE_ID` names the recipient store). Locked styles return a 402 with an unlock hint, and the MCP tools `list_styles` and `unlock_style` let agents ask the user to buy one. See `docs/2026-12-03-creem-wallet-and-style-marketplace.md`.
 
   The app keeps a pending record per checkout, keyed by the `request_id` sent to Creem. After payment Creem returns the buyer to `/dashboard?checkout=<requestId>`, and the dashboard polls until the pack is credited. While a checkout is pending, the status route reads it back from Creem's API, so payments are confirmed even when no webhook can reach a local machine. Both paths grant at most once and check the request ID, checkout ID, product, test mode, and paid order. Pay with test card `4111 1111 1111 1111`. Balances and the credit ledger live in memory in V0; production should move them to Firestore transactions. [Creem docs](https://docs.creem.io), [webhooks](https://docs.creem.io/code/webhooks)
-- **Boat and HyperFrames.** The adapter and worker folders document where to wire provisioning and compositions. Start from Boat's TypeScript example and a HyperFrames local render. [Boat SDK docs](https://docs.boat.dev/sdks/overview), [HyperFrames CLI](https://github.com/heygen-com/hyperframes/blob/main/docs/packages/cli.mdx)
+- **HyperFrames.** The worker folder documents where to wire compositions and local renders. [HyperFrames CLI](https://github.com/heygen-com/hyperframes/blob/main/docs/packages/cli.mdx)
 
 The mock MP4 was generated from FFmpeg's synthetic `testsrc2` filter. Use creator-approved media when preparing the public demo. The event brief lists the submission deadline as **18:00 EET on Thursday, December 3**, with a public GitHub link, short description, and a two-minute YouTube demo.
