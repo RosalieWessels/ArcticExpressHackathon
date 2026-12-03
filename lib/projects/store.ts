@@ -4,7 +4,7 @@ import { dataMode, startingCredits } from "@/lib/config";
 import { firestore } from "@/lib/firebase/admin";
 import { AppError } from "@/lib/http";
 import type {
-  CreativeProfile, CreditCheckout, CreditTransaction, CreditTransactionKind, JobRecord, MediaAnalysis, Project, StyleLicense, TrendItem, TrendSettings, TrendWatch, User, VideoAsset,
+  CreativeProfile, CreditCheckout, CreditTransaction, CreditTransactionKind, GapAnalysis, JobRecord, MediaAnalysis, Project, StyleLicense, TrendItem, TrendSettings, TrendWatch, User, VideoAsset,
 } from "@/types";
 
 export const sampleVideo = "/demo/sample.mp4";
@@ -91,6 +91,7 @@ function demoListedStyle(): CreativeProfile {
  *   trendWatches/{id}     TrendWatch (+ webhookSecret, never returned by the store's readers)
  *   trendItems/{id}       TrendItem (headlines from instant search and Keenable monitors)
  *   users/{uid}.trendSettings TrendSettings (which sources the trend radar searches)
+ *   gapAnalyses/{id}      GapAnalysis (content gaps of one Instagram creator: topics, peers, ideas)
  */
 export interface Store {
   ensureUser(user: User): Promise<void>;
@@ -156,6 +157,11 @@ export interface Store {
   /** The creator's trend radar settings, or undefined before they change them. */
   getTrendSettings(userId: string): Promise<TrendSettings | undefined>;
   saveTrendSettings(userId: string, settings: TrendSettings): Promise<void>;
+  /** Upserts by analysis ID. */
+  saveGapAnalysis(analysis: GapAnalysis): Promise<void>;
+  getGapAnalysis(id: string): Promise<GapAnalysis | undefined>;
+  /** Newest first by `createdAt`. */
+  listGapAnalyses(ownerId: string, limit: number): Promise<GapAnalysis[]>;
 }
 
 const matches = (license: StyleLicense, match: Partial<Record<"userId" | "profileId" | "checkoutRequestId", string>>) =>
@@ -220,6 +226,7 @@ interface MemoryState {
   trendWatches: Map<string, { watch: TrendWatch; webhookSecret?: string }>;
   trendItems: Map<string, TrendItem>;
   trendSettings: Map<string, TrendSettings>;
+  gapAnalyses: Map<string, GapAnalysis>;
 }
 
 const processScope = globalThis as typeof globalThis & { creatorStudioV0?: MemoryState };
@@ -229,7 +236,7 @@ function memory(): MemoryState {
     users: new Set(), projects: new Map(), profiles: new Map(), assets: new Map(),
     jobs: new Map(), balances: new Map(), ledger: [], media: new Map(), checkouts: new Map(), creemEvents: new Set(),
     styleLicenses: new Map(), wallets: new Map(), analyses: new Map(), connectorKeys: new Map(),
-    trendWatches: new Map(), trendItems: new Map(), trendSettings: new Map(),
+    trendWatches: new Map(), trendItems: new Map(), trendSettings: new Map(), gapAnalyses: new Map(),
   };
   // Hot reload keeps state created by older code; add fields introduced since then.
   state.users ??= new Set();
@@ -242,6 +249,7 @@ function memory(): MemoryState {
   state.trendWatches ??= new Map();
   state.trendItems ??= new Map();
   state.trendSettings ??= new Map();
+  state.gapAnalyses ??= new Map();
   if (!state.profiles.has(demoStyleId)) state.profiles.set(demoStyleId, demoListedStyle());
   return state;
 }
@@ -394,6 +402,15 @@ const memoryStore: Store = {
     return settings && { sources: [...settings.sources] };
   },
   async saveTrendSettings(userId, settings) { memory().trendSettings.set(userId, { sources: [...settings.sources] }); },
+  async saveGapAnalysis(analysis) { memory().gapAnalyses.set(analysis.id, structuredClone(analysis)); },
+  async getGapAnalysis(id) {
+    const analysis = memory().gapAnalyses.get(id);
+    return analysis && structuredClone(analysis);
+  },
+  async listGapAnalyses(ownerId, limit) {
+    return [...memory().gapAnalyses.values()].filter((analysis) => analysis.ownerId === ownerId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit).map((analysis) => structuredClone(analysis));
+  },
 };
 
 // ---------------------------------------------------------------- firestore
@@ -609,6 +626,13 @@ const firestoreStore: Store = {
   async getTrendSettings(userId) { return (await read<{ trendSettings?: TrendSettings }>("users", userId))?.trendSettings; },
   async saveTrendSettings(userId, settings) {
     await db().collection("users").doc(userId).set({ trendSettings: settings }, { merge: true });
+  },
+  async saveGapAnalysis(analysis) { await db().collection("gapAnalyses").doc(analysis.id).set(analysis); },
+  getGapAnalysis: (id) => read<GapAnalysis>("gapAnalyses", id),
+  async listGapAnalyses(ownerId, limit) {
+    // Filter and sort in memory so no composite index is needed.
+    return (await query<GapAnalysis>("gapAnalyses", "ownerId", ownerId))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit);
   },
 };
 

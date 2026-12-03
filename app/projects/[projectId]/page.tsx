@@ -1,5 +1,5 @@
 import { Studio } from "@/components/studio/studio";
-import { autoEditUploads } from "@/lib/config";
+import { autoEditUploads, editorMode } from "@/lib/config";
 import { estimateCost } from "@/lib/creem/credits";
 import { uploadLimitBytes } from "@/lib/storage";
 
@@ -9,6 +9,7 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[proj
   return <Studio
     projectId={(await params).projectId}
     autoEditCredits={autoEditUploads() ? estimateCost().credits : undefined}
+    singleClipEdits={editorMode() === "boat"}
     maxUploadBytes={uploadLimitBytes()}
   />;
 }

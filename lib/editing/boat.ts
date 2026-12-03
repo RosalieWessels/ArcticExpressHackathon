@@ -7,19 +7,20 @@ import { BoatApi, Configuration, waitUntilReady, writeText } from "@boatdev/sdk"
 import type { EditJob } from "../../types";
 import type { RenderPreset } from "../../worker/baseline";
 import { downloadMedia, uploadMedia } from "../../worker/media";
+import { appNeedsTunnel, closeBoatTunnel, openBoatTunnel, tunnelTarget } from "./boat-tunnel";
 
 const directory = "creator-studio";
-const workerFiles = ["baseline.ts", "boat-entry.ts", "callback.ts", "analysis.ts", "claude-preview.ts", "editing-rules.ts", "media.ts", "reference-preview.ts"] as const;
+const workerFiles = ["baseline.ts", "boat-entry.ts", "callback.ts", "caption-plan.ts", "analysis.ts", "claude-preview.ts", "editing-rules.ts", "media.ts", "pictures.ts", "reference-preview.ts"] as const;
 const ttlSeconds = 1800;
 const nodeCommand = "node --experimental-strip-types boat-entry.ts";
 
-function boatClient() {
+function boatClient(timeoutMs = 65_000) {
   const accessToken = process.env.BOAT_API_KEY;
   if (!accessToken) throw new Error("Set BOAT_API_KEY before running a Boat edit.");
   return new BoatApi(new Configuration({
     basePath: "https://boat.dev/api/v1",
     accessToken,
-    fetchApi: (url, init) => fetch(url, { ...init, signal: init?.signal ?? AbortSignal.timeout(65_000) }),
+    fetchApi: (url, init) => fetch(url, { ...init, signal: init?.signal ?? AbortSignal.timeout(timeoutMs) }),
   }));
 }
 
@@ -33,7 +34,34 @@ async function stopSandbox(api: BoatApi, sandboxId: string) {
 
 export async function stopBoatExecution(executionId: string) {
   const match = /^boat:([^:]+):\d+$/.exec(executionId);
-  if (match) await stopSandbox(boatClient(), match[1]);
+  if (!match) return;
+  await stopSandbox(boatClient(), match[1]);
+  await closeBoatTunnel(match[1]);
+}
+
+export async function inspectBoatExecution(executionId: string) {
+  const match = /^boat:([^:]+):(\d+)$/.exec(executionId);
+  if (!match) return;
+  const [, sandboxId, processId] = match;
+  const api = boatClient(4000);
+  try {
+    const command = await api.commandStatus({ sandboxId, processId: Number(processId) });
+    const event = command.stdout?.split("\n").findLast((line) => line.startsWith("Studio job event: "));
+    const fallback = event?.slice("Studio job event: ".length);
+    if (fallback) return { fallback, exited: !command.running && command.status === "exited" };
+    if (command.running || command.status !== "exited") return;
+    if (command.oomKilled) return { exited: true, message: "The editing machine ran out of memory. Try a shorter clip." };
+    if (command.stderr?.includes("Editing progress callback was rejected or unavailable.")) {
+      return { exited: true, message: "The editing machine could not report progress. Your clip is still uploaded." };
+    }
+    return { exited: true };
+  } catch {
+    // The status call needs a live VM. Check whether the machine was stopped.
+    const { sandbox } = await api.get({ sandboxId });
+    if (["archived", "error", "cancelled"].includes(sandbox.state)) {
+      return { exited: true };
+    }
+  }
 }
 
 async function prepareSandbox(api: BoatApi) {
@@ -91,22 +119,47 @@ export async function startBoatEditingJob(job: EditJob): Promise<string> {
   if (job.footageUrls.length !== 1) {
     throw new Error("Boat edits accept one footage clip.");
   }
-  const needsClaude = Boolean(job.instructions.trim() || job.referenceVideoUrls.length || job.creativeProfile?.style);
+  const needsClaude = Boolean(job.instructions.trim() || job.referenceVideoUrls.length || job.creativeProfile?.style || job.captionRevision);
   const styleApiKey = needsClaude ? process.env.ANTHROPIC_API_KEY : undefined;
   if (needsClaude && !styleApiKey) {
     throw new Error("Set ANTHROPIC_API_KEY to use creator instructions or references in a Boat edit.");
   }
-  for (const url of [
+  // On a dev machine (APP_BASE_URL on localhost), the sandbox reaches the app's own URLs (callback,
+  // and media in demo memory mode) through a reverse SSH tunnel instead of a public HTTPS address.
+  const tunnel = appNeedsTunnel();
+  const { appOrigin } = tunnelTarget();
+  const isAppUrl = (url: string) => tunnel && new URL(url).origin === appOrigin;
+  const previousCut = job.captionRevision && "videoUrl" in job.captionRevision ? job.captionRevision : undefined;
+  const urls = [
     ...job.footageUrls, ...job.referenceVideoUrls, ...Object.values(job.previewUploadUrls ?? {}), job.outputUploadUrl, job.callbackUrl,
-  ]) requireRemoteUrl(url);
+    ...(previousCut ? [previousCut.videoUrl] : []),
+  ];
+  for (const url of urls) if (!isAppUrl(url)) requireRemoteUrl(url);
   const api = boatClient();
   const sandboxId = await prepareSandbox(api);
   try {
-    await writeText(api, sandboxId, `${directory}/job.json`, JSON.stringify({ ...job, styleApiKey }));
+    let sent = job;
+    if (urls.some(isAppUrl)) {
+      const sandboxOrigin = await openBoatTunnel(api, sandboxId);
+      const via = (url: string) => {
+        if (!isAppUrl(url)) return url;
+        const parsed = new URL(url);
+        return `${sandboxOrigin}${parsed.pathname}${parsed.search}`;
+      };
+      sent = {
+        ...job, footageUrls: job.footageUrls.map(via), referenceVideoUrls: job.referenceVideoUrls.map(via),
+        captionRevision: previousCut ? { videoUrl: via(previousCut.videoUrl) } : job.captionRevision,
+        outputUploadUrl: via(job.outputUploadUrl), callbackUrl: via(job.callbackUrl),
+        previewUploadUrls: job.previewUploadUrls && Object.fromEntries(
+          Object.entries(job.previewUploadUrls).map(([kind, url]) => [kind, via(url)])) as EditJob["previewUploadUrls"],
+      };
+    }
+    await writeText(api, sandboxId, `${directory}/job.json`, JSON.stringify({ ...sent, styleApiKey }));
     const processId = await launch(api, sandboxId, "job job.json");
     return `boat:${sandboxId}:${processId}`;
   } catch (error) {
     await stopSandbox(api, sandboxId);
+    await closeBoatTunnel(sandboxId);
     throw error;
   }
 }

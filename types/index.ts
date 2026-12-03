@@ -1,3 +1,5 @@
+import type { CaptionPlan } from "../worker/caption-plan";
+
 export interface User {
   id: string;
   displayName: string;
@@ -28,6 +30,25 @@ export interface VideoAsset {
   /** Set when importing from `sourceUrl` failed. */
   error?: string;
   createdAt?: string;
+  /** Footage only: a main take or a B-roll cutaway. Unset means a main clip. */
+  role?: FootageRole;
+  /**
+   * Set when the clip was added from the content library: the original upload it reuses.
+   * The copy shares the original's `objectKey`, so no bytes are duplicated.
+   */
+  sourceAssetId?: string;
+}
+
+export type FootageRole = "clip" | "broll";
+
+/** One uploaded clip in the creator's content library, with the projects it is used in. */
+export interface ContentLibraryItem {
+  /** The original upload (never a library copy). */
+  asset: VideoAsset;
+  /** Short-lived signed URL for previewing the clip. */
+  url: string;
+  /** The project the clip was first uploaded to, then every project it was added to. */
+  projects: { id: string; title: string }[];
 }
 
 export interface CreativeProfile {
@@ -222,6 +243,7 @@ export interface EditJob {
   mediaUrls?: Record<string, string>;
   footageUrls: string[];
   referenceVideoUrls: string[];
+  captionRevision?: { plan: CaptionPlan } | { videoUrl: string };
   instructions: string;
   script?: string;
   creativeProfile?: CreativeProfile;
@@ -239,6 +261,11 @@ export interface EditResult {
   outputObjectKey: string;
   durationSeconds: number;
   creativeProfile?: CreativeProfile;
+  captions?: {
+    plan: CaptionPlan;
+    referencesAnalyzed: number;
+    referencesRequested: number;
+  };
 }
 
 export const jobStatuses = [
@@ -387,4 +414,86 @@ export interface TrendItem {
   excerpt?: string;
   foundAt: string;
   provider: "mock" | "keenable";
+}
+
+// ---------------------------------------------------------------- content gaps
+
+/** One Instagram post (usually a reel) seen while analysing a creator or their peers. */
+export interface GapPost {
+  url: string;
+  /** Handle without "@". */
+  author: string;
+  caption: string;
+  kind?: "reel" | "carousel" | "post";
+  publishedAt?: string;
+  /** Only when Keenable's snippet carried it; most posts have none. */
+  likes?: number;
+  comments?: number;
+  /** Thumbnail (Instagram CDN URL, expires after some days), filled in after the analysis by addGapImages. */
+  image?: string;
+}
+
+/** A content topic: one the creator covers, or a gap their peers cover and they don't. */
+export interface GapTopic {
+  id: string;
+  /** 2 to 4 words, e.g. "Quant finance". */
+  name: string;
+  /** Instagram search query used to find peers' reels on it. */
+  query: string;
+  /** True when the creator posts about it; false marks a content gap. */
+  covered: boolean;
+  /** The creator's own posts on it (empty for a gap). */
+  posts: GapPost[];
+  /** Handles of peers who post about it. */
+  peers: string[];
+  /** Highest like count seen on any peer post on it, when known. */
+  bestLikes?: number;
+}
+
+/** A similar creator found through the creator's topics. */
+export interface GapPeer {
+  /** Handle without "@". */
+  handle: string;
+  name?: string;
+  url: string;
+  followers?: number;
+  /** Profile photo (Instagram CDN URL, expires after some days). */
+  image?: string;
+  /** IDs of topics (covered and gaps) they post about. */
+  topicIds: string[];
+  /** Their posts we found, best first. */
+  posts: GapPost[];
+}
+
+/** A "post next" suggestion, linked to a topic and backed by real peer posts. */
+export interface GapIdea {
+  id: string;
+  topicId: string;
+  /** "gap": peers cover it, the creator doesn't. "double-down": the creator's topic that peers do well with. */
+  kind: "gap" | "double-down";
+  title: string;
+  /** Opening line for the reel. */
+  hook: string;
+  /** One sentence on why, naming the evidence ("4 similar creators, best reel 9.2k likes"). */
+  why: string;
+  /** Peer posts that prove it. */
+  proof: GapPost[];
+  /** 0 to 100, for ranking. */
+  score: number;
+}
+
+/** A content gaps analysis of one Instagram creator. */
+export interface GapAnalysis {
+  id: string;
+  ownerId: string;
+  /** Instagram handle without "@". */
+  handle: string;
+  profile: { name?: string; bio?: string; followers?: number; postCount?: number; image?: string };
+  topics: GapTopic[];
+  peers: GapPeer[];
+  ideas: GapIdea[];
+  createdAt: string;
+  provider: "mock" | "keenable";
+  /** Set once creator photos and reel thumbnails were looked up (POST /api/gaps/:id/images), so it runs once. */
+  imagesAddedAt?: string;
 }

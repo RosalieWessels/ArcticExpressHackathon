@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { creditPackIds } from "@/lib/creem/catalog";
 import { jobStatuses, roastHeats, trendIntervals, trendSources } from "@/types";
+import { captionColor, captionOptions, maxStyleReferences } from "@/worker/caption-plan";
 
 export const id = z.string().trim().min(1).max(120);
 export const topic = z.string().trim().min(1).max(300);
@@ -12,11 +13,23 @@ export const trendSourceList = z.array(trendSource).min(1, "Choose at least one 
   .transform((sources) => [...new Set(sources)]);
 export const trendSettingsInput = z.object({ sources: trendSourceList });
 export const createTrendWatchInput = z.object({ niche, interval: trendInterval.default("1h"), sources: trendSourceList.optional() });
+/** An Instagram handle, "@handle", or profile URL; normalized to the bare handle. */
+export const instagramHandle = z.string().trim().min(1, "Enter an Instagram handle.").max(200)
+  .transform((value) => value.replace(/^https?:\/\/(www\.)?instagram\.com\//i, "").replace(/^@/, "").split(/[/?#]/)[0].toLowerCase())
+  .refine((value) => /^[a-z0-9._]{1,30}$/.test(value), "Enter a valid Instagram handle, like @chrispathway.");
+export const createGapAnalysisInput = z.object({ handle: instagramHandle });
 export const updateTrendWatchInput = z.object({ status: z.enum(["active", "paused"]) });
+export const footageRole = z.enum(["clip", "broll"]);
+export const maxClipsPerImport = 20;
+export const clipIds = z.array(id).min(1).max(maxClipsPerImport)
+  .describe("Footage asset IDs from the content library (list_content_library)");
 export const createProjectInput = z.object({
   title: z.string().trim().min(1).max(120),
   creativeProfileId: id.optional(),
+  assetIds: clipIds.optional().describe("Clips from the content library to start the project with"),
 });
+export const addClipsInput = z.object({ assetIds: clipIds });
+export const clipRoleInput = z.object({ role: footageRole });
 export const createProfileInput = z.object({
   name: z.string().trim().min(1).max(80),
   description: z.string().trim().min(1).max(400),
@@ -37,6 +50,8 @@ export const uploadInput = z.object({
   filename: z.string().trim().min(1).max(200),
   contentType: z.enum(["video/mp4", "video/webm", "video/quicktime"]),
   kind: z.enum(["footage", "reference"]),
+  /** Footage only; ignored for references. */
+  role: footageRole.optional(),
 });
 export const referenceLinkHosts = ["instagram.com", "tiktok.com", "youtube.com", "youtu.be"] as const;
 export const referenceLinkInput = z.object({
@@ -59,6 +74,7 @@ export const editInput = z.object({
   researchContext: researchContext.optional(),
   maxCredits: z.number().int().positive().optional(),
   revisionOf: id.optional(),
+  sourceAssetId: id.optional(),
   /** Add the creator's saved style references to this edit. Defaults to true. */
   useStyleLibrary: z.boolean().optional(),
 });
@@ -159,6 +175,25 @@ export const jobEventInput = z.object({
     outputObjectKey: z.string().min(1).max(500),
     durationSeconds: z.number().positive(),
     creativeProfile: createProfileInput.extend({ id, ownerId: id }).optional(),
+    captions: z.object({
+      plan: z.object({
+        captions: z.enum(captionOptions.captions),
+        treatment: z.enum(captionOptions.treatment),
+        letterCase: z.enum(captionOptions.letterCase),
+        motion: z.enum(captionOptions.motion),
+        layout: z.enum(captionOptions.layout),
+        scale: z.enum(captionOptions.scale),
+        weight: z.enum(captionOptions.weight),
+        color: z.string().regex(captionColor),
+        background: z.string().regex(captionColor),
+        accent: z.string().regex(captionColor),
+        wordsPerLine: z.number().int().min(1).max(3),
+        openingLabel: z.string().max(36),
+        pictures: z.array(z.object({ word: z.string().max(60), query: z.string().max(100) })).max(4),
+      }),
+      referencesAnalyzed: z.number().int().min(0).max(maxStyleReferences),
+      referencesRequested: z.number().int().min(0).max(maxStyleReferences),
+    }).refine(({ referencesAnalyzed, referencesRequested }) => referencesAnalyzed <= referencesRequested).optional(),
   }).optional(),
 });
 export const checkoutInput = z.object({

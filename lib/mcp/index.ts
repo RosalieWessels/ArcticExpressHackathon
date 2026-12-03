@@ -9,14 +9,16 @@ import { createStyleCheckout, listStyles, refreshStyleSplits } from "@/lib/creem
 import { AppError, errorMessage } from "@/lib/http";
 import { getJobStatus, getVideo, submitEdit } from "@/lib/jobs";
 import { researchTopic } from "@/lib/keenable";
+import { analyzeCreator, startProjectFromGap } from "@/lib/keenable/gaps";
 import {
   createTrendWatch, deleteTrendWatch, findBreakingNews, getTrendItems, listTrendWatches, maxWatchesPerCreator, startProjectFromTrend,
 } from "@/lib/keenable/trends";
-import { createCreatorProfile, createProject, getProject, listCreatorProfiles, requireProject } from "@/lib/projects";
+import { listContentLibrary } from "@/lib/content";
+import { addClipsToProject, createCreatorProfile, createProject, getProject, listCreatorProfiles, requireProject } from "@/lib/projects";
 import { store } from "@/lib/projects/store";
 import { roastVideo } from "@/lib/roast";
 import {
-  analyzeInput, checkoutInput, createProjectInput, editInput, editPlan, id, libraryLinkInput, niche, referenceLinkInput, roastInput, saveStyleInput, topic,
+  addClipsInput, analyzeInput, checkoutInput, createGapAnalysisInput, createProjectInput, editInput, editPlan, id, libraryLinkInput, niche, referenceLinkInput, roastInput, saveStyleInput, topic,
   trendInterval, trendSourceList, uploadInput,
 } from "@/lib/schemas";
 import { createUpload } from "@/lib/storage";
@@ -111,6 +113,17 @@ export function createMcpServer(user: User) {
       next: "Ask the user to open the link and upload their videos, then call get_project to see them.",
     };
   }));
+  server.registerTool("list_content_library", {
+    description: "List every clip and B-roll the user has uploaded to any project, newest first, with the projects each is used in. "
+      + "Pass asset IDs to create_project (assetIds) or add_clips_to_project to reuse clips without uploading them again.",
+  }, tool(async () => (await listContentLibrary(user)).map(({ asset, projects }) => ({
+    assetId: asset.id, filename: asset.filename, role: asset.role ?? "clip", durationSeconds: asset.durationSeconds,
+    uploadedAt: asset.createdAt, projects,
+  }))));
+  server.registerTool("add_clips_to_project", {
+    description: "Add clips from the content library to a project. Returns the new project asset IDs to use in edits. No edit starts.",
+    inputSchema: addClipsInput.extend({ projectId: id }),
+  }, tool(({ projectId, assetIds }) => addClipsToProject(user, projectId, assetIds)));
   server.registerTool("get_upload_url", { description: "Get a signed PUT URL for footage or a style reference.", inputSchema: uploadInput },
     tool((input) => createUpload(user, input)));
   server.registerTool("add_reference_link", {
@@ -175,6 +188,32 @@ export function createMcpServer(user: User) {
       + "starterPrompt as instructions and the researchContext to edit_video (or use them to plan render_edit_plan), citing only facts the sources support.",
     inputSchema: z.object({ itemId: id }),
   }, tool(({ itemId }) => startProjectFromTrend(user, itemId)));
+  server.registerTool("find_content_gaps", {
+    description: "Analyse a public Instagram creator (handle, \"@handle\" or profile URL): their content topics, similar creators (peers) "
+      + "found through those topics, gaps (topics peers cover and the creator doesn't) and ranked \"post next\" ideas, each backed by real "
+      + "peer posts. Takes 30 to 60 seconds. Pass analysisId and an idea's id to start_project_from_gap. provider \"mock\" means demo data.",
+    inputSchema: createGapAnalysisInput,
+  }, tool(async ({ handle }) => {
+    const analysis = await analyzeCreator(user, handle);
+    return {
+      analysisId: analysis.id,
+      handle: analysis.handle,
+      provider: analysis.provider,
+      profile: { name: analysis.profile.name, followers: analysis.profile.followers },
+      topics: analysis.topics.map((topic) => ({ id: topic.id, name: topic.name, covered: topic.covered, creatorPosts: topic.posts.length, peers: topic.peers, bestLikes: topic.bestLikes })),
+      peers: analysis.peers.map((peer) => ({ handle: peer.handle, name: peer.name, followers: peer.followers, topicIds: peer.topicIds })),
+      ideas: analysis.ideas.map((idea) => ({
+        id: idea.id, kind: idea.kind, topicId: idea.topicId, title: idea.title, hook: idea.hook, why: idea.why, score: idea.score,
+        proof: idea.proof.map((post) => ({ url: post.url, author: post.author, likes: post.likes, caption: post.caption.slice(0, 160) })),
+      })),
+    };
+  }));
+  server.registerTool("start_project_from_gap", {
+    description: "Create a project from a content gap idea (analysisId and an idea id from find_content_gaps), with the idea's peer posts "
+      + "attached as researchContext and a starterPrompt for an original reel in the creator's own voice. Next, call get_upload_link so the "
+      + "user can add footage; then pass the starterPrompt as instructions and the researchContext to edit_video.",
+    inputSchema: z.object({ analysisId: id, ideaId: id }),
+  }, tool(({ analysisId, ideaId }) => startProjectFromGap(user, analysisId, ideaId)));
   server.registerTool("estimate_cost", {
     description: "Credits for one job: \"autonomous\" (edit_video, our agent plans the cut), \"render\" (render_edit_plan, "
       + "you planned it), \"analyze\" (analyze_media, one batch of up to 10 videos) or \"roast\" (roast_video).",

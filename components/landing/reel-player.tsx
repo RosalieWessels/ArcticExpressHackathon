@@ -80,7 +80,7 @@ function Controls({ playing, time, toggle, tone, label }: {
         aria-label={playing ? `Pause ${label}` : `Play ${label}`}
         className={cn(
           "grid size-8 shrink-0 place-items-center rounded-full transition-colors",
-          dark ? "bg-white/90 text-ink hover:bg-white" : "bg-ink text-white hover:bg-[#24325a]",
+          dark ? "bg-white/90 text-ink hover:bg-white" : "bg-ink text-white hover:bg-[#3a3128]",
         )}
       >
         {playing ? <Pause size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" className="translate-x-px" />}
@@ -117,7 +117,8 @@ export function ReelPlayer({ src, poster, label, tone = "dark", className }: {
 }
 
 /** Raw take and edited version side by side, playing in sync. */
-export function ComparePlayer() {
+export function ComparePlayer({ tone = "dark" }: { tone?: "dark" | "light" }) {
+  const light = tone === "light";
   const raw = useRef<HTMLVideoElement>(null);
   const edited = useRef<HTMLVideoElement>(null);
   const playback = useVisiblePlayback(edited);
@@ -127,22 +128,22 @@ export function ComparePlayer() {
     <div className="flex h-full flex-col items-center gap-4">
       <div className="flex min-h-0 w-full flex-1 items-stretch justify-center gap-3 sm:gap-4">
         <figure className="flex min-h-0 flex-col items-center gap-2">
-          <figcaption className="text-xs text-white/55">Raw take</figcaption>
-          <div className={cn(phone, "ring-1 ring-white/10")}>
+          <figcaption className={cn("text-xs", light ? "text-muted-foreground" : "text-white/70")}>Raw take</figcaption>
+          <div className={cn(phone, light ? "shadow-[0_18px_40px_-24px_rgb(29_25_21/0.5)] ring-1 ring-ink/10" : "ring-1 ring-white/10")}>
             <video ref={raw} className="size-full object-cover" src="/media/raw-10s.mp4" poster="/media/raw-2.jpg" muted loop playsInline preload="metadata"
               aria-label="The raw take: the speaker talking to camera, wide framing, no captions." />
           </div>
         </figure>
-        <div className="hidden items-center pt-6 text-white/35 sm:flex" aria-hidden="true"><ArrowRight size={18} /></div>
+        <div className={cn("hidden items-center pt-6 sm:flex", light ? "text-ink/35" : "text-white/55")} aria-hidden="true"><ArrowRight size={18} /></div>
         <figure className="flex min-h-0 flex-col items-center gap-2">
-          <figcaption className="text-xs text-white">Version 1</figcaption>
-          <div className={cn(phone, "ring-1 ring-white/30 shadow-[0_20px_50px_-20px_rgb(0_0_0/0.8)]")}>
+          <figcaption className={cn("text-xs font-medium", light ? "text-ink" : "text-white")}>Version 1</figcaption>
+          <div className={cn(phone, light ? "shadow-[0_24px_50px_-22px_rgb(29_25_21/0.6)] ring-1 ring-gilt/50" : "ring-1 ring-white/30 shadow-[0_20px_50px_-20px_rgb(29_25_21/0.6)]")}>
             <video ref={edited} className="size-full object-cover" src="/media/edited-10s.mp4" poster="/media/edited-1-2.jpg" muted loop playsInline preload="metadata"
               aria-label="Version 1, the edited reel: tighter framing, large captions and app logos appearing around the speaker." />
           </div>
         </figure>
       </div>
-      <Controls {...playback} tone="dark" label="both videos" />
+      <Controls {...playback} tone={tone} label="both videos" />
     </div>
   );
 }
