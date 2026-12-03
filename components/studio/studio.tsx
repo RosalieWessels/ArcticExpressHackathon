@@ -4,8 +4,9 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import Link from "next/link";
 import { ChevronLeft, X } from "lucide-react";
 import { api, json, mediaUrl, message } from "@/components/api";
+import { ClipPicker } from "@/components/content/clip-picker";
 import { DirectionPanel, type DirectionInput } from "./direction-panel";
-import { captureThumbnail, loadClipMeta, putWithProgress, saveClipMeta, videoContentType, type ClipMeta, type Role } from "./media";
+import { captureThumbnail, loadClipMeta, putWithProgress, roleOf, saveClipMeta, videoContentType, type ClipMeta, type Role } from "./media";
 import { MediaBin, type PendingUpload } from "./media-bin";
 import { takePrefill, type StudioPrefill } from "./prefill";
 import { isActive, Monitor } from "./monitor";
@@ -40,6 +41,7 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
   const [prompt, setPrompt] = useState("");
   const [addingReference, setAddingReference] = useState(false);
   const [prefill, setPrefill] = useState<StudioPrefill>();
+  const [picking, setPicking] = useState(false);
   const projectPath = `/api/projects/${encodeURIComponent(projectId)}`;
   const hasActive = data?.jobs.some(isActive) ?? false;
   const hasImports = data?.assets.some((asset) => asset.sourceUrl && !asset.ready && !asset.error) ?? false;
@@ -118,7 +120,7 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
     ? footage.find((asset) => asset.id === chosenClipId)
       ?? retryClip
       ?? footage.find((asset) => asset.id === originalClipId)
-      ?? footage.find((asset) => meta[asset.id]?.role !== "broll")
+      ?? footage.find((asset) => roleOf(asset, meta) !== "broll")
       ?? footage[0]
     : retryClip;
   useEffect(() => {
@@ -141,7 +143,8 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
     const preview = captureThumbnail(file);
     try {
       const ticket = await api<{ asset: VideoAsset; uploadUrl: string; headers: Record<string, string> }>("/api/uploads", json({
-        projectId, filename: file.name, contentType: type, kind: role === "reference" ? "reference" : "footage",
+        projectId, filename: file.name, contentType: type,
+        ...(role === "reference" ? { kind: "reference" } : { kind: "footage", role }),
       }));
       await putWithProgress(mediaUrl(ticket.uploadUrl), ticket.headers, file, (progress) => patchUpload(key, { progress }));
       patchUpload(key, { status: "processing", progress: 1 });
@@ -174,6 +177,22 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
     for (const file of files) await uploadOne(file, role);
   }
 
+  // Remembered in this browser at once, and saved on the server so the content library and other projects see it.
+  function moveClip(assetId: string, role: "clip" | "broll") {
+    rememberMeta(assetId, { role });
+    setData((current) => current && {
+      ...current, assets: current.assets.map((asset) => (asset.id === assetId ? { ...asset, role } : asset)),
+    });
+    api<VideoAsset>(`/api/content/${encodeURIComponent(assetId)}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role }),
+    }).catch((failure) => setError(message(failure)));
+  }
+
+  async function addFromLibrary(assetIds: string[]) {
+    const added = await api<VideoAsset[]>(`${projectPath}/clips`, json({ assetIds }));
+    setData((current) => current && { ...current, assets: [...current.assets, ...added] });
+  }
+
   async function addReferenceLink(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -196,8 +215,8 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
     setSubmitting(true);
     setError("");
     try {
-      const broll = footage.filter((asset) => meta[asset.id]?.role === "broll").map((asset) => asset.filename);
-      const clips = footage.filter((asset) => meta[asset.id]?.role !== "broll").map((asset) => asset.filename);
+      const broll = footage.filter((asset) => roleOf(asset, meta) === "broll").map((asset) => asset.filename);
+      const clips = footage.filter((asset) => roleOf(asset, meta) !== "broll").map((asset) => asset.filename);
       // The API has no B-roll field yet, so the roles travel in the brief.
       const roles = !sourceClip && broll.length
         ? `\n\nMain clips: ${clips.join(", ") || "none"}. B-roll: ${broll.join(", ")}. Use the B-roll as cutaways over the main clips.`
@@ -265,7 +284,8 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
                 maxUploadBytes={maxUploadBytes}
                 onFiles={addFiles}
                 onRetry={(upload) => void uploadOne(upload.file, upload.role, upload.key)}
-                onMove={(assetId, role) => rememberMeta(assetId, { role })}
+                onMove={moveClip}
+                onBrowseLibrary={() => setPicking(true)}
               />
               <form className="mt-3 flex items-center gap-1.5 rounded-full border border-input bg-white/70 py-1 pl-3.5 pr-1 focus-within:border-ink/40" onSubmit={addReferenceLink}>
                 <input required type="url" name="url" aria-label="Reference video link" placeholder="Or paste a reel link"
@@ -304,7 +324,7 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
                   >
                     {footage.map((asset) => (
                       <option key={asset.id} value={asset.id}>
-                        {asset.filename}{meta[asset.id]?.role === "broll" ? " (B-roll)" : ""}
+                        {asset.filename}{roleOf(asset, meta) === "broll" ? " (B-roll)" : ""}
                       </option>
                     ))}
                   </select>
@@ -331,6 +351,13 @@ export function Studio({ projectId, autoEditCredits, singleClipEdits, maxUploadB
           </div>
         )}
       </div>
+      {picking && data && (
+        <ClipPicker
+          excludeObjectKeys={new Set(data.assets.map((asset) => asset.objectKey))}
+          onAdd={addFromLibrary}
+          onClose={() => setPicking(false)}
+        />
+      )}
     </div>
   );
 }

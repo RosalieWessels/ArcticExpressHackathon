@@ -1,9 +1,9 @@
 "use client";
 
 import { useId, useRef, useState, type DragEvent } from "react";
-import { AlertCircle, Film, Loader2, Plus, RotateCw } from "lucide-react";
+import { AlertCircle, Film, Library, Loader2, Plus, RotateCw } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { clock, roleLabels, type ClipMeta, type Role } from "./media";
+import { clock, roleLabels, roleOf, type ClipMeta, type Role } from "./media";
 import type { VideoAsset } from "@/types";
 
 export interface PendingUpload {
@@ -23,7 +23,7 @@ const hints: Record<Role, string> = {
   reference: "Reels whose editing style you want",
 };
 
-export function MediaBin({ assets, meta, uploads, maxUploadBytes, onFiles, onRetry, onMove }: {
+export function MediaBin({ assets, meta, uploads, maxUploadBytes, onFiles, onRetry, onMove, onBrowseLibrary }: {
   assets: VideoAsset[];
   meta: Record<string, ClipMeta>;
   uploads: PendingUpload[];
@@ -31,8 +31,9 @@ export function MediaBin({ assets, meta, uploads, maxUploadBytes, onFiles, onRet
   onFiles: (files: File[], role: Role) => void;
   onRetry: (upload: PendingUpload) => void;
   onMove: (assetId: string, role: "clip" | "broll") => void;
+  /** Opens the content library picker to reuse clips from other projects. */
+  onBrowseLibrary: () => void;
 }) {
-  const roleOf = (asset: VideoAsset): Role => (asset.kind === "reference" ? "reference" : meta[asset.id]?.role === "broll" ? "broll" : "clip");
   const limit = maxUploadBytes >= 1024 ** 3 ? `${Math.round(maxUploadBytes / 1024 ** 3)} GB` : `${Math.round(maxUploadBytes / 1024 ** 2)} MB`;
 
   return (
@@ -42,7 +43,7 @@ export function MediaBin({ assets, meta, uploads, maxUploadBytes, onFiles, onRet
           key={role}
           role={role}
           limit={limit}
-          assets={assets.filter((asset) => roleOf(asset) === role)}
+          assets={assets.filter((asset) => roleOf(asset, meta) === role)}
           uploads={uploads.filter((upload) => upload.role === role)}
           meta={meta}
           onFiles={onFiles}
@@ -50,6 +51,13 @@ export function MediaBin({ assets, meta, uploads, maxUploadBytes, onFiles, onRet
           onMove={onMove}
         />
       ))}
+      <button
+        type="button"
+        onClick={onBrowseLibrary}
+        className="-mt-2 flex items-center justify-center gap-2 rounded-xl border border-input px-3 py-2 text-sm text-ink/85 transition-colors hover:border-ink/40 hover:bg-ink/[0.03]"
+      >
+        <Library size={15} aria-hidden="true" />Add from content library
+      </button>
     </div>
   );
 }

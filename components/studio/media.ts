@@ -1,6 +1,8 @@
 "use client";
 
-/** Clip roles in the studio. B-roll is stored as footage on the server; its role lives here and is named in the brief. */
+import type { VideoAsset } from "@/types";
+
+/** Clip roles in the studio. B-roll is stored as footage with `role: "broll"` on the server and is named in the brief. */
 export type Role = "clip" | "broll" | "reference";
 
 export const roleLabels: Record<Role, string> = {
@@ -66,6 +68,12 @@ export async function captureThumbnail(file: File): Promise<{ thumb?: string; du
 }
 
 export interface ClipMeta { role?: Role; thumb?: string; duration?: number }
+
+/** A clip's role: this browser's choice first, then the role saved on the server, then a main clip. */
+export function roleOf(asset: VideoAsset, meta: Record<string, ClipMeta>): Role {
+  if (asset.kind === "reference") return "reference";
+  return (meta[asset.id]?.role ?? asset.role) === "broll" ? "broll" : "clip";
+}
 
 /** Per-project memory of roles and thumbnails, kept in the browser. */
 export function loadClipMeta(projectId: string): Record<string, ClipMeta> {
