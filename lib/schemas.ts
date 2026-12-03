@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { creditPackIds } from "@/lib/creem/catalog";
 import { jobStatuses, roastHeats, trendIntervals, trendSources } from "@/types";
-import { captionColor, captionOptions, maxStyleReferences } from "@/worker/caption-plan";
+import { captionColor, captionOptions, graphicLayerKinds, graphicLimits, graphicMotions, maxStyleReferences, openingMotions } from "@/worker/caption-plan";
 
 export const id = z.string().trim().min(1).max(120);
 export const topic = z.string().trim().min(1).max(300);
@@ -164,6 +164,37 @@ export const roastInput = z.object({
     .describe("mild: supportive coach. medium: honest friend. extra-crispy: comedy roast"),
 });
 
+const graphicWord = z.number().int().min(0).max(graphicLimits.word);
+const percent = z.number().min(0).max(100);
+const displacement = z.number().min(-100).max(100);
+const graphicLayer = z.object({
+  kind: z.enum(graphicLayerKinds),
+  value: z.string().max(graphicLimits.label),
+  x: percent, y: percent, width: percent, height: percent, radius: percent,
+  color: z.string().regex(captionColor),
+  revealWord: graphicWord,
+  poses: z.array(z.object({
+    word: graphicWord, x: displacement, y: displacement,
+    scale: z.number().min(0.1).max(2), opacity: z.number().min(0).max(1),
+  })).max(graphicLimits.poses),
+});
+const graphicCue = z.object({
+  startWord: graphicWord,
+  endWord: graphicWord,
+  items: z.array(z.object({
+    logo: z.string().max(graphicLimits.logo),
+    label: z.string().min(1).max(graphicLimits.label),
+    badge: z.string().max(graphicLimits.badge),
+  })).max(graphicLimits.items),
+  stepCount: z.number().int().min(0).max(graphicLimits.steps),
+  stepWords: z.array(graphicWord).max(graphicLimits.steps - 1),
+  background: z.string().regex(captionColor),
+  color: z.string().regex(captionColor),
+  accent: z.string().regex(captionColor),
+  motion: z.enum(graphicMotions),
+  layers: z.array(graphicLayer).max(graphicLimits.layers).optional(),
+});
+
 export const jobEventInput = z.object({
   jobId: id,
   status: z.enum(jobStatuses),
@@ -189,7 +220,9 @@ export const jobEventInput = z.object({
         accent: z.string().regex(captionColor),
         wordsPerLine: z.number().int().min(1).max(3),
         openingLabel: z.string().max(36),
+        openingMotion: z.enum(openingMotions).optional(),
         pictures: z.array(z.object({ word: z.string().max(60), query: z.string().max(100) })).max(4),
+        graphics: z.array(graphicCue).max(graphicLimits.cues).optional(),
       }),
       referencesAnalyzed: z.number().int().min(0).max(maxStyleReferences),
       referencesRequested: z.number().int().min(0).max(maxStyleReferences),
