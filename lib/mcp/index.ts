@@ -5,7 +5,6 @@ import { appUrl, editorMode } from "@/lib/config";
 import { createCheckout, getBilling, getCheckoutStatus } from "@/lib/creem";
 import { creditPacks, describePack } from "@/lib/creem/catalog";
 import { estimateCost, getCreditBalance, listCreditTransactions } from "@/lib/creem/credits";
-import { createStyleCheckout, listStyles, refreshStyleSplits } from "@/lib/creem/styles";
 import { AppError, errorMessage } from "@/lib/http";
 import { getJobStatus, getVideo, submitEdit } from "@/lib/jobs";
 import { researchTopic } from "@/lib/keenable";
@@ -40,9 +39,7 @@ function leadSummary(lead: BrandLead) {
 function failure(error: unknown) {
   const text = error instanceof AppError && error.status === 402 && error.message.startsWith("Insufficient")
     ? `${errorMessage(error)} Call list_credit_packs, then request_credits to get a Creem checkout link for the user to pay.`
-    : error instanceof AppError && error.status === 402 && error.message.startsWith("This style is locked")
-      ? `${errorMessage(error)} Call unlock_style with the styleId and give the user the checkout link.`
-      : errorMessage(error);
+    : errorMessage(error);
   return { isError: true, content: [{ type: "text" as const, text }] };
 }
 
@@ -87,7 +84,7 @@ Work in this order and keep the user informed in one short line per step:
 6. Check the cost with estimate_cost (kind "render") and the balance with get_credit_balance. Ask the user for a credit limit if they have not given one. Then render_edit_plan with that maxCredits.
 7. Poll get_job_status until completed, then get_preview_frames and review your own cut against the style. If the hook or pacing is off, fix the plan and render again with revisionOf. Finally give the user get_video's link.
 
-If a tool says credits are insufficient, call list_credit_packs, then request_credits, give the user the checkout link, and poll get_checkout_status before retrying. If a style is locked, use unlock_style the same way. Never invent asset IDs, times or results.`;
+If a tool says credits are insufficient, call list_credit_packs, then request_credits, give the user the checkout link, and poll get_checkout_status before retrying. Never invent asset IDs, times or results.`;
 
 export function createMcpServer(user: User) {
   const server = new McpServer({ name: "creator-studio", version: "0.1.0" });
@@ -303,23 +300,6 @@ export function createMcpServer(user: User) {
   }, tool(async () => {
     const { mode, credits, balanceSource } = await getBilling(user);
     return { mode, credits, balanceSource, transactions: await listCreditTransactions(user) };
-  }));
-  server.registerTool("list_styles", {
-    description: "List the styles in the marketplace with price (minor currency units), author, author share and whether you may use them. "
-      + "A project can use a locked style, but edits need it unlocked first with unlock_style.",
-  }, tool(async () => {
-    await refreshStyleSplits();
-    return listStyles(user);
-  }));
-  server.registerTool("unlock_style", {
-    description: "Create a Creem checkout for a one-time style license. You cannot pay yourself: give the returned checkoutUrl to the user, "
-      + "ask them to complete payment, then call get_checkout_status with the requestId until the status is paid.",
-    inputSchema: z.object({ styleId: id }),
-  }, tool(async ({ styleId }) => {
-    const checkout = await createStyleCheckout(user, styleId, "agent");
-    return checkout.mode === "mock"
-      ? { ...checkout, note: "Demo mode: no payment provider is configured, so the style was unlocked immediately." }
-      : { ...checkout, status: "pending", next: "Ask the user to open checkoutUrl and pay, then call get_checkout_status with the requestId until the status is paid. Then start the edit again." };
   }));
   server.registerTool("edit_video", {
     description: "Autonomous edit: our agent plans and renders the cut from your instructions, within the authorized credit limit. "

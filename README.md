@@ -9,7 +9,7 @@ Atelier is a short-form video production studio. Find your next story, bring you
 ## How we used the sponsors’ tools
 
 - **Keenable** powers source research, niche trend watches in **Ideas**, Instagram peer analysis in **Content gaps**, and paid-sponsor discovery across Instagram, YouTube and newsletters in **Brand deals**. [Keenable integration](lib/keenable/)
-- **Creem** powers credit top-ups in **Account** and style purchases, licensing, and creator revenue splits in the **Style marketplace**. [Creem integration](lib/creem/)
+- **Creem** powers credit top-ups in **Account** and keeps each creator's credit wallet. [Creem integration](lib/creem/)
 - **Boat** runs the **Editing Studio** jobs on dedicated VMs that transcribe footage, render captions, graphics, and B-roll, and return previews and the finished MP4. [Boat adapter](lib/editing/boat.ts)
 
 ## What you can do
@@ -24,7 +24,7 @@ Atelier is a short-form video production studio. Find your next story, bring you
 | **Editing Studio** | Drop in footage, B-roll, images, and references, then write direction and click **Start edit**. Follow job progress and live preview frames, then play, download, or revise the exported MP4. |
 | **Video editing** | Boat edits add face-aware captions with active-word highlighting, opening hooks, motion graphics, and optional image or B-roll cutaways. The worker uses reference videos and your brief to guide the styling. |
 | **Suggestions** | Get measured suggestions for a video’s hook, pacing, captions, sound, framing, and length, each with a timestamp, the evidence, and a fix. Tick the fixes Atelier can make and apply them as one revision; the rest come as exact steps, like where to trim. |
-| **Credits and style marketplace** | See your balance and activity, buy credit packs, license another creator’s style, or publish your own and track earnings. Creem test mode supports checkout, style licenses, and author revenue splits. |
+| **Credits** | See your balance and activity and buy credit packs through Creem checkout. |
 | **Claude connector** | Use MCP to manage projects and uploads, research stories, content gaps and brand deals, analyze footage and references, save a style profile, and request edits, previews, and revisions within a credit budget. |
 
 ## Run locally
@@ -50,7 +50,7 @@ Use [`.env.example`](.env.example) as the template for `.env.local`. The dev and
 | **UI** | Tailwind CSS, shadcn/ui, Radix UI, Motion, Lucide |
 | **Identity and data** | Firebase Auth, Firestore, Firebase Storage with expiring media URLs, and an in-memory demo backend |
 | **Editing and rendering** | Boat VMs, Anthropic’s Claude API, FFmpeg and FFprobe, Faster-Whisper, OpenCV, HyperFrames |
-| **Research and commerce** | Keenable search and monitors, Creem test checkout, credit wallets, licensing, and revenue splits |
+| **Research and commerce** | Keenable search and monitors, Creem checkout and credit wallets |
 | **Agent integration** | Model Context Protocol SDK over Streamable HTTP at `/api/mcp` |
 
 The dashboard and MCP server call shared services in [`lib/`](lib/). For edits, the app resolves input media and reserves credits, then dispatches a job to the mock or Boat worker. The worker reports progress through authenticated callbacks and uploads the result before the app publishes a version. The app restores reserved credits on failure. [Shared types](types/index.ts) · [Input validation](lib/schemas.ts) · [API routes](app/api/)
@@ -61,7 +61,7 @@ The dashboard and MCP server call shared services in [`lib/`](lib/). For edits, 
 | --- | --- | --- |
 | **Rosalie** | Boat provisioning and cleanup, Claude editing and worker skills, reference analysis, transcription, caption and graphics rendering, and worker media transfer and callbacks. | [Editing adapters](lib/editing/) · [Worker](worker/) · [Worker CLI](scripts/edit-boat.ts) |
 | **Oljen** | Firebase Auth, Firestore, project ownership and state, signed Storage URLs, upload and job APIs, progress, and persistent results. | [Firebase](lib/firebase/) · [Storage](lib/storage/) · [Projects](lib/projects/) · [Jobs](lib/jobs/) |
-| **Sangeeths** | Keenable research, trend radar, and content gaps. Creem payments, credit balances and budgets, marketplace licensing and splits, and MCP tools. | [Keenable](lib/keenable/) · [Creem](lib/creem/) · [MCP](lib/mcp/) |
+| **Sangeeths** | Keenable research, trend radar, and content gaps. Creem payments, credit balances and budgets, and MCP tools. | [Keenable](lib/keenable/) · [Creem](lib/creem/) · [MCP](lib/mcp/) |
 | **Christian** | Atelier branding, onboarding, dashboard, library and Studio UI, uploads, edit direction, progress, playback and revisions, and creator testing. | [App pages](app/) · [Components](components/) · [Styles](app/globals.css) |
 
 ## Connect Claude
@@ -83,7 +83,7 @@ Claude can analyze footage for shots, pacing, transcript, loudness, and contact 
 | **Firebase** | Set `DATA_MODE=firebase`, `AUTH_MODE=firebase`, and `NEXT_PUBLIC_AUTH_MODE=firebase`. Configure the Firebase web app, Admin credentials, and Storage CORS. [Firebase setup](docs/2026-12-03-firebase-backend.md) |
 | **Boat** | Set `EDITOR_MODE=boat` and `BOAT_API_KEY`. Set `ANTHROPIC_API_KEY` for prompt- or reference-driven edits. Use a public HTTPS app URL or Boat’s reverse SSH tunnel for local callbacks. [Studio edit submission](docs/2026-12-03-manual-studio-edits.md) · [Local Boat tunnel](docs/2026-12-03-boat-pictures-and-tunnel.md) |
 | **Keenable** | Set `KEENABLE_API_KEY` for live source research, content-gap analysis, brand deals, and trend searches and watches. Brand deals also uses `ANTHROPIC_API_KEY` to read the niche, name brands and write pitches; without it, it falls back to patterns and templates. [Trend radar](docs/2026-12-03-keenable-trend-radar.md) · [Content gaps](docs/2026-12-03-content-gaps.md) · [Brand deals](docs/2026-12-04-brand-deals.md) |
-| **Creem** | Set a test-mode `CREEM_API_KEY` and run `npm run creem:setup` to create the credit packs and demo discount. The app can confirm pending checkouts through the API or a configured webhook. [Payments setup](docs/2026-12-03-creem-payments.md) · [Wallet and marketplace](docs/2026-12-03-creem-wallet-and-style-marketplace.md) |
+| **Creem** | Set a test-mode `CREEM_API_KEY` and run `npm run creem:setup` to create the credit packs and demo discount. The app can confirm pending checkouts through the API or a configured webhook. [Payments setup](docs/2026-12-03-creem-payments.md) · [Credit wallet](docs/2026-12-03-creem-wallet-and-style-marketplace.md) |
 | **Reference imports** | Live Firebase deployments dispatch social links to Boat. The worker downloads the file and analyzes Style Library references for reuse. Local memory mode uses `yt-dlp` on the app server. [Reference analysis setup](docs/2026-12-04-library-analysis.md) |
 
 ## Development
