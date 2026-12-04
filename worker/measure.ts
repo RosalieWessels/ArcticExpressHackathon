@@ -20,6 +20,43 @@ const maxLineWords = 9;
 const lineBreakSeconds = 0.6;
 const round = (value: number, places = 2) => Number(value.toFixed(places));
 
+const visualSampleRate = 4;
+const visualSampleSize = 48;
+const visualSamplePixels = visualSampleSize ** 2;
+const blankRunSamples = 1.5 * visualSampleRate;
+
+async function visualSamples(video: string) {
+  const { stdout } = await exec("ffmpeg", [
+    "-v", "error", "-xerror", "-nostdin", "-threads", "2", "-filter_threads", "1", "-i", video,
+    "-map", "0:v:0", "-an", "-vf", `fps=${visualSampleRate}:start_time=0,scale=${visualSampleSize}:${visualSampleSize},format=gray`,
+    "-f", "rawvideo", "-",
+  ], { encoding: "buffer", timeout: 45_000, maxBuffer: 2 * 1024 * 1024 });
+  if (!stdout.length) throw new Error("Could not sample video frames for the blank-picture check.");
+  return stdout;
+}
+
+/** Catch sustained near-black frames introduced by rendering, even with readable captions over them. */
+export async function assertVisibleFootage(source: string, rendered: string) {
+  const [input, output] = await Promise.all([visualSamples(source), visualSamples(rendered)]);
+  const total = Math.floor(Math.min(input.length, output.length) / visualSamplePixels);
+  let consecutiveBlank = 0;
+  for (let sample = 0; sample < total; sample++) {
+    const offset = sample * visualSamplePixels;
+    let visibleSource = 0;
+    let darkOutput = 0;
+    for (let i = offset; i < offset + visualSamplePixels; i++) {
+      if (input[i] >= 48) visibleSource++;
+      if (output[i] <= 28) darkOutput++;
+    }
+    const obscured = visibleSource >= visualSamplePixels * 0.3 && darkOutput >= visualSamplePixels * 0.9;
+    consecutiveBlank = obscured ? consecutiveBlank + 1 : 0;
+    if (consecutiveBlank === blankRunSamples) {
+      const start = (sample + 1 - blankRunSamples) / visualSampleRate;
+      throw new Error(`Rendered picture is nearly black for at least 1.5 s from ${start.toFixed(2)} s while the source footage is visible.`);
+    }
+  }
+}
+
 async function probe(video: string) {
   const { stdout } = await exec("ffprobe", [
     "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", "-of", "json", video,
