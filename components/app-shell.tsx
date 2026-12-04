@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Clapperboard, Coins, Film, House, Library, Lightbulb, Network, Search, Store, UserRound, type LucideIcon } from "lucide-react";
+import { Clapperboard, Coins, Film, Handshake, House, Library, Lightbulb, Network, Search, Store, UserRound, type LucideIcon } from "lucide-react";
 import { api } from "@/components/api";
 import { Logo } from "@/components/brand/logo";
 import { CommandPalette, useGoShortcuts } from "@/components/command-palette";
@@ -33,7 +33,10 @@ const sections: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "Insights",
-    items: [{ href: "/gaps", label: "Content gaps", icon: Network, keys: "G G" }],
+    items: [
+      { href: "/gaps", label: "Content gaps", icon: Network, keys: "G G" },
+      { href: "/brands", label: "Brand deals", icon: Handshake, keys: "G B" },
+    ],
   },
 ];
 

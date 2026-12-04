@@ -8,7 +8,7 @@ Atelier is a short-form video production studio. Find your next story, bring you
 
 ## How we used the sponsors’ tools
 
-- **Keenable** powers source research, niche trend watches in **Ideas**, and Instagram peer analysis in **Content gaps**. [Keenable integration](lib/keenable/)
+- **Keenable** powers source research, niche trend watches in **Ideas**, Instagram peer analysis in **Content gaps**, and paid-sponsor discovery across Instagram, YouTube and newsletters in **Brand deals**. [Keenable integration](lib/keenable/)
 - **Creem** powers credit top-ups in **Account** and style purchases, licensing, and creator revenue splits in the **Style marketplace**. [Creem integration](lib/creem/)
 - **Boat** runs the **Editing Studio** jobs on dedicated VMs that transcribe footage, render captions, graphics, and B-roll, and return previews and the finished MP4. [Boat adapter](lib/editing/boat.ts)
 
@@ -19,12 +19,13 @@ Atelier is a short-form video production studio. Find your next story, bring you
 | **Projects and creative profiles** | Organize reels into projects and save reusable profiles with your editing preferences. Start from scratch, a headline, or a content-gap idea. |
 | **Ideas and research** | Find sources for a brief, search for recent stories, and follow niches with saved watches. Choose from web news, research, Instagram, TikTok, X, and YouTube Shorts. Turn a story into a project with a starter brief and sources. |
 | **Content gaps** | Enter an Instagram handle to map its topics against similar creators, see gaps backed by peer reels, and start a project from a suggested hook. |
+| **Brand deals** | Find brands that repeatedly pay for sponsorships in your niche: Keenable finds paid placements on Instagram, YouTube and newsletters, plus each brand's sponsor-database track record and public contact route. Only paid sponsorships count. Each lead has the proof, why it fits, two reel ideas and a pitch email. Track outreach status and notes, and start a project from an idea. |
 | **Content and style libraries** | Reuse clips and B-roll across projects. Upload references or import public Instagram, TikTok, and YouTube links. Keep references on a project or save them to your account so future edits can match them. |
 | **Editing Studio** | Drop in footage and references, write direction, and attach a script or research. Click **Start edit** when you're ready. Follow job progress and live preview frames, then play, download, or revise the exported MP4. |
 | **Video editing** | Boat edits add face-aware captions with active-word highlighting, opening hooks, motion graphics, and optional image or B-roll cutaways. The worker uses reference videos and your brief to guide the styling. |
 | **Roast mode** | Get timestamped feedback on a video’s hook, framing, pacing, and audio. Play the roast aloud while the player jumps to each moment, or start a revision with the suggested fixes. |
 | **Credits and style marketplace** | See your balance and activity, buy credit packs, license another creator’s style, or publish your own and track earnings. Creem test mode supports checkout, style licenses, and author revenue splits. |
-| **Claude connector** | Use MCP to manage projects and uploads, research stories and content gaps, analyze footage and references, save a style profile, and request edits, previews, and revisions within a credit budget. |
+| **Claude connector** | Use MCP to manage projects and uploads, research stories, content gaps and brand deals, analyze footage and references, save a style profile, and request edits, previews, and revisions within a credit budget. |
 
 ## Run locally
 
@@ -81,7 +82,7 @@ Claude can analyze footage for shots, pacing, transcript, loudness, and contact 
 | --- | --- |
 | **Firebase** | Set `DATA_MODE=firebase`, `AUTH_MODE=firebase`, and `NEXT_PUBLIC_AUTH_MODE=firebase`. Configure the Firebase web app, Admin credentials, and Storage CORS. [Firebase setup](docs/2026-12-03-firebase-backend.md) |
 | **Boat** | Set `EDITOR_MODE=boat` and `BOAT_API_KEY`. Set `ANTHROPIC_API_KEY` for prompt- or reference-driven edits. Use a public HTTPS app URL or Boat’s reverse SSH tunnel for local callbacks. [Studio edit submission](docs/2026-12-03-manual-studio-edits.md) · [Local Boat tunnel](docs/2026-12-03-boat-pictures-and-tunnel.md) |
-| **Keenable** | Set `KEENABLE_API_KEY` for live source research, content-gap analysis, and trend searches and watches. [Trend radar](docs/2026-12-03-keenable-trend-radar.md) · [Content gaps](docs/2026-12-03-content-gaps.md) |
+| **Keenable** | Set `KEENABLE_API_KEY` for live source research, content-gap analysis, brand deals, and trend searches and watches. Brand deals also uses `ANTHROPIC_API_KEY` to read the niche, name brands and write pitches; without it, it falls back to patterns and templates. [Trend radar](docs/2026-12-03-keenable-trend-radar.md) · [Content gaps](docs/2026-12-03-content-gaps.md) · [Brand deals](docs/2026-12-04-brand-deals.md) |
 | **Creem** | Set a test-mode `CREEM_API_KEY` and run `npm run creem:setup` to create the credit packs and demo discount. The app can confirm pending checkouts through the API or a configured webhook. [Payments setup](docs/2026-12-03-creem-payments.md) · [Wallet and marketplace](docs/2026-12-03-creem-wallet-and-style-marketplace.md) |
 | **Reference imports** | Install `yt-dlp` on the app server to import supported social video URLs. Some formats also require FFmpeg. [Reference link setup](docs/2026-12-03-reference-links.md) |
 

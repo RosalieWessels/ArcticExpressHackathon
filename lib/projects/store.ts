@@ -4,7 +4,7 @@ import { dataMode, startingCredits } from "@/lib/config";
 import { firestore } from "@/lib/firebase/admin";
 import { AppError } from "@/lib/http";
 import type {
-  CreativeProfile, CreditCheckout, CreditTransaction, CreditTransactionKind, GapAnalysis, JobRecord, MediaAnalysis, Project, StyleLicense, TrendItem, TrendSettings, TrendWatch, User, VideoAsset,
+  BrandLead, BrandScan, CreativeProfile, CreditCheckout, CreditTransaction, CreditTransactionKind, GapAnalysis, JobRecord, MediaAnalysis, Project, StyleLicense, TrendItem, TrendSettings, TrendWatch, User, VideoAsset,
 } from "@/types";
 
 export const sampleVideo = "/demo/sample.mp4";
@@ -92,6 +92,8 @@ function demoListedStyle(): CreativeProfile {
  *   trendItems/{id}       TrendItem (headlines from instant search and Keenable monitors)
  *   users/{uid}.trendSettings TrendSettings (which sources the trend radar searches)
  *   gapAnalyses/{id}      GapAnalysis (content gaps of one Instagram creator: topics, peers, ideas)
+ *   brandLeads/{id}       BrandLead (brands sponsoring creators in the creator's niche, with outreach status)
+ *   brandScans/{id}       BrandScan (one run of the brand finder)
  */
 export interface Store {
   ensureUser(user: User): Promise<void>;
@@ -161,6 +163,15 @@ export interface Store {
   getGapAnalysis(id: string): Promise<GapAnalysis | undefined>;
   /** Newest first by `createdAt`. */
   listGapAnalyses(ownerId: string, limit: number): Promise<GapAnalysis[]>;
+  /** Upserts by lead ID. */
+  saveBrandLeads(leads: BrandLead[]): Promise<void>;
+  getBrandLead(id: string): Promise<BrandLead | undefined>;
+  /** Best first by score. */
+  listBrandLeads(ownerId: string): Promise<BrandLead[]>;
+  deleteBrandLead(id: string): Promise<void>;
+  saveBrandScan(scan: BrandScan): Promise<void>;
+  /** Newest first by `createdAt`. */
+  listBrandScans(ownerId: string, limit: number): Promise<BrandScan[]>;
 }
 
 const matches = (license: StyleLicense, match: Partial<Record<"userId" | "profileId" | "checkoutRequestId", string>>) =>
@@ -226,6 +237,8 @@ interface MemoryState {
   trendItems: Map<string, TrendItem>;
   trendSettings: Map<string, TrendSettings>;
   gapAnalyses: Map<string, GapAnalysis>;
+  brandLeads: Map<string, BrandLead>;
+  brandScans: Map<string, BrandScan>;
 }
 
 const processScope = globalThis as typeof globalThis & { creatorStudioV0?: MemoryState };
@@ -235,7 +248,7 @@ function memory(): MemoryState {
     users: new Set(), projects: new Map(), profiles: new Map(), assets: new Map(),
     jobs: new Map(), balances: new Map(), ledger: [], media: new Map(), checkouts: new Map(), creemEvents: new Set(),
     styleLicenses: new Map(), wallets: new Map(), analyses: new Map(), connectorKeys: new Map(),
-    trendWatches: new Map(), trendItems: new Map(), trendSettings: new Map(), gapAnalyses: new Map(),
+    trendWatches: new Map(), trendItems: new Map(), trendSettings: new Map(), gapAnalyses: new Map(), brandLeads: new Map(), brandScans: new Map(),
   };
   // Hot reload keeps state created by older code; add fields introduced since then.
   state.users ??= new Set();
@@ -249,6 +262,8 @@ function memory(): MemoryState {
   state.trendItems ??= new Map();
   state.trendSettings ??= new Map();
   state.gapAnalyses ??= new Map();
+  state.brandLeads ??= new Map();
+  state.brandScans ??= new Map();
   if (!state.profiles.has(demoStyleId)) state.profiles.set(demoStyleId, demoListedStyle());
   return state;
 }
@@ -403,6 +418,21 @@ const memoryStore: Store = {
   async listGapAnalyses(ownerId, limit) {
     return [...memory().gapAnalyses.values()].filter((analysis) => analysis.ownerId === ownerId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit).map((analysis) => structuredClone(analysis));
+  },
+  async saveBrandLeads(leads) { for (const lead of leads) memory().brandLeads.set(lead.id, structuredClone(lead)); },
+  async getBrandLead(id) {
+    const lead = memory().brandLeads.get(id);
+    return lead && structuredClone(lead);
+  },
+  async listBrandLeads(ownerId) {
+    return [...memory().brandLeads.values()].filter((lead) => lead.ownerId === ownerId)
+      .sort((a, b) => b.score - a.score).map((lead) => structuredClone(lead));
+  },
+  async deleteBrandLead(id) { memory().brandLeads.delete(id); },
+  async saveBrandScan(scan) { memory().brandScans.set(scan.id, structuredClone(scan)); },
+  async listBrandScans(ownerId, limit) {
+    return [...memory().brandScans.values()].filter((scan) => scan.ownerId === ownerId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit).map((scan) => structuredClone(scan));
   },
 };
 
@@ -616,6 +646,23 @@ const firestoreStore: Store = {
   async listGapAnalyses(ownerId, limit) {
     // Filter and sort in memory so no composite index is needed.
     return (await query<GapAnalysis>("gapAnalyses", "ownerId", ownerId))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit);
+  },
+  async saveBrandLeads(leads) {
+    if (!leads.length) return;
+    const batch = db().batch();
+    for (const lead of leads) batch.set(db().collection("brandLeads").doc(lead.id), lead);
+    await batch.commit();
+  },
+  getBrandLead: (id) => read<BrandLead>("brandLeads", id),
+  async listBrandLeads(ownerId) {
+    return (await query<BrandLead>("brandLeads", "ownerId", ownerId)).sort((a, b) => b.score - a.score);
+  },
+  async deleteBrandLead(id) { await db().collection("brandLeads").doc(id).delete(); },
+  async saveBrandScan(scan) { await db().collection("brandScans").doc(scan.id).set(scan); },
+  async listBrandScans(ownerId, limit) {
+    // Filter and sort in memory so no composite index is needed.
+    return (await query<BrandScan>("brandScans", "ownerId", ownerId))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit);
   },
 };

@@ -9,6 +9,7 @@ import { createStyleCheckout, listStyles, refreshStyleSplits } from "@/lib/creem
 import { AppError, errorMessage } from "@/lib/http";
 import { getJobStatus, getVideo, submitEdit } from "@/lib/jobs";
 import { researchTopic } from "@/lib/keenable";
+import { findBrandDeals, listBrandDeals, startProjectFromBrandIdea, updateBrandLead } from "@/lib/keenable/brands";
 import { analyzeCreator, startProjectFromGap } from "@/lib/keenable/gaps";
 import {
   createTrendWatch, deleteTrendWatch, findBreakingNews, getTrendItems, listTrendWatches, maxWatchesPerCreator, startProjectFromTrend,
@@ -18,13 +19,23 @@ import { addClipsToProject, createCreatorProfile, createProject, getProject, lis
 import { store } from "@/lib/projects/store";
 import { roastVideo } from "@/lib/roast";
 import {
-  addClipsInput, analyzeInput, checkoutInput, createGapAnalysisInput, createProjectInput, editInput, editPlan, id, libraryLinkInput, niche, referenceLinkInput, roastInput, saveStyleInput, topic,
+  addClipsInput, analyzeInput, brandLeadStatus, brandScanInput, checkoutInput, createGapAnalysisInput, createProjectInput, editInput, editPlan, id, libraryLinkInput, niche, referenceLinkInput, roastInput, saveStyleInput, topic,
   trendInterval, trendSourceList, uploadInput,
 } from "@/lib/schemas";
 import { createUpload } from "@/lib/storage";
 import { addReferenceLink } from "@/lib/storage/links";
 import { addLibraryLink, listStyleLibrary } from "@/lib/library";
-import type { User } from "@/types";
+import type { BrandLead, User } from "@/types";
+
+function leadSummary(lead: BrandLead) {
+  return {
+    leadId: lead.id, brand: lead.name, category: lead.category, about: lead.about, website: lead.website, score: lead.score, status: lead.status,
+    channels: lead.channels, sponsorCount: lead.sponsorCount, trackRecord: lead.trackRecord, contact: lead.contact, fit: lead.fit,
+    sponsoredCreators: lead.sponsoredCreators,
+    evidence: lead.evidence.slice(0, 3).map((post) => ({ url: post.url, channel: post.channel, sponsored: post.author, signal: post.signal, text: post.caption })),
+    ideas: lead.ideas, pitch: lead.pitch, notes: lead.notes,
+  };
+}
 
 function failure(error: unknown) {
   const text = error instanceof AppError && error.status === 402 && error.message.startsWith("Insufficient")
@@ -214,6 +225,30 @@ export function createMcpServer(user: User) {
       + "user can add footage; then pass the starterPrompt as instructions and the researchContext to edit_video.",
     inputSchema: z.object({ analysisId: id, ideaId: id }),
   }, tool(({ analysisId, ideaId }) => startProjectFromGap(user, analysisId, ideaId)));
+  server.registerTool("find_brand_deals", {
+    description: "Find brands that repeatedly pay for sponsorships in this creator's niche, using Keenable: paid Instagram posts (paid "
+      + "partnership label, #ad), sponsored YouTube videos and sponsored newsletter issues, plus sponsor-database track records. Only paid "
+      + "sponsorships count (no affiliate, ambassador or campus programmes). Each lead has the placements as proof, a public contact route "
+      + "(partnerships email or page, or agencies named in sources; never guessed), why it fits, two reel ideas and a pitch email. Leads are "
+      + "saved in the creator's lead list (merged by brand). Takes about a minute. Run find_content_gaps first for better similar creators.",
+    inputSchema: brandScanInput,
+  }, tool(async ({ handle, niche }) => {
+    const { scan, leads } = await findBrandDeals(user, handle, niche || undefined);
+    return { scanId: scan.id, niche: scan.niche, provider: scan.provider, stats: scan.stats, leads: leads.map(leadSummary) };
+  }));
+  server.registerTool("list_brand_leads", {
+    description: "The creator's saved brand leads, best first, with outreach status (new, contacted, replied, negotiating, won, passed).",
+    inputSchema: z.object({ status: brandLeadStatus.optional() }),
+  }, tool(async ({ status }) => (await listBrandDeals(user)).leads.filter((lead) => !status || lead.status === status).map(leadSummary)));
+  server.registerTool("update_brand_lead", {
+    description: "Set a brand lead's outreach status and notes, e.g. after the user sends the pitch (status \"contacted\").",
+    inputSchema: z.object({ leadId: id, status: brandLeadStatus.optional(), notes: z.string().max(2000).optional() }),
+  }, tool(async ({ leadId, status, notes }) => leadSummary(await updateBrandLead(user, leadId, { status, notes }))));
+  server.registerTool("start_project_from_brand_idea", {
+    description: "Create a project from one of a brand lead's reel ideas (ideaIndex 0 or 1), with the brand's sponsored posts as researchContext "
+      + "and a starterPrompt that builds the brand in with an ad label. Then get_upload_link, and edit_video with the starterPrompt.",
+    inputSchema: z.object({ leadId: id, ideaIndex: z.number().int().min(0).max(1) }),
+  }, tool(({ leadId, ideaIndex }) => startProjectFromBrandIdea(user, leadId, ideaIndex)));
   server.registerTool("estimate_cost", {
     description: "Credits for one job: \"autonomous\" (edit_video, our agent plans the cut), \"render\" (render_edit_plan, "
       + "you planned it), \"analyze\" (analyze_media, one batch of up to 10 videos) or \"roast\" (roast_video).",

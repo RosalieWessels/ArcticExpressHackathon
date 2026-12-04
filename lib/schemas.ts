@@ -18,6 +18,15 @@ export const instagramHandle = z.string().trim().min(1, "Enter an Instagram hand
   .transform((value) => value.replace(/^https?:\/\/(www\.)?instagram\.com\//i, "").replace(/^@/, "").split(/[/?#]/)[0].toLowerCase())
   .refine((value) => /^[a-z0-9._]{1,30}$/.test(value), "Enter a valid Instagram handle, like @chrispathway.");
 export const createGapAnalysisInput = z.object({ handle: instagramHandle });
+export const brandLeadStatus = z.enum(["new", "contacted", "replied", "negotiating", "won", "passed"]);
+export const brandScanInput = z.object({
+  handle: instagramHandle,
+  niche: z.string().trim().max(120).optional().describe("Optional niche in a few words, e.g. \"AI coding tutorials\"; refines the search"),
+});
+export const updateBrandLeadInput = z.object({
+  status: brandLeadStatus.optional(),
+  notes: z.string().max(2000).optional(),
+}).refine((value) => value.status !== undefined || value.notes !== undefined, "Send a status or notes.");
 export const updateTrendWatchInput = z.object({ status: z.enum(["active", "paused"]) });
 export const footageRole = z.enum(["clip", "broll"]);
 export const maxClipsPerImport = 20;

@@ -507,3 +507,95 @@ export interface GapAnalysis {
   /** When photos and reel thumbnails were last looked up (POST /api/gaps/:id/images). Missing ones are retried later. */
   imagesAddedAt?: string;
 }
+
+/** Where a brand lead stands in the creator's outreach. */
+export type BrandLeadStatus = "new" | "contacted" | "replied" | "negotiating" | "won" | "passed";
+
+/** How a placement shows it was paid: Instagram's "Paid partnership" label, or #ad / "sponsored by" / "brought to you by". */
+export type BrandSignal = "paid partnership" | "sponsored";
+
+/** Where a paid placement ran. */
+export type BrandChannel = "instagram" | "youtube" | "newsletter";
+
+/** A public paid placement: a creator's post, a YouTube video or a newsletter issue that the brand sponsored. */
+export interface BrandEvidence {
+  url: string;
+  channel: BrandChannel;
+  /** Instagram handle without "@", YouTube channel name, or newsletter name. */
+  author: string;
+  /** The text around the sponsorship. */
+  caption: string;
+  signal: BrandSignal;
+  /** Discount code in the placement, if any. */
+  code?: string;
+  publishedAt?: string;
+  /** Followers or subscribers, when the source shows them. */
+  audience?: number;
+  /** True when the author is one of the creator's similar creators from a content gaps analysis. */
+  peer?: boolean;
+}
+
+/** A reel idea that builds the brand into the creator's own content. */
+export interface BrandIdea {
+  title: string;
+  /** The first spoken sentence. */
+  hook: string;
+  /** How the brand appears in the video, in one sentence. */
+  integration: string;
+}
+
+/** A brand that repeatedly pays creators in the creator's niche, kept in their lead list. */
+export interface BrandLead {
+  id: string;
+  ownerId: string;
+  /** Normalized brand name; one lead per brand and owner. */
+  key: string;
+  name: string;
+  /** Instagram handle without "@", when known. */
+  instagram?: string;
+  website?: string;
+  /** Favicon or logo URL from the brand's site. */
+  logo?: string;
+  category?: string;
+  /** What the brand sells, in one or two sentences. */
+  about?: string;
+  /** Channels we saw it pay for in the niche. */
+  channels: BrandChannel[];
+  /** Distinct creators and newsletters in the niche we saw it pay. */
+  sponsorCount: number;
+  /** Only contact routes found in public sources: a partnerships email or page, or agencies named as running its creator campaigns. */
+  contact?: { email?: string; url?: string; agencies?: string[] };
+  /** Lines from sponsor databases, e.g. "Bluehost has sponsored 23 YouTube channels in 29 videos (sponsorradar.com)". */
+  trackRecord: string[];
+  /** Creators and newsletters we saw it sponsor. */
+  sponsoredCreators: string[];
+  evidence: BrandEvidence[];
+  sources: { title: string; url: string }[];
+  /** Why this brand fits this creator. */
+  fit: string;
+  /** 0 to 100, for ranking. */
+  score: number;
+  ideas: BrandIdea[];
+  pitch: { subject: string; body: string };
+  status: BrandLeadStatus;
+  notes?: string;
+  /** The creator handle it was found for. */
+  handle: string;
+  provider: "mock" | "keenable";
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** One run of the brand finder. */
+export interface BrandScan {
+  id: string;
+  ownerId: string;
+  handle: string;
+  /** The niche searched, in a few words. */
+  niche: string;
+  /** Leads found or refreshed by this scan, best first. */
+  leadIds: string[];
+  stats: { searches: number; sponsoredPosts: number; brands: number };
+  provider: "mock" | "keenable";
+  createdAt: string;
+}

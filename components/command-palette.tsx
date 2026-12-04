@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Clapperboard, CreditCard, Film, House, Library, Lightbulb, Network, PlugZap, Store, UserRound } from "lucide-react";
+import { Clapperboard, CreditCard, Film, Handshake, House, Library, Lightbulb, Network, PlugZap, Store, UserRound } from "lucide-react";
 import { api } from "@/components/api";
 import {
   CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut,
@@ -15,6 +15,7 @@ const pages = [
   { href: "/content", label: "Content library", icon: Film, keys: "G C" },
   { href: "/ideas", label: "Ideas", icon: Lightbulb, keys: "G I" },
   { href: "/gaps", label: "Content gaps", icon: Network, keys: "G G" },
+  { href: "/brands", label: "Brand deals", icon: Handshake, keys: "G B" },
   { href: "/library", label: "Style library", icon: Library, keys: "G S" },
 ];
 

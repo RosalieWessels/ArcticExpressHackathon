@@ -68,3 +68,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-03 | [Boat edits cut to the creator's B-roll](2026-12-03-broll-cutaways.md) | Edit jobs, Boat worker, studio |
 | 2026-12-03 | [Tidier media panel in the studio](2026-12-03-tidy-media-panel.md) | Studio |
 | 2026-12-03 | [Start Studio edits on click](2026-12-03-manual-studio-edits.md) | Studio, uploads, jobs |
+| 2026-12-04 | [Brand deals: brands that repeatedly pay for sponsorships in your niche](2026-12-04-brand-deals.md) | Keenable, brand leads, MCP, new page |
