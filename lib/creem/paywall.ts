@@ -6,9 +6,10 @@ import { creemMode } from "./client";
 
 /*
  * Pay to start: with REQUIRE_PURCHASE=true and a Creem key, a new account must buy a credit pack
- * before it can use the app. The Studio shows the packs until the first purchase, and the server
- * refuses edits until then. PAYWALL_EXEMPT_EMAILS (comma-separated) lets the team and judges in
- * without paying, and so does being an admin (ADMIN_EMAILS or ADMIN_USER_IDS).
+ * before it can use the app. Accounts that still have credits (welcome credits from before the
+ * paywall, or a pack) are let through, so nobody with credits is locked out. The Studio shows the
+ * packs until then, and the server refuses edits. PAYWALL_EXEMPT_EMAILS (comma-separated) lets the
+ * team and judges in without paying, and so does being an admin (ADMIN_EMAILS or ADMIN_USER_IDS).
  */
 
 export function purchaseRequired() {
@@ -27,16 +28,17 @@ function exempt(user: User) {
   return Boolean(user.email && emails.includes(user.email.toLowerCase()));
 }
 
-/** True once the account has bought at least one pack (a purchase in its credit ledger). */
-async function hasPurchased(user: User) {
+/** True when the account has credits left or has bought at least one pack (a purchase in its ledger). */
+async function hasAccess(user: User) {
+  if (await store().getBalance(user.id) > 0) return true;
   const transactions = await store().listCreditTransactions(user.id, 200);
   return transactions.some((transaction) => transaction.kind === "purchase" && transaction.credits > 0);
 }
 
-/** Whether this account still has to buy its first pack before using the app. */
+/** Whether this account has to buy a pack before using the app: no credits and no purchase yet. */
 export async function needsPurchase(user: User) {
   if (!purchaseRequired() || exempt(user)) return false;
-  return !await hasPurchased(user);
+  return !await hasAccess(user);
 }
 
 /** Refuses paid work until the account's first purchase. */
