@@ -28,6 +28,11 @@ export const createProjectInput = z.object({
   creativeProfileId: id.optional(),
   assetIds: clipIds.optional().describe("Clips from the content library to start the project with"),
 });
+
+export const updateProjectInput = z.object({
+  title: z.string().trim().min(1).max(120),
+});
+
 export const addClipsInput = z.object({ assetIds: clipIds });
 export const clipRoleInput = z.object({ role: footageRole });
 export const createProfileInput = z.object({
