@@ -91,6 +91,14 @@ Edits from the planned pipeline looked worse than the creator's hand-made reels 
 - No automatic face-overlap or safe-zone pixel check like Video_Editor's `check_face_overlap.py`. Claude Code checks `faces.json` itself during review.
 - Rebuild the Boat snapshot so the fonts and the pinned Claude Code are preloaded.
 
+## Follow-up: Vercel build fix
+
+The first deploy failed with `Module not found: Can't resolve './skills/'` from `worker/creative-edit.ts`. Next's bundler follows `worker/reference-preview.ts` into the app build through `lib/library` and `worker/reference-task.ts`. It treats `new URL("./skills/", import.meta.url)` as an asset to bundle, and a directory can't be bundled.
+
+The skills folder is now found with `join(dirname(fileURLToPath(import.meta.url)), "skills")`. Checks:
+- `npm run build` passes locally.
+- The stand-in Claude Code run still copies all the skill files into the workspace.
+
 ## Notes for the next agent
 
-If you add fonts, keep the list in `worker/creative-edit.ts` and `worker/prepare-runtime.sh` in sync. New worker files must go in `workerFiles` in `lib/editing/boat.ts`.
+Don't use `new URL("<directory>", import.meta.url)` in worker code that the app imports: Next's build can't resolve it. Single-file `new URL("./skills/x.md", import.meta.url)` is fine. If you add fonts, keep the list in `worker/creative-edit.ts` and `worker/prepare-runtime.sh` in sync. New worker files must go in `workerFiles` in `lib/editing/boat.ts`.

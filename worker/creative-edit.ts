@@ -1,6 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { chmod, copyFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { StyleFingerprint } from "../types";
 import type { Word } from "./analysis.ts";
@@ -105,9 +106,11 @@ const shellCommand = (command: HyperframesCommand) =>
 /** Writes everything Claude Code needs into the workspace and returns EDIT.md. */
 async function prepareWorkspace(input: CreativeInput) {
   const { workspace } = input;
-  const skills = new URL("./skills/", import.meta.url);
+  // A plain path, not new URL("./skills/", import.meta.url): Next's bundler tries to resolve that as an asset and fails
+  // on a directory. This only runs on the Boat VM, where the skills sit next to this file.
+  const skills = join(dirname(fileURLToPath(import.meta.url)), "skills");
   const [skill, kit, animate, rules] = await Promise.all(["creative-edit.md", "motion-kit.js", "animate.md", "reel-editing.md"]
-    .map((file) => readFile(new URL(file, skills), "utf8").catch(() => "")));
+    .map((file) => readFile(join(skills, file), "utf8").catch(() => "")));
   await mkdir(join(workspace, "skills"), { recursive: true });
   await mkdir(join(workspace, "bin"), { recursive: true });
   await Promise.all([
