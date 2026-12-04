@@ -39,7 +39,7 @@ Follow these steps in order, and keep going until the review passes. Use your ti
 
 - **Root:** `<div id="root" data-composition-id="root" data-start="0" data-duration="D" data-width="W" data-height="H">`, with the exact values from `EDIT.md`. The page body is exactly W×H.
 - **Footage:** keep `<video id="footage" class="clip" src="opening.mp4" muted playsinline data-has-audio="false" data-start="0" data-duration="D" data-track-index="0">` for the full length.
-  - The voice is muxed back from `opening.mp4` on the same clock, so never retime, cut or reorder the footage, or speech goes out of sync.
+  - The voice is muxed back from `opening.mp4` on the same clock, so never retime, cut or reorder the footage, or speech goes out of sync. On talking heads the worker has already cut out the dead air: `EDIT.md` lists the jump cuts to cover.
   - You may scale or move it (zooms, punch-ins, reframing), color-grade it with CSS `filter`, put it inside a frame, or cover it completely for a while.
 - **Other video and timed images:** every `<video>` needs `class="clip"`, `muted`, `playsinline`, `data-start`, `data-duration` and a unique `data-track-index`. A clip plays from its own start at `data-start`.
   - To start inside a B-roll clip, trim it first with ffmpeg into `broll/` (`-ss`, `-frames:v`, `-an`, scaled and cropped to W×H, `fps=30`).

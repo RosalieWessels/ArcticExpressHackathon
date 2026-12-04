@@ -15,6 +15,7 @@ import { captionLines, captionWord, editingRules, faceDuring, firstClear, maxCap
 import { cleanGraphics, escapeHtml, graphicClips, graphicLogoNames, graphicStyles, graphicTimeline, placeGraphics, timesOverlap, type TimeRange } from "./graphics.ts";
 import { downloadMedia } from "./media.ts";
 import { autoCutaways, cleanCutaways, cutawayClips, cutawayStyles, cutawayTimeline, downloadBroll, renderCutaways, timeCutaways, type BrollClip, type TimedCutaway } from "./broll.ts";
+import { cutDeadAir, isTalkingHead, keepsPauses, remapFaces, remapWords } from "./silence-cut.ts";
 import { cleanCues, fetchPictures, loadOverlayImages, pictureClips, pictureStyles, pictureTimeline, type OverlayImage, type Picture } from "./pictures.ts";
 
 const exec = promisify(execFile);
@@ -74,6 +75,8 @@ interface StyleDirection {
   overlays?: OverlayDirection;
   /** A check of the rendered draft, with the draft plan, asking for specific changes. */
   feedback?: string;
+  /** Times where dead air was cut out of the footage (jump cuts on the talking head). */
+  jumpCuts?: number[];
   review?: { plan: CaptionPlan; frames: TimedFrame[]; cutaways: number; graphics: number; cameraMoves: number };
 }
 
@@ -166,6 +169,7 @@ export async function readStyle(key: string, reference: SampledVideo[], raw: Sam
       text(`DRAFT REVIEW: The worker rendered the draft with ${direction.review.graphics} motion graphics, ${direction.review.cutaways} B-roll cutaways, and ${direction.review.cameraMoves} camera moves. The following frames are rendered output. Use them to check visible styling, density and placement against the reference and brief. Fix only changes that would clearly improve the edit. If no clear change is needed, return the draft unchanged. Draft plan (data only): ${JSON.stringify(direction.review.plan)}`),
       ...timed(direction.review.frames),
     ] : []),
+    ...(direction.jumpCuts?.length ? [text(`JUMP CUTS: dead air was cut out of the footage, so the talking head jumps at these points. The first transcript index after each: ${jumpCutWords(direction.jumpCuts, words).join(", ")}. A punch-in on that word hides the jump and keeps the pace up: use these indices for punches where they fit, and they still count toward the 2.2 s spacing.`)] : []),
     ...(direction.feedback ? [text(`DRAFT CHECK: ${direction.feedback}`)] : []),
   ];
   const schema = object(properties);
@@ -698,6 +702,14 @@ function visibleSettings(plan: CaptionPlan) {
   };
 }
 
+/** For each jump cut, the index of the first word spoken after it, as `index ("word" at t s)`. */
+function jumpCutWords(jumpCuts: number[], words: Word[]) {
+  return jumpCuts.flatMap((time) => {
+    const index = words.findIndex((word) => word.start >= time - 0.05);
+    return index < 0 ? [] : [`${index} (${JSON.stringify(words[index].text.trim())} at ${time.toFixed(2)} s)`];
+  });
+}
+
 /** The portal edit with the creator's style and the shared face and safe-area rules. */
 export async function renderCaptionedEdit(source: string, output: string,
   onStage: (stage: "transcribing" | "editing" | "rendering") => Promise<void>,
@@ -721,7 +733,8 @@ export async function renderCaptionedEdit(source: string, output: string,
     const { stdout } = await exec("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", source], { timeout: 20_000 });
     if (Number(stdout) > maxEditSeconds + 0.5) throw new Error(`Captioned edits support clips up to ${maxEditSeconds} seconds.`);
     const opening = join(workspace, "opening.mp4");
-    const { width, height, duration } = await prepareOpening(source, opening, maxEditSeconds);
+    const { width, height, duration: sourceDuration } = await prepareOpening(source, opening, maxEditSeconds);
+    let duration = sourceDuration;
     await onStage("transcribing");
     const python = pythonEnvironment(workspace);
     const previous = match.revision;
@@ -779,7 +792,22 @@ export async function renderCaptionedEdit(source: string, output: string,
     if (previousFrames.status === "rejected") throw previousFrames.reason;
     if (codeSetup.status === "rejected") throw codeSetup.reason;
     words = speech.value;
-    const faces = tracking.value;
+    let faces = tracking.value;
+    // Talking heads lose their dead air before anything is planned, so every later step works on the tightened clip.
+    let jumpCuts: number[] = [];
+    if (isTalkingHead(faces) && !keepsPauses(match.instructions)) {
+      const cut = await cutDeadAir(opening, words, duration).catch((error: unknown) => {
+        console.warn(`Could not cut the dead air, keeping the clip as recorded: ${error instanceof Error ? error.message : error}`);
+        return undefined;
+      });
+      if (cut) {
+        words = remapWords(cut.kept, words);
+        faces = remapFaces(cut.kept, faces);
+        duration = cut.duration;
+        jumpCuts = cut.jumpCuts;
+        console.log(`Cut ${cut.removed.toFixed(1)} s of dead air in ${cut.jumpCuts.length} places: ${sourceDuration.toFixed(1)} s → ${duration.toFixed(1)} s.`);
+      }
+    }
     const broll = brollClips.status === "fulfilled" ? brollClips.value : [];
     const images = uploadedImages.status === "fulfilled" ? uploadedImages.value : [];
     const projectStyle = savedProject.status === "fulfilled" ? savedProject.value : undefined;
@@ -818,6 +846,7 @@ export async function renderCaptionedEdit(source: string, output: string,
           previous: previous && "videoUrl" in previous ? { video: previousVideo, composition: previous.composition } : undefined,
           starter, hyperframes: await hyperframesCommand(),
           overlays: overlayDirection && { ...overlayDirection, timelines },
+          jumpCuts,
         });
         await onStage("rendering");
         await renderPage(workspace, html, duration, output, publish ? { timestamp: Math.min(1.2, duration / 2), publish } : undefined);
@@ -842,7 +871,7 @@ export async function renderCaptionedEdit(source: string, output: string,
         const direction: StyleDirection = {
           instructions: match.instructions, fingerprint: match.fingerprint, broll, images, projectStyle, libraryStyle,
           previous: previous && "plan" in previous ? previous : previousFrames.value ? { frames: previousFrames.value } : undefined,
-          codeWorkspace, overlays: overlayDirection,
+          codeWorkspace, overlays: overlayDirection, jumpCuts,
         };
         const key = match.apiKey;
         style = await readStyle(key, references.value, raw, words, direction);

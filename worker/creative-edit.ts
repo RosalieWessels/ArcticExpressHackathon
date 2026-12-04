@@ -51,6 +51,8 @@ export interface CreativeInput {
   hyperframes: HyperframesCommand;
   /** The references' overlays measured frame by frame, the target scaled to this video, and example sheets. */
   overlays?: { target?: string; timelines: OverlayTimeline[]; examples: { data: string; caption: string }[] };
+  /** Times in opening.mp4 where the worker already cut out dead air (jump cuts). */
+  jumpCuts?: number[];
 }
 
 /** Fonts fetched for each edit (Google Fonts, OFL), so compositions can match common reel typography offline. */
@@ -209,7 +211,7 @@ ls review
 
 - **Frame:** ${input.width}×${input.height} px, ${input.duration.toFixed(2)} s. Use these exact values on the root.
 - **Deadline:** be finished (final \`index.html\`, lint passing) within ${Math.max(1, Math.floor((input.deadline - Date.now()) / 60_000))} minutes from now. Spend about half the time on studying the references and building, the rest on review and fixes.
-- **Footage:** \`opening.mp4\`, the creator's clip with its audio. The worker adds the audio back from it; your composition only draws the picture. Contact sheets: \`footage/sheet-001.jpg\` to \`sheet-${String(footageSheets).padStart(3, "0")}.jpg\` (12 frames 1 s apart each, so sheet k starts at (k−1)×12 s).
+- **Footage:** \`opening.mp4\`, the creator's clip with its audio. The worker adds the audio back from it; your composition only draws the picture. Contact sheets: \`footage/sheet-001.jpg\` to \`sheet-${String(footageSheets).padStart(3, "0")}.jpg\` (12 frames 1 s apart each, so sheet k starts at (k−1)×12 s).${input.jumpCuts?.length ? ` The worker already cut the dead air out of it, so the speaker jumps at ${input.jumpCuts.map((time) => `${time.toFixed(2)} s`).join(", ")}. Hide the jumps the way the references treat cuts (a punch-in or reframe on the new segment, a graphic or B-roll across the cut); with no clear reference treatment, alternate the framing (about 1.0× and 1.08× around the face) at each jump.` : ""}
 - **Transcript:** \`transcript.json\` holds every spoken word with its index, text, start and end in seconds (Whisper; fix obvious mishearings in captions only when you are sure).
 - **Face track:** \`faces.json\` holds samples \`{t, box: {x, y, w, h} | null}\` in footage pixels.${faceTop !== undefined ? ` Across the video the face spans y ${Math.round(faceTop)}–${Math.round(faceBottom!)} px; check the exact box at each beat.` : " No face was found: still keep clear of the speaker."}
 - **Fonts** (in \`fonts/\`, load with @font-face): ${fonts.length ? fonts.join(", ") : "none could be downloaded; use Liberation Sans, DejaVu Sans or another installed font"}. You may download other OFL fonts from https://github.com/google/fonts into \`fonts/\` if the reference clearly uses a different face.
