@@ -17,6 +17,10 @@ const accountList = z.object({ data: z.array(accountEntity) }).loose();
 const balanceEntity = z.object({ balance: z.string() }).loose();
 const transactionEntity = z.object({ id: z.string() }).loose();
 
+/**
+ * Test mode only. In live mode balances stay in the app's own ledger (Firestore), because the wallet
+ * would create real Creem customers with placeholder emails.
+ */
 export function walletEnabled() {
   return creemMode() === "test" && process.env.CREEM_WALLET !== "off";
 }
