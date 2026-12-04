@@ -60,7 +60,7 @@ export function VersionsPanel({ jobs, selectedId, onSelect }: {
       <div className="grid justify-items-center gap-2 py-8 text-center">
         <Layers size={22} strokeWidth={1.75} className="text-[var(--studio-faint)]" aria-hidden="true" />
         <p className="text-[0.9375rem] font-semibold">No versions yet</p>
-        <p className="max-w-[16rem] text-[0.8125rem] text-[var(--studio-muted)]">Each edit you start in AI edit becomes a version you can play, roast and revise.</p>
+        <p className="max-w-[16rem] text-[0.8125rem] text-[var(--studio-muted)]">Each edit you start in AI edit becomes a version you can play, improve and revise.</p>
       </div>
     );
   }

@@ -1,17 +1,17 @@
 "use client";
 
-import { AudioLines, Captions, Clapperboard, Flame, Layers, RotateCcw, Sparkles, type LucideIcon } from "lucide-react";
+import { AudioLines, Captions, Clapperboard, Layers, Lightbulb, RotateCcw, Sparkles, type LucideIcon } from "lucide-react";
 import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
 
-export type ToolId = "media" | "ai" | "captions" | "audio" | "roast" | "versions";
+export type ToolId = "media" | "ai" | "captions" | "audio" | "suggestions" | "versions";
 
 export const toolTitles: Record<ToolId, string> = {
   media: "Media",
   ai: "AI edit",
   captions: "Captions",
   audio: "Audio",
-  roast: "Roast",
+  suggestions: "Suggestions",
   versions: "Versions",
 };
 
@@ -20,7 +20,7 @@ const tools: { id: ToolId | "revise"; label: string; icon: LucideIcon }[] = [
   { id: "ai", label: "AI edit", icon: Sparkles },
   { id: "captions", label: "Captions", icon: Captions },
   { id: "audio", label: "Audio", icon: AudioLines },
-  { id: "roast", label: "Roast", icon: Flame },
+  { id: "suggestions", label: "Suggestions", icon: Lightbulb },
   { id: "revise", label: "Revise", icon: RotateCcw },
   { id: "versions", label: "Versions", icon: Layers },
 ];

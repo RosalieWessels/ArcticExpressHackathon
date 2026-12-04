@@ -52,7 +52,7 @@ export interface TimelineLayer {
   end?: number;
 }
 
-/** A point on the timeline, e.g. a roast line's timestamp. */
+/** A point on the timeline, e.g. a suggestion's timestamp. */
 export interface TimelineMarker {
   id: string;
   at: number;
