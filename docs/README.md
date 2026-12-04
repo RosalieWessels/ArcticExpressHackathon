@@ -82,3 +82,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-04 | [Studio tool bar: remove the Revise and Versions tools](2026-12-04-studio-toolbar-trim.md) | Studio |
 | 2026-12-04 | [Selling a style: sample reel, fixed share, payout before sales](2026-12-04-style-seller-flow.md) | Style marketplace, Creem, Creative profiles |
 | 2026-12-04 | [Remove the style marketplace for launch](2026-12-04-remove-style-marketplace.md) | `lib/creem`, projects, jobs, MCP, Account, Creative profiles |
+| 2026-12-04 | [Claude Code writes the whole edit, copying the reference style](2026-12-04-claude-code-creative-edit.md) | Boat worker, edit jobs |

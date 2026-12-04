@@ -266,6 +266,8 @@ export const jobEventInput = z.object({
     }).refine(({ referencesAnalyzed, referencesRequested }) => referencesAnalyzed <= referencesRequested).optional(),
     // Checked on its own with measuredVideoInput, so a bad measurement is dropped instead of rejecting the completed edit.
     analysis: z.unknown().optional(),
+    // A creative edit's composition (worker/creative-edit.ts), kept so a revision can start from it. Bounded to fit a Firestore document.
+    composition: z.string().max(600_000).optional(),
   }).optional(),
 });
 const measuredSeconds = z.number().min(0).max(3600);

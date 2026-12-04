@@ -275,7 +275,8 @@ export interface EditJob {
   /** The project's B-roll: signed download URLs and file names, which the plan uses to name a clip. */
   brollUrls?: { name: string; url: string }[];
   imageUrls?: { id: string; name: string; url: string }[];
-  captionRevision?: { plan: CaptionPlan } | { videoUrl: string };
+  /** The version being revised: its caption plan, or its video (and, for a creative edit, its composition). */
+  captionRevision?: { plan: CaptionPlan } | { videoUrl: string; composition?: string };
   instructions: string;
   script?: string;
   creativeProfile?: CreativeProfile;
@@ -308,6 +309,8 @@ export interface EditResult {
   };
   /** The Boat worker's measurements of the finished edit. Saved as the version's analysis, so it can get suggestions. */
   analysis?: MeasuredVideo;
+  /** A creative edit's HyperFrames composition, written by Claude Code. A revision of it starts from this. */
+  composition?: string;
 }
 
 export const jobStatuses = [

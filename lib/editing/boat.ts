@@ -12,7 +12,7 @@ import { downloadMedia, uploadMedia } from "../../worker/media";
 import { appNeedsTunnel, closeBoatTunnel, openBoatTunnel, tunnelTarget } from "./boat-tunnel";
 
 const directory = "creator-studio";
-const workerFiles = ["baseline.ts", "boat-entry.ts", "broll.ts", "callback.ts", "caption-plan.ts", "analysis.ts", "claude-code.ts", "claude-preview.ts", "editing-rules.ts", "graphic-logos.ts", "graphics.ts", "measure.ts", "media.ts", "pictures.ts", "prepare-runtime.sh", "reference-download.ts", "reference-preview.ts", "reference-task.ts", "runtime.ts", "timeline.ts", "skills/animate.md"] as const;
+const workerFiles = ["baseline.ts", "boat-entry.ts", "broll.ts", "callback.ts", "caption-plan.ts", "analysis.ts", "claude-code.ts", "claude-preview.ts", "creative-edit.ts", "editing-rules.ts", "graphic-logos.ts", "graphics.ts", "measure.ts", "media.ts", "pictures.ts", "prepare-runtime.sh", "reference-download.ts", "reference-preview.ts", "reference-task.ts", "runtime.ts", "timeline.ts", "skills/animate.md", "skills/creative-edit.md", "skills/motion-kit.js", "skills/reel-editing.md"] as const;
 const ttlSeconds = 1800;
 const defaultWorkerSize = CreateSandboxRequestTypeEnum.Large;
 const defaultWorkerSnapshot = "atelier-editor-v1-20261204072829";
@@ -204,7 +204,7 @@ export async function startBoatEditingJob(job: EditJob): Promise<string> {
         imageUrls: job.imageUrls?.map((image) => ({ ...image, url: via(image.url) })),
         projectStyle: viaEvidence(job.projectStyle),
         libraryStyle: viaEvidence(job.libraryStyle),
-        captionRevision: previousCut ? { videoUrl: via(previousCut.videoUrl) } : job.captionRevision,
+        captionRevision: previousCut ? { ...previousCut, videoUrl: via(previousCut.videoUrl) } : job.captionRevision,
         outputUploadUrl: via(job.outputUploadUrl), callbackUrl: via(job.callbackUrl),
         previewUploadUrls: job.previewUploadUrls && Object.fromEntries(
           Object.entries(job.previewUploadUrls).map(([kind, url]) => [kind, via(url)])) as EditJob["previewUploadUrls"],

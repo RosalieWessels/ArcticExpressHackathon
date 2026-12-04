@@ -41,4 +41,17 @@ if [[ "$browser" == "$HOME/.cache/"* ]]; then
 fi
 test -x "$browser"
 printf '%s\n' "$browser" > "$runtime/browser-path"
+# Fonts for creative edits (worker/creative-edit.ts), so they need no download at job time. Keep the list in sync.
+mkdir -p "$runtime/fonts"
+fetch_font() { curl --fail --silent --show-error --location "https://github.com/google/fonts/raw/main/$2" -o "$runtime/fonts/$1" || echo "Could not fetch $1"; }
+fetch_font Poppins-Bold.ttf ofl/poppins/Poppins-Bold.ttf
+fetch_font Poppins-ExtraBold.ttf ofl/poppins/Poppins-ExtraBold.ttf
+fetch_font Poppins-Black.ttf ofl/poppins/Poppins-Black.ttf
+fetch_font DMSerifDisplay-Italic.ttf ofl/dmserifdisplay/DMSerifDisplay-Italic.ttf
+fetch_font Anton-Regular.ttf ofl/anton/Anton-Regular.ttf
+fetch_font BebasNeue-Regular.ttf ofl/bebasneue/BebasNeue-Regular.ttf
+fetch_font Montserrat.ttf ofl/montserrat/Montserrat%5Bwght%5D.ttf
+fetch_font Inter.ttf ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf
+fetch_font Caveat.ttf ofl/caveat/Caveat%5Bwght%5D.ttf
+fetch_font PermanentMarker-Regular.ttf apache/permanentmarker/PermanentMarker-Regular.ttf
 touch "$runtime/ready"
