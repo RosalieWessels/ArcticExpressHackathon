@@ -68,3 +68,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-03 | [Boat edits cut to the creator's B-roll](2026-12-03-broll-cutaways.md) | Edit jobs, Boat worker, studio |
 | 2026-12-03 | [Tidier media panel in the studio](2026-12-03-tidy-media-panel.md) | Studio |
 | 2026-12-03 | [Start Studio edits on click](2026-12-03-manual-studio-edits.md) | Studio, uploads, jobs |
+| 2026-12-04 | [Rename, duplicate and delete projects](2026-12-04-project-actions.md) | Projects API, Projects page, dashboard grid |

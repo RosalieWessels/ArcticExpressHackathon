@@ -52,7 +52,7 @@ export function Home() {
             <Link href="/projects" className={buttonVariants({ variant: "outline" })}>All projects</Link>
           )}
         />
-        <div className="mt-5"><ProjectsGrid projects={projects} limit={7} /></div>
+        <div className="mt-5"><ProjectsGrid projects={projects} limit={7} onProjectsChange={setProjects} /></div>
       </section>
 
       {/* Stretched row: both panels end on the same line. */}

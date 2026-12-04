@@ -98,6 +98,8 @@ export interface Store {
   getProject(id: string): Promise<Project | undefined>;
   listProjects(ownerId: string): Promise<Project[]>;
   saveProject(project: Project): Promise<void>;
+  /** Deletes the project with its asset records, their media analyses and its jobs. Stored media bytes stay. */
+  deleteProject(id: string): Promise<void>;
   getProfile(id: string): Promise<CreativeProfile | undefined>;
   listProfiles(ownerId: string): Promise<CreativeProfile[]>;
   saveProfile(profile: CreativeProfile): Promise<void>;
@@ -270,6 +272,12 @@ const memoryStore: Store = {
   async getProject(id) { return memory().projects.get(id); },
   async listProjects(ownerId) { return newestFirst([...memory().projects.values()].filter((p) => p.ownerId === ownerId)); },
   async saveProject(project) { memory().projects.set(project.id, project); },
+  async deleteProject(id) {
+    const { projects, assets, analyses, jobs } = memory();
+    projects.delete(id);
+    for (const [assetId, asset] of assets) if (asset.projectId === id) { assets.delete(assetId); analyses.delete(assetId); }
+    for (const [jobId, job] of jobs) if (job.record.projectId === id) jobs.delete(jobId);
+  },
   async getProfile(id) { return memory().profiles.get(id); },
   async listProfiles(ownerId) { return [...memory().profiles.values()].filter((p) => p.ownerId === ownerId); },
   async saveProfile(profile) { memory().profiles.set(profile.id, profile); },
@@ -450,6 +458,23 @@ const firestoreStore: Store = {
   getProject: (id) => read<Project>("projects", id),
   async listProjects(ownerId) { return newestFirst(await query<Project>("projects", "ownerId", ownerId)); },
   async saveProject(project) { await db().collection("projects").doc(project.id).set(project); },
+  async deleteProject(id) {
+    const [assets, jobs] = await Promise.all([
+      db().collection("assets").where("projectId", "==", id).get(),
+      db().collection("jobs").where("projectId", "==", id).get(),
+    ]);
+    const refs = [
+      ...assets.docs.flatMap((doc) => [doc.ref, db().collection("analyses").doc(doc.id)]),
+      ...jobs.docs.map((doc) => doc.ref),
+    ];
+    // Children first, the project last, so a failure part way leaves the project listed and the delete can be retried.
+    for (let start = 0; start < refs.length; start += 450) {
+      const batch = db().batch();
+      refs.slice(start, start + 450).forEach((ref) => batch.delete(ref));
+      await batch.commit();
+    }
+    await db().collection("projects").doc(id).delete();
+  },
   async getProfile(id) {
     if (id === demoStyleId) await seedDemoStyle();
     return read<CreativeProfile>("profiles", id);
