@@ -1,3 +1,4 @@
+import { listedAdmin } from "@/lib/admin/access";
 import { AppError } from "@/lib/http";
 import { store } from "@/lib/projects/store";
 import type { User } from "@/types";
@@ -7,7 +8,7 @@ import { creemMode } from "./client";
  * Pay to start: with REQUIRE_PURCHASE=true and a Creem key, a new account must buy a credit pack
  * before it can use the app. The Studio shows the packs until the first purchase, and the server
  * refuses edits until then. PAYWALL_EXEMPT_EMAILS (comma-separated) lets the team and judges in
- * without paying.
+ * without paying, and so does being an admin (ADMIN_EMAILS or ADMIN_USER_IDS).
  */
 
 export function purchaseRequired() {
@@ -20,6 +21,8 @@ export function purchaseRequired() {
 }
 
 function exempt(user: User) {
+  // Only listed admins: the demo creator (AUTH_MODE=demo) still sees the paywall, so it can be tested locally.
+  if (listedAdmin(user)) return true;
   const emails = (process.env.PAYWALL_EXEMPT_EMAILS ?? "").split(",").map((email) => email.trim().toLowerCase()).filter(Boolean);
   return Boolean(user.email && emails.includes(user.email.toLowerCase()));
 }
