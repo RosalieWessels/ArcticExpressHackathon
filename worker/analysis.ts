@@ -3,10 +3,11 @@
 // one job-scoped Python environment inside the Boat VM.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { Box, FaceSample } from "./editing-rules.ts";
+import { hasPreparedRuntime, runtimeHome } from "./runtime.ts";
 
 const exec = promisify(execFile);
 const pythonPackages = ["faster-whisper==1.2.1", "opencv-python-headless==4.10.0.84"];
@@ -83,6 +84,7 @@ export async function prepareOpening(source: string, output: string, seconds: nu
 
 /** Creates the job's Python environment with Faster-Whisper and OpenCV and returns its interpreter. */
 export async function pythonEnvironment(workspace: string) {
+  if (await hasPreparedRuntime()) return join(runtimeHome, "python", "bin", "python");
   const environment = join(workspace, "python");
   try {
     await exec("python3", ["-m", "venv", environment], { timeout: 45_000 });
@@ -97,13 +99,28 @@ export async function pythonEnvironment(workspace: string) {
 }
 
 export async function transcribe(python: string, video: string, workspace: string): Promise<Word[]> {
+  const audio = await exec("ffprobe", [
+    "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=index", "-of", "csv=p=0", video,
+  ], { timeout: 20_000 });
+  if (!audio.stdout.trim()) return [];
   const wav = join(workspace, "speech.wav");
   await exec("ffmpeg", ["-v", "error", "-nostdin", "-y", "-i", video, "-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav], { timeout: 120_000 });
-  const { stdout } = await exec(python, ["-c", transcription, wav], { timeout: 3 * 60 * 1000, maxBuffer: 4 * 1024 * 1024 });
+  const env = await hasPreparedRuntime()
+    ? { ...process.env, HF_HUB_CACHE: join(runtimeHome, "huggingface"), HF_HUB_OFFLINE: "1" }
+    : process.env;
+  const { stdout } = await exec(python, ["-c", transcription, wav], { timeout: 3 * 60 * 1000, maxBuffer: 4 * 1024 * 1024, env });
   return JSON.parse(stdout) as Word[];
 }
 
 async function faceModel(workspace: string) {
+  const cached = await hasPreparedRuntime() ? join(runtimeHome, "face-detector.onnx") : undefined;
+  if (cached) {
+    const bytes = await readFile(cached);
+    if (createHash("sha256").update(bytes).digest("hex") !== faceModelSha256) {
+      throw new Error("Face detection model in the Boat snapshot did not match its pinned hash.");
+    }
+    return cached;
+  }
   const response = await fetch(faceModelUrl, { signal: AbortSignal.timeout(60_000) }).catch(() => undefined);
   if (!response?.ok) throw new Error("Face detection model download failed.");
   const bytes = Buffer.from(await response.arrayBuffer());

@@ -12,12 +12,13 @@ import { revisedFrom, VersionStatus, versionNumber } from "./versions";
 import type { JobRecord } from "@/types";
 
 /** Close, the project title with its versions menu, style and credits, and Export. */
-export function TopBar({ title, jobs, selectedId, onSelect, styleName, credits, exportUrl, exportName }: {
+export function TopBar({ title, jobs, selectedId, onSelect, locked, styleName, credits, exportUrl, exportName }: {
   title?: string;
   /** Newest first. */
   jobs: JobRecord[];
   selectedId?: string;
   onSelect: (jobId: string) => void;
+  locked: boolean;
   styleName?: string;
   credits?: number;
   /** The selected finished version's file, when there is one. */
@@ -37,6 +38,7 @@ export function TopBar({ title, jobs, selectedId, onSelect, styleName, credits, 
       <div className="flex min-w-0 justify-center">
         <DropdownMenu>
           <DropdownMenuTrigger
+            disabled={locked}
             aria-label={`${title ?? "Project"}: choose a version`}
             className="flex min-w-0 max-w-full items-center gap-1.5 rounded-lg px-3 py-1 text-[var(--studio-text)] transition-colors hover:bg-[var(--studio-raised)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-[var(--studio-raised)]"
           >

@@ -339,10 +339,16 @@ export interface CreditCheckout {
   updatedAt: string;
 }
 
+export interface EditTimeline {
+  clipAssetIds: string[];
+  brollAssetIds: string[];
+}
+
 export interface JobRecord {
   id: string;
   projectId: string;
   sourceAssetId?: string;
+  timeline?: EditTimeline;
   executionId?: string;
   event: JobEvent;
   credits: number;
