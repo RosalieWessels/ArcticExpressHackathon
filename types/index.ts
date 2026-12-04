@@ -110,6 +110,10 @@ export interface MediaAnalysis {
   updatedAt: string;
 }
 
+/** What a worker measured on a finished video: the numbers a roast or a style read needs, without the bookkeeping. */
+export type MeasuredVideo = Pick<MediaAnalysis,
+  "durationSeconds" | "width" | "height" | "shots" | "avgShotSeconds" | "cutsPerMinute" | "transcript" | "loudnessLufs">;
+
 /** How hard a roast goes: a supportive coach, an honest friend, or a comedy roast. */
 export const roastHeats = ["mild", "medium", "extra-crispy"] as const;
 export type RoastHeat = typeof roastHeats[number];
@@ -270,6 +274,8 @@ export interface EditResult {
     /** B-roll clips sent with the edit, and cutaways rendered from them. */
     broll?: { sent: number; used: number };
   };
+  /** The Boat worker's measurements of the finished edit. Saved as the version's analysis, so it can be roasted. */
+  analysis?: MeasuredVideo;
 }
 
 export const jobStatuses = [

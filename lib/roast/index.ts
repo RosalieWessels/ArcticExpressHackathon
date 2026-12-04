@@ -3,6 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { contactSheetImage, ownedAsset, startAnalysis } from "@/lib/analysis";
+import { editorMode } from "@/lib/config";
 import { estimateCost, restoreCredits, spendCredits } from "@/lib/creem/credits";
 import { AppError } from "@/lib/http";
 import { libraryId } from "@/lib/library";
@@ -26,11 +27,30 @@ const maxLines = 6;
 
 /* ---------- Analysis ---------- */
 
+/*
+ * With the Boat editor, a version is measured on the VM when it renders (worker/measure.ts) and nothing can
+ * measure it afterwards. Older versions, uploads and library videos have no measurements, so they can't be roasted.
+ */
+const notMeasured = "Atelier hasn't measured this video, so it can't be roasted yet. Versions edited from now on are measured "
+  + "when they render: make a revision of this one to roast it.";
+
+/** Whether a roast can run on this video now, and why not. Spends nothing. */
+export async function roastAvailability(user: User, assetId: string): Promise<{ available: boolean; reason?: string }> {
+  const asset = await ownedAsset(user, assetId);
+  if (!asset.ready) return { available: false, reason: "This video has not finished uploading or rendering." };
+  const analysis = await store().getAnalysis(assetId);
+  if (analysis?.status === "ready" || analysis?.status === "pending") return { available: true };
+  // Mock mode measures on demand; real measurement only happens inside a Boat edit.
+  if (editorMode() === "mock") return { available: true };
+  return { available: false, reason: notMeasured };
+}
+
 /** Returns the video's ready analysis, starting one (one analyze credit) and waiting briefly if needed. */
 async function readyAnalysis(user: User, assetId: string): Promise<MediaAnalysis> {
   const asset = await ownedAsset(user, assetId);
   if (!asset.ready) throw new AppError(409, "This video has not finished uploading or rendering.");
   let analysis = await store().getAnalysis(assetId);
+  if ((!analysis || analysis.status === "failed") && editorMode() !== "mock") throw new AppError(409, notMeasured);
   if (!analysis || analysis.status === "failed") {
     const inLibrary = asset.projectId === libraryId(user.id);
     await startAnalysis(user, { projectId: inLibrary ? undefined : asset.projectId, assetIds: [assetId] });

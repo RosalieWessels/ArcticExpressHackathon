@@ -47,6 +47,7 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-03 | [Rename to Atelier, with the doorway logo](2026-12-03-atelier-brand.md) | Brand, logo, header, titles |
 | 2026-12-03 | [App home, sidebar shell, unified Ideas and the night theme](2026-12-03-app-home-and-ideas.md) | App shell, home, ideas, account, studio |
 | 2026-12-03 | [Roast mode: a funny, honest review of a video, with a fix for every line](2026-12-03-roast-mode.md) | `lib/roast`, MCP, roast route, credits |
+| 2026-12-03 | [Roast works with the Boat editor: edits are measured when they render](2026-12-03-roast-on-boat.md) | Boat worker, jobs, roast, studio |
 | 2026-12-03 | [Home: content gaps and projects first, one aligned column](2026-12-03-home-projects-first.md) | Home page |
 | 2026-12-03 | [Premium redesign: museum-grade software on the classical brand](2026-12-03-premium-redesign.md) | UI theme, app shell, command palette, every page |
 | 2026-12-03 | [Renaissance redesign: Creation of Adam hero, plaster and ink, classical ornaments](2026-12-03-renaissance-redesign.md) | UI theme, homepage, app, brand |

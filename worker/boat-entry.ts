@@ -4,6 +4,7 @@ import type { EditJob, EditPreview, JobEvent, JobStatus } from "../types";
 import { renderBaseline } from "./baseline.ts";
 import { postJobEvent } from "./callback.ts";
 import { runClaudePreview } from "./claude-preview.ts";
+import { measureVideo } from "./measure.ts";
 import { downloadMedia, uploadMedia } from "./media.ts";
 import { renderCaptionedEdit, runReferencePreview } from "./reference-preview.ts";
 
@@ -35,7 +36,7 @@ async function runJob(jobPath: string) {
       editing: [50, "Planning the edit with Claude."],
       rendering: [65, "Rendering captions with HyperFrames."],
     } as const;
-    const result = await renderCaptionedEdit(input, output, (stage) => {
+    const { words, ...result } = await renderCaptionedEdit(input, output, (stage) => {
       const [percent, message] = stages[stage];
       return report(stage, percent, message);
     }, {
@@ -48,10 +49,17 @@ async function runJob(jobPath: string) {
       await report(status, percent, message, preview);
     }));
     await report("uploading", 90, "Uploading the rendered preview.");
-    await uploadMedia(job.outputUploadUrl, output, "PUT", "video/mp4");
+    // Measure while the upload runs, so the studio can roast this version. A failed measurement never fails the edit.
+    const [analysis] = await Promise.all([
+      measureVideo(output, words).catch((error: unknown) => {
+        console.warn(`Could not measure the edit: ${error instanceof Error ? error.message : "unknown error"}`);
+        return undefined;
+      }),
+      uploadMedia(job.outputUploadUrl, output, "PUT", "video/mp4"),
+    ]);
     const completed: JobEvent = {
       jobId: job.jobId, status: "completed", progress: 100,
-      result: { ...result, jobId: job.jobId, outputObjectKey: job.outputObjectKey },
+      result: { ...result, jobId: job.jobId, outputObjectKey: job.outputObjectKey, ...(analysis && { analysis }) },
     };
     await publishEvent(completed);
   } catch (error) {

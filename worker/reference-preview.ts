@@ -555,6 +555,8 @@ export async function renderCaptionedEdit(source: string, output: string,
   let style = groundTruthStyle;
   const brollSent = Math.min(match.broll?.length ?? 0, maxBrollClips);
   let brollUsed = 0;
+  // Kept for the caller: the edit renders on the source's timeline, so these times also fit the output.
+  let words: Word[] = [];
   try {
     const { stdout } = await exec("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", source], { timeout: 20_000 });
     if (Number(stdout) > maxEditSeconds + 0.5) throw new Error(`Captioned edits support clips up to ${maxEditSeconds} seconds.`);
@@ -589,7 +591,7 @@ export async function renderCaptionedEdit(source: string, output: string,
     if (renderer.status === "rejected") throw renderer.reason;
     if (references.status === "rejected") throw references.reason;
     if (previousFrames.status === "rejected") throw previousFrames.reason;
-    const words = speech.value;
+    words = speech.value;
     const faces = tracking.value;
     const broll = brollClips.status === "fulfilled" ? brollClips.value : [];
     console.log(`Faster-Whisper transcribed ${words.length} words. Face tracking found a face in ${faces.filter((sample) => sample.box).length} of ${faces.length} samples.`);
@@ -639,7 +641,7 @@ export async function renderCaptionedEdit(source: string, output: string,
   const { stdout } = await exec("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", output], { timeout: 20_000 });
   const durationSeconds = Number(stdout.trim());
   if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) throw new Error("FFprobe could not determine the rendered duration.");
-  return { durationSeconds, captions: { plan: style, referencesAnalyzed, referencesRequested: urls.length, ...(brollSent && { broll: { sent: brollSent, used: brollUsed } }) } };
+  return { durationSeconds, words, captions: { plan: style, referencesAnalyzed, referencesRequested: urls.length, ...(brollSent && { broll: { sent: brollSent, used: brollUsed } }) } };
 }
 
 export async function runReferencePreview(sourceUrl: string, referenceUrl: string, apiKey: string, output: string) {
