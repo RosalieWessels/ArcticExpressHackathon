@@ -700,7 +700,9 @@ export async function renderPage(workspace: string, html: string, duration: numb
   // has left, but never less than three minutes.
   const remainingMs = secondsLeft === undefined ? duration * 8 * 1000 : (secondsLeft - 30) * 1000;
   const limit = Math.max(3 * 60 * 1000, Math.floor(remainingMs));
-  await hyperframesCli(workspace, ["render", "--output", visual, "--fps", "30", "--quality", "standard", "--workers", "auto"], limit);
+  // HyperFrames 0.10.8's HDR layer capture can force hidden descendants visible. The SDR path
+  // captures the composition without that mask, preserving caption and overlay timing.
+  await hyperframesCli(workspace, ["render", "--sdr", "--output", visual, "--fps", "30", "--quality", "standard", "--workers", "auto"], limit);
   console.log(`Rendered ${duration.toFixed(1)} s in ${Math.round((Date.now() - started) / 1000)} s.`);
   const mixed = await muxWithSounds(visual, opening, output, sounds, workspace);
   await assertVisibleFootage(opening, output);

@@ -101,3 +101,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-04 | [Creative edits with a failing script or stacked text are no longer rendered](2026-12-04-broken-script-gate.md) | `worker/layout-check.ts`, creative edit readability gate |
 | 2026-12-04 | [Boat edit logs are saved in Firebase Storage, with a View log button for admins](2026-12-04-edit-logs-in-firebase.md) | `worker/job-log.ts`, `lib/jobs`, `lib/storage`, studio monitor, admin API |
 | 2026-12-04 | [Boat checks for black frames and text collisions](2026-12-04-boat-render-guards.md) | Boat render validation, creative and planned compositions |
+| 2026-12-04 | [Preserve caption timing when source footage is HDR](2026-12-04-hdr-caption-overlap.md) | Boat render, HyperFrames export and layout diagnostics |
