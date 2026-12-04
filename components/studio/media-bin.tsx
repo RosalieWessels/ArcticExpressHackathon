@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { AlertCircle, Film, Library, Loader2, Plus, RotateCw, Upload } from "lucide-react";
+import { AlertCircle, Film, ImageIcon, Library, Loader2, Plus, RotateCw, Upload } from "lucide-react";
 import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
 import { clock, roleLabels, roleOf, type ClipMeta, type Role } from "./media";
@@ -20,7 +20,8 @@ export interface PendingUpload {
 
 const hints: Record<Role, string> = {
   clip: "Your main takes, talking to camera",
-  broll: "Cutaways: screens, places, hands, details",
+  broll: "Upload cutaways here. The editor places them where they fit.",
+  image: "Photos, screenshots, and logos for overlays.",
   reference: "Reels whose editing style you want",
 };
 
@@ -41,7 +42,7 @@ export function MediaBin({ assets, meta, uploads, maxUploadBytes, onFiles, onRet
 
   return (
     <div className="flex flex-col gap-5">
-      {(["clip", "broll", "reference"] as const).map((role) => (
+      {(["clip", "broll", "image", "reference"] as const).map((role) => (
         <DropSection
           key={role}
           role={role}
@@ -54,7 +55,7 @@ export function MediaBin({ assets, meta, uploads, maxUploadBytes, onFiles, onRet
           onBrowseLibrary={role === "clip" ? onBrowseLibrary : undefined}
           note={role === "clip" ? (
             <>MP4, MOV or WebM, up to {limit}.</>
-          ) : undefined}
+          ) : role === "image" ? "JPEG, PNG, or WebP, up to 12 MiB each." : undefined}
           footer={role === "reference" ? referenceLink : undefined}
         />
       ))}
@@ -114,7 +115,7 @@ function DropSection({ role, assets, uploads, meta, onFiles, onRetry, onMove, on
         id={inputId}
         type="file"
         multiple
-        accept="video/mp4,video/webm,video/quicktime,.mov,.m4v"
+        accept={role === "image" ? "image/jpeg,image/png,image/webp" : "video/mp4,video/webm,video/quicktime,.mov,.m4v"}
         className="peer sr-only"
         onChange={(event) => {
           const files = [...(event.target.files ?? [])];
@@ -140,7 +141,7 @@ function DropSection({ role, assets, uploads, meta, onFiles, onRetry, onMove, on
           {uploads.map((upload) => (
             <motion.li key={upload.key} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               className="flex items-center gap-3 rounded-md px-1.5 py-1.5">
-              <Thumb src={upload.thumb} />
+              <Thumb src={upload.thumb} image={role === "image"} />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm">{upload.name}</p>
                 {upload.status === "failed" ? (
@@ -166,12 +167,12 @@ function DropSection({ role, assets, uploads, meta, onFiles, onRetry, onMove, on
           {assets.map((asset) => (
             <motion.li key={asset.id} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               className="group flex items-center gap-3 rounded-md px-1.5 py-1.5 transition-colors hover:bg-muted/70">
-              <Thumb src={meta[asset.id]?.thumb} />
+              <Thumb src={meta[asset.id]?.thumb} image={role === "image"} />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{asset.filename}</p>
                 <p className={cn("text-xs tabular-nums", asset.error ? "text-destructive" : "text-muted-foreground")}>{asset.error ?? (asset.ready ? clock(meta[asset.id]?.duration ?? asset.durationSeconds) || "Ready" : "Downloading…")}</p>
               </div>
-              {role !== "reference" && (
+              {(role === "clip" || role === "broll") && (
                 <button
                   type="button"
                   onClick={() => onMove(asset.id, role === "clip" ? "broll" : "clip")}
@@ -199,11 +200,12 @@ function DropSection({ role, assets, uploads, meta, onFiles, onRetry, onMove, on
   );
 }
 
-function Thumb({ src }: { src?: string }) {
+function Thumb({ src, image }: { src?: string; image: boolean }) {
+  const Icon = image ? ImageIcon : Film;
   return (
     <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-[6px] bg-muted ring-1 ring-inset ring-border">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      {src ? <img src={src} alt="" className="size-full object-cover" /> : <Film size={16} className="text-muted-foreground" aria-hidden="true" />}
+      {src ? <img src={src} alt="" className={cn("size-full", image ? "object-contain" : "object-cover")} /> : <Icon size={16} className="text-muted-foreground" aria-hidden="true" />}
     </span>
   );
 }

@@ -6,13 +6,24 @@ import { setTimeout as delay } from "node:timers/promises";
 import { BoatApi, Configuration, CreateSandboxRequestTypeEnum, waitUntilReady, writeText } from "@boatdev/sdk";
 import type { EditJob } from "../../types";
 import type { RenderPreset } from "../../worker/baseline";
+import type { EditPlanner } from "../../worker/claude-code";
 import { downloadMedia, uploadMedia } from "../../worker/media";
 import { appNeedsTunnel, closeBoatTunnel, openBoatTunnel, tunnelTarget } from "./boat-tunnel";
 
 const directory = "creator-studio";
-const workerFiles = ["baseline.ts", "boat-entry.ts", "broll.ts", "callback.ts", "caption-plan.ts", "analysis.ts", "claude-preview.ts", "editing-rules.ts", "graphic-logos.ts", "graphics.ts", "measure.ts", "media.ts", "pictures.ts", "reference-preview.ts", "skills/animate.md"] as const;
+const workerFiles = ["baseline.ts", "boat-entry.ts", "broll.ts", "callback.ts", "caption-plan.ts", "analysis.ts", "claude-code.ts", "claude-preview.ts", "editing-rules.ts", "graphic-logos.ts", "graphics.ts", "measure.ts", "media.ts", "pictures.ts", "prepare-runtime.sh", "reference-preview.ts", "runtime.ts", "timeline.ts", "skills/animate.md"] as const;
 const ttlSeconds = 1800;
+const defaultWorkerSize = CreateSandboxRequestTypeEnum.Large;
+const defaultWorkerSnapshot = "atelier-editor-v1-20261204072829";
 const nodeCommand = "node --experimental-strip-types boat-entry.ts";
+
+function boatPlanner(): EditPlanner {
+  const planner = process.env.BOAT_EDIT_PLANNER?.trim() || "api";
+  if (planner !== "api" && planner !== "claude-code") {
+    throw new Error("BOAT_EDIT_PLANNER must be api or claude-code.");
+  }
+  return planner;
+}
 
 function boatClient(timeoutMs = 65_000) {
   const accessToken = process.env.BOAT_API_KEY;
@@ -64,18 +75,19 @@ export async function inspectBoatExecution(executionId: string) {
   }
 }
 
-async function prepareSandbox(api: BoatApi, fallbackSize: "small" | "default") {
-  const requestedSize = process.env.BOAT_WORKER_SIZE?.trim() || fallbackSize;
+async function prepareSandbox(api: BoatApi) {
+  const requestedSize = process.env.BOAT_WORKER_SIZE?.trim() || defaultWorkerSize;
   const size = Object.values(CreateSandboxRequestTypeEnum).find((value) => value === requestedSize);
   if (!size) {
     throw new Error("BOAT_WORKER_SIZE must be small, default, large, or xlarge.");
   }
   const files = await Promise.all(workerFiles.map((name) =>
     readFile(join(process.cwd(), "worker", name), "utf8")));
+  const snapshot = process.env.BOAT_WORKER_SNAPSHOT?.trim() || defaultWorkerSnapshot;
   const { sandbox } = await api.create({
     idempotencyKey: randomUUID(), type: size, ttlSeconds, noEnv: true,
     snapshots: false, visibility: "private", labels: { app: "creator-studio" },
-    from: process.env.BOAT_WORKER_SNAPSHOT || undefined,
+    from: snapshot,
   });
   const sandboxId = sandbox.id;
   try {
@@ -84,14 +96,15 @@ async function prepareSandbox(api: BoatApi, fallbackSize: "small" | "default") {
       sandboxId,
       command: [
         "set -e",
+        'runtime="$HOME/.local/share/atelier-worker/v1"',
+        'test -f "$runtime/ready" && test -x "$runtime/claude/node_modules/.bin/claude" || exit 1',
         "node --experimental-strip-types -e 'void 0'",
-        "if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then sudo -n apt-get update && sudo -n apt-get install -y ffmpeg; fi",
         "command -v ffmpeg && command -v ffprobe && mkdir -m 700 creator-studio && mkdir -m 700 creator-studio/skills",
       ].join("\n"),
       timeoutSeconds: 180,
     });
     if (!("exitCode" in setup) || setup.exitCode !== 0) {
-      throw new Error("Boat worker setup requires Node.js with TypeScript stripping, FFmpeg and FFprobe.");
+      throw new Error("The Boat snapshot is missing the preinstalled editing runtime. Rebuild it with worker/prepare-runtime.sh.");
     }
     await Promise.all(workerFiles.map((name, index) =>
       writeText(api, sandboxId, `${directory}/${name}`, files[index])));
@@ -121,13 +134,14 @@ function requireRemoteUrl(rawUrl: string) {
 
 export async function startBoatEditingJob(job: EditJob): Promise<string> {
   if (job.plan) throw new Error("Boat cannot render a custom EditPlan yet.");
-  if (job.footageUrls.length !== 1) {
-    throw new Error("Boat edits accept one footage clip.");
+  if (!job.footageUrls.length) {
+    throw new Error("Boat edits require at least one footage clip.");
   }
-  const needsClaude = Boolean(job.instructions.trim() || job.referenceVideoUrls.length || job.creativeProfile?.style || job.captionRevision);
+  const planner = boatPlanner();
+  const needsClaude = planner === "claude-code" || Boolean(job.instructions.trim() || job.referenceVideoUrls.length || job.imageUrls?.length || job.creativeProfile?.style || job.captionRevision);
   const styleApiKey = needsClaude ? process.env.ANTHROPIC_API_KEY : undefined;
   if (needsClaude && !styleApiKey) {
-    throw new Error("Set ANTHROPIC_API_KEY to use creator instructions or references in a Boat edit.");
+    throw new Error("Set ANTHROPIC_API_KEY to plan edits with Claude on Boat.");
   }
   // On a dev machine (APP_BASE_URL on localhost), the sandbox reaches the app's own URLs (callback,
   // and media in demo memory mode) through a reverse SSH tunnel instead of a public HTTPS address.
@@ -136,12 +150,13 @@ export async function startBoatEditingJob(job: EditJob): Promise<string> {
   const isAppUrl = (url: string) => tunnel && new URL(url).origin === appOrigin;
   const previousCut = job.captionRevision && "videoUrl" in job.captionRevision ? job.captionRevision : undefined;
   const urls = [
-    ...job.footageUrls, ...job.referenceVideoUrls, ...(job.brollUrls ?? []).map((clip) => clip.url), ...Object.values(job.previewUploadUrls ?? {}), job.outputUploadUrl, job.callbackUrl,
+    ...job.footageUrls, ...job.referenceVideoUrls, ...(job.brollUrls ?? []).map((clip) => clip.url),
+    ...(job.imageUrls ?? []).map((image) => image.url), ...Object.values(job.previewUploadUrls ?? {}), job.outputUploadUrl, job.callbackUrl,
     ...(previousCut ? [previousCut.videoUrl] : []),
   ];
   for (const url of urls) if (!isAppUrl(url)) requireRemoteUrl(url);
   const api = boatClient();
-  const sandboxId = await prepareSandbox(api, "default");
+  const sandboxId = await prepareSandbox(api);
   try {
     let sent = job;
     if (urls.some(isAppUrl)) {
@@ -154,13 +169,14 @@ export async function startBoatEditingJob(job: EditJob): Promise<string> {
       sent = {
         ...job, footageUrls: job.footageUrls.map(via), referenceVideoUrls: job.referenceVideoUrls.map(via),
         brollUrls: job.brollUrls?.map((clip) => ({ ...clip, url: via(clip.url) })),
+        imageUrls: job.imageUrls?.map((image) => ({ ...image, url: via(image.url) })),
         captionRevision: previousCut ? { videoUrl: via(previousCut.videoUrl) } : job.captionRevision,
         outputUploadUrl: via(job.outputUploadUrl), callbackUrl: via(job.callbackUrl),
         previewUploadUrls: job.previewUploadUrls && Object.fromEntries(
           Object.entries(job.previewUploadUrls).map(([kind, url]) => [kind, via(url)])) as EditJob["previewUploadUrls"],
       };
     }
-    await writeText(api, sandboxId, `${directory}/job.json`, JSON.stringify({ ...sent, styleApiKey }));
+    await writeText(api, sandboxId, `${directory}/job.json`, JSON.stringify({ ...sent, styleApiKey, planner }));
     const processId = await launch(api, sandboxId, "job job.json");
     return `boat:${sandboxId}:${processId}`;
   } catch (error) {
@@ -172,6 +188,7 @@ export async function startBoatEditingJob(job: EditJob): Promise<string> {
 
 export async function runBoatFile(source: { path: string } | { url: string; referenceUrl?: string }, outputPath: string, preset: RenderPreset | "claude" = "baseline") {
   const output = resolve(outputPath);
+  const planner = preset === "claude" && "url" in source && source.referenceUrl ? boatPlanner() : undefined;
   const claudeKey = preset === "claude" ? process.env.ANTHROPIC_API_KEY : undefined;
   if (preset === "claude" && (!claudeKey || !("url" in source))) {
     throw new Error("A Claude preview requires ANTHROPIC_API_KEY and an HTTPS input URL.");
@@ -193,7 +210,7 @@ export async function runBoatFile(source: { path: string } | { url: string; refe
   const api = boatClient();
   const workspace = await mkdtemp(join(dirname(output), ".boat-edit-"));
   try {
-    const sandboxId = await prepareSandbox(api, "small");
+    const sandboxId = await prepareSandbox(api);
     try {
       console.log(`Boat sandbox: ${sandboxId}`);
       let args: string;
@@ -202,7 +219,7 @@ export async function runBoatFile(source: { path: string } | { url: string; refe
         await uploadMedia(upload.url, source.path, upload.method);
         args = "file source.mp4 result.mp4";
       } else if (claudeKey) {
-        await writeText(api, sandboxId, `${directory}/preview.json`, JSON.stringify({ sourceUrl: source.url, apiKey: claudeKey, referenceUrl: source.referenceUrl }));
+        await writeText(api, sandboxId, `${directory}/preview.json`, JSON.stringify({ sourceUrl: source.url, apiKey: claudeKey, referenceUrl: source.referenceUrl, planner }));
         args = source.referenceUrl ? "reference-preview preview.json result.mp4" : "claude-preview preview.json result.mp4";
       } else {
         await writeText(api, sandboxId, `${directory}/source-url.txt`, source.url);

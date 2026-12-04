@@ -10,7 +10,7 @@ import { libraryReferencesForEdit } from "@/lib/library";
 import { getProject, requireProject } from "@/lib/projects";
 import { store, type StoredJob } from "@/lib/projects/store";
 import { confirmUploaded, objectKeyFor, signedMediaUrl, signedPreviewUrl } from "@/lib/storage";
-import { maxBrollClips, maxStyleReferences } from "@/worker/caption-plan";
+import { maxBrollClips, maxOverlayImages, maxStyleReferences } from "@/worker/caption-plan";
 import {
   jobStatuses, type CreativeProfile, type EditJob, type EditMode, type EditPlan, type EditResult, type JobEvent, type JobRecord, type User, type VideoAsset,
 } from "@/types";
@@ -45,7 +45,7 @@ export async function getVideo(user: User, jobId: string) {
   const { record } = await scopedJob(user, jobId);
   const asset = await store().getAsset(jobId);
   if (record.event.status !== "completed" || !asset?.ready) throw new AppError(409, "The video is not ready.");
-  return { asset, result: record.event.result, url: await signedMediaUrl(asset, "GET"), sourceAssetId: record.sourceAssetId };
+  return { asset, result: record.event.result, url: await signedMediaUrl(asset, "GET"), sourceAssetId: record.sourceAssetId, timeline: record.timeline };
 }
 
 const tolerance = 0.05;
@@ -56,6 +56,7 @@ async function planMedia(plan: EditPlan, assets: VideoAsset[]) {
   const find = async (assetId: string, label: string) => {
     const asset = assets.find((candidate) => candidate.id === assetId);
     if (!asset) throw new AppError(400, `${label}: asset ${assetId} is not in this project. Call get_project for asset IDs.`);
+    if (asset.kind === "image") throw new AppError(400, `${label}: choose a video asset for this plan.`);
     if (!asset.ready) throw new AppError(409, `${label}: asset ${assetId} has not finished uploading.`);
     used.set(asset.id, asset);
     return asset;
@@ -92,21 +93,30 @@ export async function submitEdit(
   }
   const requestedSource = input.sourceAssetId ?? previous?.sourceAssetId;
   const allFootage = assets.filter((asset) => asset.ready && asset.kind === "footage");
+  const timeline = input.plan ? undefined : input.timeline ?? (input.sourceAssetId ? undefined : previous?.timeline);
+  const footageById = new Map(allFootage.map((asset) => [asset.id, asset]));
+  const timelineAssets = (ids: string[]) => ids.map((id) => {
+    const asset = footageById.get(id);
+    if (!asset) throw new AppError(409, "A video in this timeline is no longer available in the project.");
+    return asset;
+  });
   // B-roll is a clip saved with that role or one the studio shows as B-roll. It is cut in over the main clip,
   // so it never counts as the clip being edited unless it was chosen.
   const isBroll = (asset: VideoAsset) => asset.role === "broll" || Boolean(input.brollAssetIds?.includes(asset.id));
   const mainFootage = allFootage.some((asset) => !isBroll(asset)) ? allFootage.filter((asset) => !isBroll(asset)) : allFootage;
-  const footage = requestedSource ? allFootage.filter((asset) => asset.id === requestedSource) : mainFootage;
-  const broll = input.plan ? [] : allFootage
+  const footage = timeline ? timelineAssets(timeline.clipAssetIds)
+    : requestedSource ? allFootage.filter((asset) => asset.id === requestedSource) : mainFootage;
+  const broll = timeline ? timelineAssets(timeline.brollAssetIds) : input.plan ? [] : allFootage
     .filter((asset) => isBroll(asset) && !footage.some((main) => main.id === asset.id))
     .slice(0, maxBrollClips);
-  const sourceAssetId = requestedSource ?? (footage.length === 1 ? footage[0].id : undefined);
+  const sourceAssetId = timeline ? (footage.length === 1 ? footage[0].id : undefined)
+    : requestedSource ?? (footage.length === 1 ? footage[0].id : undefined);
   const references = assets.filter((asset) => asset.ready && asset.kind === "reference");
   const planAssets = input.plan ? await planMedia(input.plan, assets) : [];
   if (!input.plan && !footage.length) {
     throw new AppError(409, requestedSource ? "This clip is no longer available in the project." : "Upload footage before starting an edit.");
   }
-  if (!input.plan && editorMode() === "boat" && footage.length > 1) {
+  if (!input.plan && !timeline && editorMode() === "boat" && footage.length > 1) {
     throw new AppError(409, "Choose one clip to edit.");
   }
   // The creator's saved style library applies to autonomous edits unless they turn it off.
@@ -116,13 +126,18 @@ export async function submitEdit(
     references.push(...library);
   }
   const styleReferences = references.slice(0, maxStyleReferences);
+  const previousImages = new Set(previous?.result?.captions?.plan.pictures.map(({ assetId }) => assetId) ?? []);
+  const images = input.plan ? [] : assets.filter((asset) => asset.ready && asset.kind === "image")
+    .sort((a, b) => Number(previousImages.has(b.id)) - Number(previousImages.has(a.id)) ||
+      (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))
+    .slice(0, maxOverlayImages);
 
   const callbackToken = randomBytes(32).toString("hex");
   const output: VideoAsset = {
     id: jobId, projectId: project.id, kind: "output", filename: "Edit.mp4",
     contentType: "video/mp4", objectKey: objectKeyFor(user.id, "output", jobId, "video/mp4"), ready: false,
   };
-  const [footageUrls, referenceVideoUrls, outputUploadUrl, planUrls, previewUrls, brollUrls] = await Promise.all([
+  const [footageUrls, referenceVideoUrls, outputUploadUrl, planUrls, previewUrls, brollUrls, imageUrls] = await Promise.all([
     Promise.all(footage.map((asset) => signedMediaUrl(asset, "GET"))),
     Promise.all(styleReferences.map((asset) => signedMediaUrl(asset, "GET"))),
     signedMediaUrl(output, "PUT"),
@@ -138,11 +153,15 @@ export async function submitEdit(
       name: broll.slice(0, index).some((other) => other.filename === asset.filename) ? `${index + 1}-${asset.filename}` : asset.filename,
       url: await signedMediaUrl(asset, "GET"),
     }))),
+    Promise.all(images.map(async (asset) => ({
+      id: asset.id, name: asset.filename, url: await signedMediaUrl(asset, "GET"),
+    }))),
   ]);
   const job: EditJob = {
     jobId, projectId: project.id, mode, plan: input.plan,
     mediaUrls: input.plan ? Object.fromEntries(planUrls) : undefined,
     footageUrls, referenceVideoUrls, brollUrls: brollUrls.length ? brollUrls : undefined,
+    imageUrls: imageUrls.length ? imageUrls : undefined,
     captionRevision: !input.plan && previous
       ? previous.result?.captions ? { plan: previous.result.captions.plan } : { videoUrl: previous.url }
       : undefined,
@@ -154,7 +173,7 @@ export async function submitEdit(
   const { credits } = estimateCost(mode);
   const timestamp = new Date().toISOString();
   const record: JobRecord = {
-    id: jobId, projectId: project.id, sourceAssetId, revisionOf: input.revisionOf, credits, mode, plan: input.plan,
+    id: jobId, projectId: project.id, sourceAssetId, timeline, revisionOf: input.revisionOf, credits, mode, plan: input.plan,
     event: { jobId, status: "queued", progress: 0 }, createdAt: timestamp, updatedAt: timestamp,
   };
   const stored = { record, ownerId: user.id, callbackHash: hash(callbackToken).toString("hex"), outputObjectKey: output.objectKey };
@@ -257,7 +276,7 @@ async function recordJobEvent(job: StoredJob, input: z.infer<typeof jobEventInpu
   const state = store();
   const jobId = job.record.id;
   const { status, result: reported, preview, ...eventFields } = input;
-  // The worker's measurements become the version's analysis (for roasts); they are not kept on the job event.
+  // The worker's measurements become the version's analysis (for suggestions); they are not kept on the job event.
   const result = reported && { ...reported };
   if (result) delete result.analysis;
   const measured = status === "completed" && reported?.analysis !== undefined ? measuredVideoInput.safeParse(reported.analysis) : undefined;

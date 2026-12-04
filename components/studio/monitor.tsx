@@ -30,8 +30,9 @@ type VideoHandlers = Partial<Record<
  * The 9:16 preview frame: what to do first, the live progress of a running edit, a failed edit, or the finished video.
  * The video has no native controls: the playback row and the timeline drive it, and a click toggles play.
  */
-export function Monitor({ selected, version, hasFootage, playback, videoRef, videoHandlers, playing, onTogglePlay }: {
+export function Monitor({ selected, submitting, version, hasFootage, playback, videoRef, videoHandlers, playing, onTogglePlay }: {
   selected?: JobRecord;
+  submitting: boolean;
   /** The selected version's number. */
   version?: number;
   hasFootage: boolean;
@@ -45,15 +46,16 @@ export function Monitor({ selected, version, hasFootage, playback, videoRef, vid
     <div className="flex justify-center px-3 pt-2 sm:px-4 lg:min-h-0 lg:flex-1">
       <div className="relative flex aspect-[9/16] h-[min(52vh,34rem)] max-w-full lg:h-full lg:max-h-[42rem] items-center justify-center overflow-hidden rounded-xl bg-[var(--studio-stage)] text-white shadow-raised ring-1 ring-[rgb(23_20_15/0.1)]">
         <motion.div
-          key={selected?.id ?? "empty"}
+          key={submitting ? "submitting" : selected?.id ?? "empty"}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.25, ease }}
           className="flex size-full items-center justify-center"
         >
-          {!selected && <Empty hasFootage={hasFootage} />}
-          {selected && isActive(selected) && <LiveProgress key={selected.id} job={selected} version={version ?? 1} />}
-          {selected?.event.status === "failed" && (
+          {submitting && <p role="status" className="flex items-center gap-2 text-sm text-white/80"><Loader2 size={16} className="animate-spin" aria-hidden="true" />Starting edit…</p>}
+          {!submitting && !selected && <Empty hasFootage={hasFootage} />}
+          {!submitting && selected && isActive(selected) && <LiveProgress key={selected.id} job={selected} version={version ?? 1} />}
+          {!submitting && selected?.event.status === "failed" && (
             <div className="px-5 text-center">
               <span className="mx-auto grid size-10 place-items-center rounded-full bg-destructive/30 ring-1 ring-destructive/60">
                 <TriangleAlert size={18} className="text-white/90" aria-hidden="true" />
@@ -62,7 +64,7 @@ export function Monitor({ selected, version, hasFootage, playback, videoRef, vid
               <p className="mt-1 text-[0.8125rem] leading-relaxed text-white/60">{selected.event.message ?? "The editor stopped before the video was ready."} Your {selected.credits} credits were returned. Adjust the description and start again.</p>
             </div>
           )}
-          {selected?.event.status === "completed" && (playback.url ? (
+          {!submitting && selected?.event.status === "completed" && (playback.url ? (
             <>
               <video
                 ref={videoRef}

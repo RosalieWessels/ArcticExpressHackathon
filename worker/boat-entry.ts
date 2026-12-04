@@ -3,15 +3,17 @@ import { join, resolve } from "node:path";
 import type { EditJob, EditPreview, JobEvent, JobStatus } from "../types";
 import { renderBaseline } from "./baseline.ts";
 import { postJobEvent } from "./callback.ts";
+import type { EditPlanner } from "./claude-code.ts";
 import { runClaudePreview } from "./claude-preview.ts";
 import { measureVideo } from "./measure.ts";
 import { downloadMedia, uploadMedia } from "./media.ts";
-import { renderCaptionedEdit, runReferencePreview } from "./reference-preview.ts";
+import { maxEditSeconds, renderCaptionedEdit, runReferencePreview } from "./reference-preview.ts";
+import { downloadTimeline } from "./timeline.ts";
 
 async function runJob(jobPath: string) {
   const text = await readFile(jobPath, "utf8");
   await unlink(jobPath);
-  const { styleApiKey, previewUploadUrls, ...job }: EditJob & { styleApiKey?: string } = JSON.parse(text);
+  const { styleApiKey, planner, previewUploadUrls, ...job }: EditJob & { styleApiKey?: string; planner?: EditPlanner } = JSON.parse(text);
   let progress = 0;
   const publishEvent = async (event: JobEvent) => {
     try {
@@ -27,21 +29,20 @@ async function runJob(jobPath: string) {
   };
   const workspace = await mkdtemp(join(process.cwd(), ".edit-"));
   try {
-    const input = join(workspace, "source.mp4");
     const output = join(workspace, "result.mp4");
-    await report("initializing", 10, "Downloading source footage.");
-    await downloadMedia(job.footageUrls[0], input);
+    await report("initializing", 10, "Preparing the source timeline.");
+    const input = await downloadTimeline(job.footageUrls, workspace, maxEditSeconds);
     const stages = {
       transcribing: [25, "Transcribing speech and tracking the face."],
-      editing: [50, "Planning the edit with Claude."],
+      editing: [50, planner === "claude-code" ? "Planning and reviewing the edit with Claude Code." : "Planning the edit with Claude."],
       rendering: [65, "Rendering captions with HyperFrames."],
     } as const;
     const { words, ...result } = await renderCaptionedEdit(input, output, (stage) => {
       const [percent, message] = stages[stage];
       return report(stage, percent, message);
     }, {
-      apiKey: styleApiKey, instructions: job.instructions, referenceUrls: job.referenceVideoUrls, fingerprint: job.creativeProfile?.style,
-      revision: job.captionRevision, broll: job.brollUrls,
+      apiKey: styleApiKey, planner, instructions: job.instructions, referenceUrls: job.referenceVideoUrls, fingerprint: job.creativeProfile?.style,
+      revision: job.captionRevision, broll: job.brollUrls, images: job.imageUrls,
     }, previewUploadUrls && (async (preview, jpeg) => {
       await uploadMedia(previewUploadUrls[preview], jpeg, "PUT", "image/jpeg", 8000);
       const status = preview === "source" ? "transcribing" : "rendering";
@@ -49,7 +50,7 @@ async function runJob(jobPath: string) {
       await report(status, percent, message, preview);
     }));
     await report("uploading", 90, "Uploading the rendered preview.");
-    // Measure while the upload runs, so the studio can roast this version. A failed measurement never fails the edit.
+    // Measure while the upload runs, so the studio can suggest improvements to this version. A failed measurement never fails the edit.
     const [analysis] = await Promise.all([
       measureVideo(output, words).catch((error: unknown) => {
         console.warn(`Could not measure the edit: ${error instanceof Error ? error.message : "unknown error"}`);
@@ -63,7 +64,7 @@ async function runJob(jobPath: string) {
     };
     await publishEvent(completed);
   } catch (error) {
-    const message = error instanceof Error && /^(Could not analyze|The revision produced|Claude )/.test(error.message)
+    const message = error instanceof Error && /^(Could not analyze|The revision produced|Claude |Captioned edits|Timeline clips)/.test(error.message)
       ? error.message : "The Boat editor could not finish this edit.";
     await publishEvent({
       jobId: job.jobId, status: "failed", progress, message,
@@ -87,9 +88,9 @@ async function main() {
   if (mode === "reference-preview" && input && output) {
     const envelope = await readFile(input, "utf8");
     await unlink(input);
-    const { sourceUrl, referenceUrl, apiKey }: { sourceUrl: string; referenceUrl: string; apiKey: string } = JSON.parse(envelope);
+    const { sourceUrl, referenceUrl, apiKey, planner }: { sourceUrl: string; referenceUrl: string; apiKey: string; planner?: EditPlanner } = JSON.parse(envelope);
     try {
-      await runReferencePreview(sourceUrl, referenceUrl, apiKey, resolve(output));
+      await runReferencePreview(sourceUrl, referenceUrl, apiKey, resolve(output), planner);
     } catch (error) {
       const details = error as { stderr?: string; message?: string };
       const message = details.stderr?.trim().split("\n").slice(-6).join(" ") || details.message || "Unknown error";

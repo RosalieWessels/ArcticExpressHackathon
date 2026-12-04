@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * The open tool's panel. On large screens it is docked to the right of the preview and timeline; below that it is a
- * bottom sheet that can be dragged down to close. It stays mounted when closed (only hidden), so a roast being written
+ * bottom sheet that can be dragged down to close. It stays mounted when closed (only hidden), so suggestions being measured
  * or a half-typed script survives closing and switching tools.
  */
 export function ToolSheet({ title, open, onClose, children }: {

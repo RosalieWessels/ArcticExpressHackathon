@@ -1,7 +1,11 @@
-import { writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { open, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Word } from "./analysis.ts";
-import { maxPictures } from "./caption-plan.ts";
+import { promisify } from "node:util";
+import { maxOverlayImageBytes, maxOverlayImages, maxPictures, type PictureCue } from "./caption-plan.ts";
+import { sampleFrame } from "./claude-preview.ts";
+import { downloadMedia } from "./media.ts";
 import { faceDuring, safeArea, type Box, type FaceSample } from "./editing-rules.ts";
 
 /*
@@ -12,112 +16,156 @@ import { faceDuring, safeArea, type Box, type FaceSample } from "./editing-rules
  * captions continue (worker/skills/reel-editing.md, hard rule 1).
  */
 
-/** What Claude returns for each picture. */
-export interface PictureCue { word: string; query: string }
-/** A downloaded photo, timed to the spoken word. */
-export interface Picture { file: string; start: number; end: number; query: string; source: string }
+/** An image timed on the main video. */
+export interface Picture { file: string; start: number; end: number; query: string; source: string; contain?: boolean }
+export interface OverlayImage { id: string; name: string; file: string; frame: string }
 
-export { maxPictures };
+const exec = promisify(execFile);
 const showSeconds = 1.8;
 const userAgent = "AtelierHackathonDemo/0.1 (https://github.com/RosalieWessels/ArcticExpressHackathon)";
-
 const normalize = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
-/** Cleans Claude's picks: short strings, at most four, no duplicates. */
-export function cleanCues(cues: unknown): PictureCue[] {
+export function cleanCues(cues: unknown, images: OverlayImage[] = []): PictureCue[] {
   if (!Array.isArray(cues)) return [];
   const seen = new Set<string>();
+  const available = new Set(images.map(({ id }) => id));
   return cues.flatMap((cue) => {
-    const word = typeof cue?.word === "string" ? cue.word.trim().slice(0, 40) : "";
+    const word = typeof cue?.word === "string" ? cue.word.trim().slice(0, 60) : "";
     const query = typeof cue?.query === "string" ? cue.query.trim().slice(0, 60) : "";
-    if (!word || !query || seen.has(normalize(query))) return [];
-    seen.add(normalize(query));
-    return [{ word, query }];
+    const assetId = typeof cue?.assetId === "string" ? cue.assetId.trim() : "";
+    const at = assetId && typeof cue?.at === "number" && cue.at >= 0 && cue.at <= 3600 ? cue.at : undefined;
+    const key = assetId || normalize(query);
+    if (!key || seen.has(key) || (assetId ? !available.has(assetId) || (!word && at === undefined) : !word)) return [];
+    seen.add(key);
+    return [{ word, query, ...(assetId && { assetId }), ...(at !== undefined && { at }) }];
   }).slice(0, maxPictures);
 }
 
-/** When each cue's word is spoken: its first match after the previous picture, so pictures never overlap. */
 function timeCues(cues: PictureCue[], words: Word[], duration: number) {
-  const timed: (PictureCue & { start: number; end: number })[] = [];
-  let after = 0;
-  for (const cue of cues) {
+  const timed = (cues.flatMap((cue) => {
     const target = normalize(cue.word.split(/\s+/)[0] ?? "");
-    const hit = words.find((word) => word.start >= after && target && normalize(word.text).startsWith(target.slice(0, Math.max(4, target.length - 2))));
-    if (!hit) continue;
-    const start = Math.max(0, hit.start - 0.12);
+    const hit = target && words.find((word) => normalize(word.text).startsWith(target.slice(0, Math.max(4, target.length - 2))));
+    const when = hit ? hit.start : cue.assetId ? cue.at : undefined;
+    if (when === undefined) return [];
+    const start = Math.max(0, when - (hit ? 0.12 : 0));
     const end = Math.min(duration, start + showSeconds);
-    if (end - start < 0.6) continue;
-    timed.push({ ...cue, start, end });
-    after = end + 0.2;
+    return end - start >= 0.6 ? [{ ...cue, start, end }] : [];
+  })).sort((a, b) => a.start - b.start || Number(Boolean(b.assetId)) - Number(Boolean(a.assetId)));
+  let after = 0;
+  return timed.filter((cue) => {
+    if (cue.start < after) return false;
+    after = cue.end + 0.2;
+    return true;
+  });
+}
+
+async function rasterize(input: string, output: string) {
+  const file = await open(input);
+  const magic = Buffer.alloc(12);
+  try {
+    await file.read(magic, 0, magic.length, 0);
+  } finally {
+    await file.close();
   }
-  return timed.sort((a, b) => a.start - b.start);
+  let format: string;
+  if (magic.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) format = "png_pipe";
+  else if (magic[0] === 255 && magic[1] === 216 && magic[2] === 255) format = "jpeg_pipe";
+  else if (magic.toString("ascii", 0, 4) === "RIFF" && magic.toString("ascii", 8, 12) === "WEBP") format = "webp_pipe";
+  else throw new Error("Expected a PNG, JPEG, or WebP image.");
+  await exec("ffmpeg", [
+    "-v", "error", "-nostdin", "-protocol_whitelist", "file", "-max_pixels", "45000000", "-f", format, "-i", input,
+    "-vf", "scale=w=min(iw\\,1280):h=min(ih\\,1280):force_original_aspect_ratio=decrease",
+    "-frames:v", "1", "-c:v", "png", "-pix_fmt", "rgba", "-update", "1", output,
+  ], { timeout: 20_000 });
 }
 
-interface Found { title: string; url: string; png: boolean }
-type Pages<T> = { query?: { pages?: Record<string, T & { index?: number; title?: string }> } };
-
-async function wikimedia<T>(host: string, params: Record<string, string>): Promise<(T & { index?: number; title?: string })[]> {
-  const url = new URL(`https://${host}/w/api.php`);
-  for (const [key, value] of Object.entries({ action: "query", format: "json", ...params })) url.searchParams.set(key, value);
-  const response = await fetch(url, { headers: { "user-agent": userAgent }, signal: AbortSignal.timeout(15_000) });
-  if (!response.ok) return [];
-  const pages = Object.values(((await response.json()) as Pages<T>).query?.pages ?? {});
-  return pages.sort((a, b) => (a.index ?? 99) - (b.index ?? 99));
+async function downloadPicture(url: string, file: string, workspace: string, headers?: HeadersInit) {
+  const output = join(workspace, file);
+  const raw = output + ".download";
+  try {
+    await downloadMedia(url, raw, { timeoutMs: 20_000, maxBytes: maxOverlayImageBytes, headers });
+    await rasterize(raw, output);
+  } finally {
+    await rm(raw, { force: true });
+  }
 }
 
-const reasonableShape = (width = 0, height = 0) => width >= 400 && width / Math.max(1, height) < 2.2 && height / Math.max(1, width) < 2.2;
-
-/**
- * A real photo for a query. First the lead photo of the best-matching English Wikipedia article (usually
- * the clearest picture of the thing itself), then a Wikimedia Commons file search. JPEG photos only, so
- * diagrams, logos and maps are skipped.
- */
-async function findPhoto(query: string, used: Set<string>): Promise<Found | undefined> {
-  const articles = await wikimedia<{ thumbnail?: { source: string; width: number; height: number }; pageimage?: string }>(
-    "en.wikipedia.org", { generator: "search", gsrsearch: query, gsrlimit: "3", prop: "pageimages", piprop: "thumbnail|name", pithumbsize: "900" });
-  for (const article of articles) {
-    const image = article.thumbnail;
-    if (image && article.pageimage && /\.jpe?g$/i.test(article.pageimage) && !used.has(article.pageimage) && reasonableShape(image.width, image.height)) {
-      return { title: article.pageimage, url: image.source, png: false };
+export async function loadOverlayImages(images: { id: string; name: string; url: string }[] = [], workspace: string): Promise<OverlayImage[]> {
+  const loaded: OverlayImage[] = [];
+  for (const [index, image] of images.slice(0, maxOverlayImages).entries()) {
+    const file = `uploaded-image-${index}.png`;
+    try {
+      await downloadPicture(image.url, file, workspace);
+      const frame = await sampleFrame(join(workspace, file), 0);
+      if (frame) loaded.push({ id: image.id, name: image.name, file, frame });
+    } catch {
+      console.warn(`Could not load uploaded image ${index + 1}.`);
     }
   }
-  const files = await wikimedia<{ imageinfo?: { thumburl?: string; mime?: string; thumbwidth?: number; thumbheight?: number }[] }>(
-    "commons.wikimedia.org", { generator: "search", gsrnamespace: "6", gsrlimit: "10", gsrsearch: `${query} filetype:bitmap`,
-      prop: "imageinfo", iiprop: "url|mime|size", iiurlwidth: "900" });
+  return loaded;
+}
+
+interface CommonsFile {
+  title?: string;
+  index?: number;
+  imageinfo?: {
+    thumburl?: string; mime?: string; thumbwidth?: number; thumbheight?: number;
+    extmetadata?: { LicenseShortName?: { value?: string } };
+  }[];
+}
+
+/** Search for a topical Commons raster image whose metadata identifies it as public domain or CC0. */
+async function findPhoto(query: string, used: Set<string>) {
+  const terms = query.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter((word) => word.length > 2) ?? [];
+  if (!terms.length) return undefined;
+  const url = new URL("https://commons.wikimedia.org/w/api.php");
+  url.search = new URLSearchParams({
+    action: "query", format: "json", generator: "search", gsrnamespace: "6", gsrlimit: "12",
+    gsrsearch: terms.join(" ") + " filetype:bitmap", prop: "imageinfo",
+    iiprop: "url|mime|size|extmetadata", iiextmetadatafilter: "LicenseShortName", iiurlwidth: "900",
+  }).toString();
+  const response = await fetch(url, { headers: { "user-agent": userAgent }, redirect: "error", signal: AbortSignal.timeout(15_000) });
+  if (!response.ok) return undefined;
+  const data = await response.json() as { query?: { pages?: Record<string, CommonsFile> } };
+  const files = Object.values(data.query?.pages ?? {}).sort((a, b) => (a.index ?? 99) - (b.index ?? 99));
   for (const file of files) {
     const info = file.imageinfo?.[0];
     const title = (file.title ?? "").replace(/^File:/, "");
-    if (info?.thumburl && info.mime === "image/jpeg" && !used.has(title) && reasonableShape(info.thumbwidth, info.thumbheight)) {
-      return { title, url: info.thumburl, png: false };
-    }
+    const license = info?.extmetadata?.LicenseShortName?.value?.trim() ?? "";
+    const width = info?.thumbwidth ?? 0;
+    const height = info?.thumbheight ?? 0;
+    if (!title || used.has(title) || !info?.thumburl || !["image/jpeg", "image/png", "image/webp"].includes(info.mime ?? "") ||
+        !/^(Public domain|CC0(?: 1\.0)?|PDM(?: 1\.0)?)$/i.test(license) ||
+        width < 400 || height < 200 || Math.max(width / height, height / width) >= 3) continue;
+    const titleWords = new Set<string>(title.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+    if (!terms.every((term) => titleWords.has(term) || titleWords.has(term + "s"))) continue;
+    const thumbnail = new URL(info.thumburl);
+    if (thumbnail.origin === "https://upload.wikimedia.org") return { title, url: thumbnail.href };
   }
-  return undefined;
 }
 
-/** Downloads a photo for each cue into the workspace. Cues without a match or a photo are skipped. */
-export async function fetchPictures(cues: PictureCue[], words: Word[], duration: number, workspace: string): Promise<Picture[]> {
-  const timed = timeCues(cues, words, duration);
-  // One at a time, so each moment gets a different photo.
+export async function fetchPictures(cues: PictureCue[], words: Word[], duration: number, workspace: string, uploads: OverlayImage[] = []): Promise<Picture[]> {
   const used = new Set<string>();
-  const results: (Picture | undefined)[] = [];
-  for (const [index, cue] of timed.entries()) results.push(await (async () => {
-    try {
-      const photo = await findPhoto(cue.query, used);
-      if (!photo) return undefined;
-      used.add(photo.title);
-      const image = await fetch(photo.url, { headers: { "user-agent": userAgent }, signal: AbortSignal.timeout(20_000) });
-      if (!image.ok) return undefined;
-      const extension = photo.png ? "png" : "jpg";
-      const file = `picture-${index}.${extension}`;
-      await writeFile(join(workspace, file), Buffer.from(await image.arrayBuffer()));
-      return { file, start: cue.start, end: cue.end, query: cue.query, source: photo.title };
-    } catch {
-      return undefined;
+  const pictures: Picture[] = [];
+  for (const [index, cue] of timeCues(cues, words, duration).entries()) {
+    const { start, end, query } = cue;
+    if (cue.assetId) {
+      const image = uploads.find(({ id }) => cue.assetId === id);
+      if (image) pictures.push({ file: image.file, source: "Upload", contain: true, query: image.name, start, end });
+      continue;
     }
-  })());
-  const pictures = results.filter((picture): picture is Picture => Boolean(picture));
-  for (const picture of pictures) console.log(`Picture "${picture.query}" at ${picture.start.toFixed(2)}s: ${picture.source} (Wikimedia).`);
-  if (cues.length && !pictures.length) console.warn("No pictures could be found for the requested moments.");
+    try {
+      const photo = await findPhoto(query, used);
+      if (!photo) continue;
+      const file = `picture-${index}.png`;
+      await downloadPicture(photo.url, file, workspace, { "user-agent": userAgent });
+      used.add(photo.title);
+      pictures.push({ file, start, end, query, source: photo.title });
+    } catch {
+      // A missing photo leaves this beat on the speaker.
+    }
+  }
+  for (const picture of pictures) console.log(`Picture at ${picture.start.toFixed(2)}s: ${picture.source}.`);
   return pictures;
 }
 
@@ -134,14 +182,15 @@ export function pictureClips(pictures: Picture[], width: number, height: number,
     const room = roomBottom - area.top;
     const maxWidth = (area.right - area.left) * 0.7;
     const cardHeight = Math.min(room, maxWidth * 0.75);
+    const treatment = picture.contain ? " contain" : "";
     const timing = `data-start="${picture.start.toFixed(3)}" data-duration="${(picture.end - picture.start).toFixed(3)}" data-track-index="3"`;
     if (cardHeight >= height * 0.2) {
       const cardWidth = Math.round(Math.min(maxWidth, cardHeight * 1.33));
       const left = Math.round((area.left + area.right - cardWidth) / 2);
       const top = Math.round(roomBottom - cardHeight);
-      return `<div id="picture-${index}" class="clip picture card" ${timing} style="left:${left}px;top:${top}px;width:${cardWidth}px;height:${Math.round(cardHeight)}px"><img src="${picture.file}" alt=""></div>`;
+      return `<div id="picture-${index}" class="clip picture card${treatment}" ${timing} style="left:${left}px;top:${top}px;width:${cardWidth}px;height:${Math.round(cardHeight)}px"><img src="${picture.file}" alt=""></div>`;
     }
-    return `<div id="picture-${index}" class="clip picture full" ${timing}><img src="${picture.file}" alt=""></div>`;
+    return `<div id="picture-${index}" class="clip picture full${treatment}" ${timing}><img src="${picture.file}" alt=""></div>`;
   }).join("");
 }
 
@@ -151,7 +200,9 @@ export function pictureStyles(width: number) {
   return `.picture{position:absolute;z-index:1;overflow:hidden}
 .picture img{width:100%;height:100%;object-fit:cover;display:block;transform-origin:50% 45%}
 .picture.card{border-radius:${radius}px;border:${border}px solid #fff;box-shadow:0 ${Math.round(width * 0.02)}px ${Math.round(width * 0.05)}px #0008;background:#111}
-.picture.full{inset:0}`;
+.picture.full{inset:0}
+.picture.contain img{object-fit:contain}
+.picture.full.contain{background:#111}`;
 }
 
 /** GSAP for the pictures: pop in on the word, slow push-in while shown, quick exit. */
@@ -167,5 +218,5 @@ export const pictureTimeline = `
       tl.fromTo(picture, {opacity:0}, {opacity:1, duration:0.15, immediateRender:false}, start);
       tl.to(picture, {opacity:0, duration:0.15}, end - 0.15);
     }
-    tl.fromTo(image, {scale:1}, {scale:1.1, duration:end - start, ease:"none", immediateRender:false}, start);
+    if (!picture.classList.contains("contain")) tl.fromTo(image, {scale:1}, {scale:1.1, duration:end - start, ease:"none", immediateRender:false}, start);
   }`;

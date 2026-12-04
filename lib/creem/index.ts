@@ -6,7 +6,7 @@ import { store } from "@/lib/projects/store";
 import type { CheckoutSource, CreditCheckout, User } from "@/types";
 import { creditPacks, describePack, findPack, packExternalId, type CreditPack, type CreditPackId } from "./catalog";
 import {
-  checkoutEntity, CreemApiError, creemMode, creemRequest, productList, referenceId, refundEntity, type CreemCheckout,
+  checkoutEntity, CreemApiError, creemMode, creemRequest, matchesCreemMode, productList, referenceId, refundEntity, type CreemCheckout,
 } from "./client";
 import { estimateCost, getCreditBalance, grantCredits, listCreditTransactions, revokeCredits } from "./credits";
 import { grantStyleLicense, revokeStyleLicense } from "./styles";
@@ -133,7 +133,7 @@ export async function createCheckout(user: User, input: { packId: CreditPackId; 
     kind: "credits", productId: await resolveProductId(pack), credits: pack.credits, packId: pack.id, source,
     discountCode: input.discountCode, metadata: { pack_id: pack.id, credits: pack.credits },
   });
-  return { mode: "test" as const, requestId, checkoutUrl, pack: describePack(pack) };
+  return { mode: creemMode() as "test" | "live", requestId, checkoutUrl, pack: describePack(pack) };
 }
 
 /**
@@ -146,7 +146,7 @@ async function fulfill(requestId: string, checkout: CreemCheckout) {
   // The status flip runs in a transaction, so only one caller ever grants the credits or the license.
   const paid = await store().updateCheckout(requestId, (record) => {
     if (record.status !== "pending") return undefined;
-    if (checkout.request_id !== record.requestId || checkout.mode === "prod") return undefined;
+    if (checkout.request_id !== record.requestId || !matchesCreemMode(checkout.mode)) return undefined;
     if (record.checkoutId && checkout.id !== record.checkoutId) return undefined;
     if (checkout.status !== "completed" || checkout.order?.status !== "paid") return undefined;
     if (referenceId(checkout.product) !== record.productId) return undefined;
@@ -190,7 +190,7 @@ async function ownedCheckout(user: User, requestId: string) {
  */
 export async function getCheckoutStatus(user: User, requestId: string) {
   let record = await ownedCheckout(user, requestId);
-  if (record.status === "pending" && record.checkoutId && creemMode() === "test") {
+  if (record.status === "pending" && record.checkoutId && creemMode() !== "mock") {
     try {
       const checkout = await creemRequest("/v1/checkouts", checkoutEntity, { query: { checkout_id: record.checkoutId } });
       if (await fulfill(requestId, checkout)) record = await ownedCheckout(user, requestId);
@@ -233,7 +233,7 @@ function verifySignature(raw: string, headers: Headers, secret: string) {
 
 async function applyRefund(refund: z.infer<typeof refundEntity>) {
   const checkouts = store();
-  if (refund.mode === "prod" || (refund.status && refund.status !== "succeeded")) return;
+  if (!matchesCreemMode(refund.mode) || (refund.status && refund.status !== "succeeded")) return;
   const checkoutId = typeof refund.checkout === "string" ? refund.checkout : refund.checkout?.id;
   const requestId = typeof refund.checkout === "object" ? refund.checkout?.request_id : undefined;
   const orderId = referenceId(refund.order);
@@ -268,7 +268,7 @@ async function applyRefund(refund: z.infer<typeof refundEntity>) {
 
 export async function handleCreemWebhook(request: Request) {
   const secret = process.env.CREEM_WEBHOOK_SECRET;
-  if (!secret || creemMode() !== "test") throw new AppError(503, "Creem test webhooks are not configured.");
+  if (!secret || creemMode() === "mock") throw new AppError(503, "Creem webhooks are not configured.");
   const raw = await request.text();
   if (!verifySignature(raw, request.headers, secret)) throw new AppError(401, "Invalid Creem signature.");
   let payload: unknown;

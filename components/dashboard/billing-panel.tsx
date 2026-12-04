@@ -21,7 +21,7 @@ export interface CreditPackView {
 }
 
 export interface Billing {
-  mode: "mock" | "test";
+  mode: "mock" | "test" | "live";
   credits: number;
   /** "creem" when the balance lives in the Creem customer-credits wallet. */
   balanceSource?: "creem" | "local";
@@ -98,10 +98,10 @@ export function BillingPanel({ billing, onRefresh }: { billing: Billing; onRefre
     setPending(true);
     setError("");
     try {
-      const result = await api<{ mode: "mock" } | { mode: "test"; checkoutUrl: string }>(
+      const result = await api<{ mode: "mock" } | { mode: "test" | "live"; checkoutUrl: string }>(
         "/api/billing/checkout", json({ packId, discountCode: form.get("discountCode") || undefined }),
       );
-      if (result.mode === "test") {
+      if (result.mode !== "mock") {
         window.location.assign(result.checkoutUrl);
         return;
       }
@@ -185,16 +185,17 @@ export function BillingPanel({ billing, onRefresh }: { billing: Billing; onRefre
           })}
         </fieldset>
         <div className="billing-actions">
-          {billing.mode === "test" && <label className="discount-field">Discount code
+          {billing.mode !== "mock" && <label className="discount-field">Discount code
             <input name="discountCode" maxLength={40} placeholder="e.g. ARCTIC25" autoComplete="off" />
           </label>}
           <Button disabled={pending || !selected} className="billing-buy">
             {pending ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> : <CreditCard size={16} aria-hidden="true" />}
-            {billing.mode === "test" ? `Buy ${selected?.name ?? "pack"} with Creem` : `Add ${selected?.name ?? "pack"} (demo)`}
+            {billing.mode !== "mock" ? `Buy ${selected?.name ?? "pack"} with Creem` : `Add ${selected?.name ?? "pack"} (demo)`}
           </Button>
         </div>
         {billing.mode === "mock" && <small className="billing-note"><Info size={14} aria-hidden="true" /> Demo mode: no Creem key is set, so packs are added without payment.</small>}
         {billing.mode === "test" && <small className="billing-note"><Info size={14} aria-hidden="true" /> Creem test mode: pay with card 4111 1111 1111 1111 with any future date and CVC.</small>}
+        {billing.mode === "live" && <small className="billing-note"><Info size={14} aria-hidden="true" /> Secure checkout by Creem. Credits arrive as soon as the payment goes through.</small>}
       </form>
 
       <div className="ledger-block">

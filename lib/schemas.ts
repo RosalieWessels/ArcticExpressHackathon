@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { creditPackIds } from "@/lib/creem/catalog";
-import { jobStatuses, roastHeats, trendIntervals, trendSources } from "@/types";
+import { jobStatuses, trendIntervals, trendSources } from "@/types";
 import { captionColor, captionOptions, graphicLayerKinds, graphicLimits, graphicMotions, maxBrollClips, maxCutaways, maxPictures, maxPunches, maxStyleReferences, openingMotions } from "@/worker/caption-plan";
 
 export const id = z.string().trim().min(1).max(120);
@@ -50,14 +50,19 @@ export const researchContext = z.object({
   })).max(10),
   provider: z.enum(["mock", "keenable"]),
 });
-export const uploadInput = z.object({
+const videoContentTypes = ["video/mp4", "video/webm", "video/quicktime"] as const;
+const imageContentTypes = ["image/jpeg", "image/png", "image/webp"] as const;
+const uploadFields = {
   projectId: id,
   filename: z.string().trim().min(1).max(200),
-  contentType: z.enum(["video/mp4", "video/webm", "video/quicktime"]),
-  kind: z.enum(["footage", "reference"]),
-  /** Footage only; ignored for references. */
+};
+export const uploadInput = z.object({
+  ...uploadFields,
+  contentType: z.enum([...videoContentTypes, ...imageContentTypes]),
+  kind: z.enum(["footage", "reference", "image"]),
+  /** Footage only. */
   role: footageRole.optional(),
-});
+}).refine(({ kind, contentType }) => (kind === "image") === contentType.startsWith("image/"), "The file type must match the media category.");
 export const referenceLinkHosts = ["instagram.com", "tiktok.com", "youtube.com", "youtu.be"] as const;
 export const referenceLinkInput = z.object({
   projectId: id,
@@ -67,7 +72,7 @@ export const referenceLinkInput = z.object({
   }, "Paste an Instagram, TikTok or YouTube link."),
 });
 export const libraryLinkInput = referenceLinkInput.omit({ projectId: true });
-export const libraryUploadInput = uploadInput.pick({ filename: true, contentType: true });
+export const libraryUploadInput = z.object({ filename: uploadFields.filename, contentType: z.enum(videoContentTypes) });
 export const editInput = z.object({
   projectId: id,
   instructions: z.string().trim().min(1).max(4000),
@@ -76,6 +81,13 @@ export const editInput = z.object({
   maxCredits: z.number().int().positive().optional(),
   revisionOf: id.optional(),
   sourceAssetId: id.optional(),
+  /** Ready footage on the Studio timeline, in playback order. */
+  timeline: z.object({
+    clipAssetIds: z.array(id).min(1).max(50),
+    brollAssetIds: z.array(id).max(maxBrollClips),
+  }).refine(({ clipAssetIds, brollAssetIds }) => (
+    new Set([...clipAssetIds, ...brollAssetIds]).size === clipAssetIds.length + brollAssetIds.length
+  ), "Each video can appear only once in the input timeline.").optional(),
   /** Clips the studio shows as B-roll. Joined with the clips whose saved role is B-roll. */
   brollAssetIds: z.array(id).max(50).optional(),
   /** Add the creator's saved style references to this edit. Defaults to true. */
@@ -160,11 +172,9 @@ export const analyzeInput = z.object({
     .describe("Ready footage or reference assets from get_project, and saved style references from list_style_library"),
 });
 
-export const roastInput = z.object({
-  assetId: id.describe("The video to roast: a completed job ID (a version's video has its job's ID), or a footage, "
+export const suggestionsInput = z.object({
+  assetId: id.describe("The video to get suggestions for: a completed job ID (a version's video has its job's ID), or a footage, "
     + "reference or style library asset ID"),
-  heat: z.enum(roastHeats).default("medium")
-    .describe("mild: supportive coach. medium: honest friend. extra-crispy: comedy roast"),
 });
 
 const graphicWord = z.number().int().min(0).max(graphicLimits.word);
@@ -224,7 +234,9 @@ export const jobEventInput = z.object({
         wordsPerLine: z.number().int().min(1).max(3),
         openingLabel: z.string().max(36),
         openingMotion: z.enum(openingMotions).optional(),
-        pictures: z.array(z.object({ word: z.string().max(60), query: z.string().max(100) })).max(maxPictures),
+        pictures: z.array(z.object({
+          word: z.string().max(60), query: z.string().max(100), assetId: id.optional(), at: seconds.optional(),
+        })).max(maxPictures),
         graphics: z.array(graphicCue).max(graphicLimits.cues).optional(),
         punches: z.array(graphicWord).max(maxPunches).optional(),
         cutaways: z.array(z.object({
@@ -233,7 +245,15 @@ export const jobEventInput = z.object({
       }),
       referencesAnalyzed: z.number().int().min(0).max(maxStyleReferences),
       referencesRequested: z.number().int().min(0).max(maxStyleReferences),
-      broll: z.object({ sent: z.number().int().min(0).max(maxBrollClips), used: z.number().int().min(0).max(maxCutaways) }).optional(),
+      broll: z.object({
+        sent: z.number().int().min(0).max(maxBrollClips),
+        used: z.number().int().min(0).max(maxCutaways),
+        cutaways: z.array(z.object({
+          clip: z.string().min(1).max(200),
+          start: seconds,
+          end: seconds,
+        }).refine(({ start, end }) => end > start)).max(maxCutaways).optional(),
+      }).optional(),
     }).refine(({ referencesAnalyzed, referencesRequested }) => referencesAnalyzed <= referencesRequested).optional(),
     // Checked on its own with measuredVideoInput, so a bad measurement is dropped instead of rejecting the completed edit.
     analysis: z.unknown().optional(),

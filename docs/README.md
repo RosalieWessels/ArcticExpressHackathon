@@ -24,6 +24,10 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 
 | Date | Doc | Area |
 | --- | --- | --- |
+| 2026-12-04 | [Use images and logos in Studio edits](2026-12-04-studio-image-overlays.md) | Studio Media, uploads, Boat overlays |
+| 2026-12-04 | [Show B-roll where the edit uses it](2026-12-04-studio-broll-track.md) | Studio Media, timed cutaways, Boat planning |
+| 2026-12-04 | [Start Studio edits from the source timeline](2026-12-04-studio-timeline-edits.md) | Studio timeline, jobs, Boat multi-clip intake |
+| 2026-12-04 | [Claude Code editing and a preloaded Boat runtime](2026-12-04-boat-claude-code.md) | Boat provisioning, edit planning, render setup |
 | 2026-12-03 | [Atelier README and Main Track overview](2026-12-03-atelier-readme.md) | Repository overview, sponsors, team ownership |
 | 2026-12-03 | [Creem payments: credit packs and agent payments](2026-12-03-creem-payments.md) | Creem, billing, MCP |
 | 2026-12-03 | [Creem wallet and style marketplace with revenue splits](2026-12-03-creem-wallet-and-style-marketplace.md) | Creem credits, splits, licenses, MCP, dashboard |
@@ -70,4 +74,7 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-03 | [Start Studio edits on click](2026-12-03-manual-studio-edits.md) | Studio, uploads, jobs |
 | 2026-12-04 | [Rename, duplicate and delete projects](2026-12-04-project-actions.md) | Projects API, Projects page, dashboard grid |
 | 2026-12-04 | [Studio laid out like Instagram Edits, in the Atelier theme](2026-12-04-edits-style-studio.md) | Studio |
+| 2026-12-04 | [Creem live payments: real customers can buy credit packs and styles](2026-12-04-creem-live-payments.md) | `lib/creem`, billing UI, starting credits |
+| 2026-12-04 | [Suggestions replace Roast mode: real measurements, pluggable checks, fixes you can apply](2026-12-04-suggestions.md) | `lib/suggestions`, suggestions route, MCP, studio Suggestions tool |
+| 2026-12-04 | [Studio tool bar: remove the Revise and Versions tools](2026-12-04-studio-toolbar-trim.md) | Studio |
 | 2026-12-04 | [Selling a style: sample reel, fixed share, payout before sales](2026-12-04-style-seller-flow.md) | Style marketplace, Creem, Creative profiles |

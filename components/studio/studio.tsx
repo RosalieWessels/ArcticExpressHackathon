@@ -7,20 +7,21 @@ import { api, json, mediaUrl, message } from "@/components/api";
 import { ClipPicker } from "@/components/content/clip-picker";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { maxBrollClips, maxOverlayImageBytes } from "@/worker/caption-plan";
 import { DirectionPanel, type DirectionInput } from "./direction-panel";
-import { captureThumbnail, loadClipMeta, putWithProgress, roleOf, saveClipMeta, videoContentType, type ClipMeta, type Role } from "./media";
+import { captureImageThumbnail, captureThumbnail, imageContentType, loadClipMeta, putWithProgress, roleOf, saveClipMeta, videoContentType, type ClipMeta, type Role } from "./media";
 import { MediaBin, type PendingUpload } from "./media-bin";
 import { takePrefill, type StudioPrefill } from "./prefill";
 import { isActive, Monitor } from "./monitor";
 import { PlaybackBar, usePlaybackUrl, usePlayer } from "./player";
-import { RoastPanel } from "./roast-panel";
+import { SuggestionsPanel } from "./suggestions-panel";
 import { Timeline, type TimelineClip, type TimelineLayer, type TimelineMarker } from "./timeline";
 import { ToolSheet } from "./tool-sheet";
 import { Toolbar, toolTitles, type ToolId } from "./toolbar";
 import { AudioTool, CaptionsTool } from "./tools";
 import { TopBar } from "./top-bar";
-import { versionNumber, VersionsPanel } from "./versions";
-import type { CreativeProfile, JobRecord, Project, Roast, VideoAsset } from "@/types";
+import { versionNumber } from "./versions";
+import type { CreativeProfile, EditTimeline, JobRecord, Project, SuggestionReport, VideoAsset } from "@/types";
 
 type ProjectData = { project: Project; assets: VideoAsset[]; jobs: JobRecord[] };
 
@@ -33,9 +34,8 @@ const words = (value: string) => value.replace(/-/g, " ").replace(/^./, (first) 
  * row of tools whose panels open in a sheet. It talks only to the app's API, so it works the same with the mock editor
  * and with Firebase + Boat.
  */
-export function Studio({ projectId, singleClipEdits, maxUploadBytes }: {
+export function Studio({ projectId, maxUploadBytes }: {
   projectId: string;
-  singleClipEdits: boolean;
   maxUploadBytes: number;
 }) {
   const [data, setData] = useState<ProjectData>();
@@ -47,9 +47,9 @@ export function Studio({ projectId, singleClipEdits, maxUploadBytes }: {
   const [meta, setMeta] = useState<Record<string, ClipMeta>>({});
   const [uploads, setUploads] = useState<PendingUpload[]>([]);
   const [selectedId, setSelectedId] = useState<string>();
-  const [chosenClipId, setChosenClipId] = useState<string>();
   const [revisionOf, setRevisionOf] = useState<string>();
-  const [submitting, setSubmitting] = useState(false);
+  const [submission, setSubmission] = useState<EditTimeline>();
+  const submittingRef = useRef(false);
   const [libraryCount, setLibraryCount] = useState(0);
   const [useStyleLibrary, setUseStyleLibrary] = useState(true);
   const [prompt, setPrompt] = useState("");
@@ -59,12 +59,15 @@ export function Studio({ projectId, singleClipEdits, maxUploadBytes }: {
   const [tool, setTool] = useState<ToolId>();
   const toolChosen = useRef(false);
   const [trackId, setTrackId] = useState<string>();
+  const [sourceTime, setSourceTime] = useState(0);
   const projectPath = `/api/projects/${encodeURIComponent(projectId)}`;
-  const hasActive = data?.jobs.some(isActive) ?? false;
+  const activeJob = data?.jobs.find(isActive);
+  const hasActive = Boolean(activeJob);
+  const editLocked = Boolean(submission || activeJob);
   const hasImports = data?.assets.some((asset) => asset.sourceUrl && !asset.ready && !asset.error) ?? false;
   const metaRef = useRef(meta);
   const player = usePlayer();
-  const [roasts, setRoasts] = useState<Record<string, Roast>>({});
+  const [reports, setReports] = useState<Record<string, SuggestionReport>>({});
 
   function refreshProject() {
     setRefreshKey(++refreshSequence.current);
@@ -126,14 +129,14 @@ export function Studio({ projectId, singleClipEdits, maxUploadBytes }: {
 
   // Select the newest version by default.
   useEffect(() => {
-    if (!selectedId && data?.jobs.length) setSelectedId(data.jobs[0].id);
-  }, [data, selectedId]);
+    if (!selectedId && data?.jobs.length) setSelectedId(activeJob?.id ?? data.jobs[0].id);
+  }, [activeJob, data, selectedId]);
 
   // The first tool to open: Media until there is footage, then AI edit until there is a version, then none.
   useEffect(() => {
     if (!data || toolChosen.current) return;
     toolChosen.current = true;
-    const hasClips = data.assets.some((asset) => asset.ready && asset.kind === "footage");
+    const hasClips = data.assets.some((asset) => asset.ready && asset.kind === "footage" && roleOf(asset, metaRef.current) === "clip");
     setTool(!hasClips ? "media" : !data.jobs.length ? "ai" : undefined);
   }, [data]);
 
@@ -149,7 +152,7 @@ export function Studio({ projectId, singleClipEdits, maxUploadBytes }: {
     return () => window.removeEventListener("keydown", close);
   }, [tool, picking]);
 
-  const selected = data?.jobs.find((job) => job.id === selectedId);
+  const selected = activeJob ?? data?.jobs.find((job) => job.id === selectedId);
   const selectedNumber = selected && data ? versionNumber(data.jobs, selected) : undefined;
   const result = selected?.event.status === "completed" ? selected.event.result : undefined;
   const completedId = result ? selected?.id : undefined;
@@ -158,37 +161,44 @@ export function Studio({ projectId, singleClipEdits, maxUploadBytes }: {
   const { reset } = player;
 
   // A different version: start the playhead over.
-  useEffect(() => reset(), [selectedId, reset]);
+  useEffect(() => reset(), [selected?.id, reset]);
 
   const footage = (data?.assets ?? [])
     .filter((asset) => asset.ready && asset.kind === "footage")
     .sort((first, second) => (second.createdAt ?? "").localeCompare(first.createdAt ?? ""));
-  const retryClip = selected?.event.status === "failed" && !revisionOf
-    ? footage.find((asset) => asset.id === selected.sourceAssetId)
-    : undefined;
-  const originalClipId = data?.jobs.find((job) => job.id === revisionOf)?.sourceAssetId;
-  const sourceClip = singleClipEdits
-    ? footage.find((asset) => asset.id === chosenClipId)
-      ?? retryClip
-      ?? footage.find((asset) => asset.id === originalClipId)
-      ?? footage.find((asset) => roleOf(asset, meta) !== "broll")
-      ?? footage[0]
-    : retryClip;
+  const orderedFootage = [...footage].reverse();
+  const mainClips = orderedFootage.filter((asset) => roleOf(asset, meta) !== "broll");
+  const draftTimeline: EditTimeline = {
+    clipAssetIds: mainClips.map(({ id }) => id),
+    brollAssetIds: orderedFootage.filter((asset) => roleOf(asset, meta) === "broll").map(({ id }) => id),
+  };
+  function timelineFor(version?: JobRecord): EditTimeline {
+    if (version?.timeline) return version.timeline;
+    const source = version?.sourceAssetId;
+    return source ? {
+      clipAssetIds: [source],
+      brollAssetIds: draftTimeline.brollAssetIds.filter((id) => id !== source),
+    } : draftTimeline;
+  }
+  const retry = selected?.event.status === "failed" ? selected : undefined;
+  const editTimeline = timelineFor(revisionOf ? data?.jobs.find((job) => job.id === revisionOf) : retry);
   const patchUpload = (key: string, patch: Partial<PendingUpload>) =>
     setUploads((current) => current.map((upload) => (upload.key === key ? { ...upload, ...patch } : upload)));
 
   async function uploadOne(file: File, role: Role, key = crypto.randomUUID()) {
-    const type = videoContentType(file);
+    const isImage = role === "image";
+    const type = isImage ? imageContentType(file) : videoContentType(file);
+    const limit = isImage ? maxOverlayImageBytes : maxUploadBytes;
     const base: PendingUpload = { key, name: file.name, role, progress: 0, status: "uploading", file };
     setUploads((current) => [...current.filter((upload) => upload.key !== key), base]);
-    if (!type) return patchUpload(key, { status: "failed", error: "Use MP4, MOV or WebM." });
-    if (file.size > maxUploadBytes) return patchUpload(key, { status: "failed", error: `Larger than ${Math.round(maxUploadBytes / 1024 ** 2)} MB.` });
+    if (!type) return patchUpload(key, { status: "failed", error: isImage ? "Use JPEG, PNG or WebP." : "Use MP4, MOV or WebM." });
+    if (file.size > limit) return patchUpload(key, { status: "failed", error: `Larger than ${Math.round(limit / 1024 ** 2)} MiB.` });
 
-    const preview = captureThumbnail(file);
+    const preview = isImage ? captureImageThumbnail(file) : captureThumbnail(file);
     try {
       const ticket = await api<{ asset: VideoAsset; uploadUrl: string; headers: Record<string, string> }>("/api/uploads", json({
         projectId, filename: file.name, contentType: type,
-        ...(role === "reference" ? { kind: "reference" } : { kind: "footage", role }),
+        ...(role === "image" || role === "reference" ? { kind: role } : { kind: "footage", role }),
       }));
       await putWithProgress(mediaUrl(ticket.uploadUrl), ticket.headers, file, (progress) => patchUpload(key, { progress }));
       patchUpload(key, { status: "processing", progress: 1 });
@@ -248,29 +258,22 @@ export function Studio({ projectId, singleClipEdits, maxUploadBytes }: {
     }
   }
 
-  /** Starts an edit, or a revision of `revisionOf` (the panel's choice, or a version the roast is fixing). */
+  /** Starts an edit, or a revision of `revisionOf` (the panel's choice, or a version the suggestions are fixing). */
   async function startEdit(input: DirectionInput, revise = revisionOf) {
-    if (!data) return false;
-    setSubmitting(true);
+    if (!data || submittingRef.current || activeJob) return false;
+    const timeline = revise ? timelineFor(data.jobs.find((job) => job.id === revise)) : editTimeline;
+    submittingRef.current = true;
+    player.ref.current?.pause();
+    setSubmission(timeline);
     setError("");
     try {
-      const brollAssets = footage.filter((asset) => roleOf(asset, meta) === "broll");
-      const broll = brollAssets.map((asset) => asset.filename);
-      // A role chosen in this browser before roles were saved on the server: save it now, for the library too.
-      for (const asset of brollAssets) if (asset.role !== "broll") moveClip(asset.id, "broll");
-      const clips = footage.filter((asset) => roleOf(asset, meta) !== "broll").map((asset) => asset.filename);
-      // The API has no B-roll field yet, so the roles travel in the brief.
-      const roles = !sourceClip && broll.length
-        ? `\n\nMain clips: ${clips.join(", ") || "none"}. B-roll: ${broll.join(", ")}. Use the B-roll as cutaways over the main clips.`
-        : "";
       const job = await api<JobRecord>("/api/jobs", json({
         projectId,
-        instructions: `${input.prompt.trim()}${roles}`.slice(0, 4000),
+        instructions: input.prompt.trim(),
         script: input.script,
         researchContext: input.researchContext,
         revisionOf: revise,
-        sourceAssetId: sourceClip?.id,
-        brollAssetIds: brollAssets.filter((asset) => asset.id !== sourceClip?.id).map((asset) => asset.id),
+        timeline,
         useStyleLibrary,
       }));
       setData((current) => current && { ...current, jobs: [job, ...current.jobs.filter((entry) => entry.id !== job.id)] });
@@ -285,24 +288,25 @@ export function Studio({ projectId, singleClipEdits, maxUploadBytes }: {
       setError(message(failure));
       return false;
     } finally {
-      setSubmitting(false);
+      submittingRef.current = false;
+      setSubmission(undefined);
     }
   }
 
   function openTool(next: ToolId) {
+    // AI edit opened from the toolbar revises the selected finished version; its Cancel starts a fresh edit instead.
+    if (next === "ai" && tool !== "ai" && completedId && !revisionOf) setRevisionOf(completedId);
     setTool((current) => (current === next ? undefined : next));
   }
 
   function selectVersion(jobId: string) {
-    setSelectedId(jobId);
-    setChosenClipId(undefined);
+    if (!editLocked) setSelectedId(jobId);
   }
 
   /** Revise the selected version: AI edit opens with the description focused. */
   function revise(instruction?: string) {
     if (!completedId) return;
     setRevisionOf(completedId);
-    setChosenClipId(undefined);
     if (instruction) {
       const current = prompt.trim();
       setPrompt((current ? `${current.replace(/[.]?$/, ".")} ${instruction}.` : `${instruction}.`).slice(0, 3500));
@@ -311,35 +315,43 @@ export function Studio({ projectId, singleClipEdits, maxUploadBytes }: {
     setTimeout(() => document.getElementById("studio-prompt")?.focus(), 60);
   }
 
-  const hasFootage = footage.length > 0;
+  const hasFootage = editTimeline.clipAssetIds.length > 0;
   const busyUploads = uploads.some((upload) => upload.status !== "failed");
   const revisingNumber = revisionOf && data ? data.jobs.length - data.jobs.findIndex((job) => job.id === revisionOf) : undefined;
-  const blockedReason = !hasFootage ? "Add at least one clip first."
+  const blockedReason = !hasFootage ? "Add a talking-head clip first."
     : busyUploads ? "Wait for the uploads to finish."
     : hasImports || addingReference ? "Wait for the project reference to finish importing."
+    : editTimeline.brollAssetIds.length > maxBrollClips ? `Use up to ${maxBrollClips} B-roll clips in an edit.`
     : undefined;
 
-  // The timeline: source clips before a version exists, and the selected version's layers after.
+  // The AI tool shows the source timeline. The playback timeline shows the selected version's layers.
   const clipSeconds = (asset: VideoAsset) => meta[asset.id]?.duration ?? asset.durationSeconds ?? unknownClipSeconds;
-  const timelineClips: TimelineClip[] = [...footage].reverse().map((asset) => ({
-    id: asset.id,
-    label: asset.filename,
-    duration: meta[asset.id]?.duration ?? asset.durationSeconds,
-    thumb: meta[asset.id]?.thumb,
-    kind: roleOf(asset, meta) === "broll" ? "broll" : "clip",
-  }));
-  const mainClips = footage.filter((asset) => roleOf(asset, meta) !== "broll");
-  const sourceSeconds = (mainClips.length ? mainClips : footage).reduce((total, asset) => total + clipSeconds(asset), 0);
+  const sourceTimeline = submission ?? (activeJob ? timelineFor(activeJob) : editTimeline);
+  const assetsById = new Map(footage.map((asset) => [asset.id, asset]));
+  const timelineClips = sourceTimeline.clipAssetIds.flatMap((id): TimelineClip[] => {
+    const asset = assetsById.get(id);
+    if (!asset) return [];
+    return [{
+      id: asset.id,
+      label: asset.filename,
+      duration: meta[asset.id]?.duration ?? asset.durationSeconds,
+      thumb: meta[asset.id]?.thumb,
+    }];
+  });
+  const showSource = editLocked || tool === "ai" || !result;
+  const sourceSeconds = sourceTimeline.clipAssetIds.reduce((total, id) => {
+    const asset = assetsById.get(id);
+    return total + (asset ? clipSeconds(asset) : unknownClipSeconds);
+  }, 0);
   const duration = result
     ? (Number.isFinite(player.state.duration) ? player.state.duration : result.durationSeconds)
     : sourceSeconds;
 
   const layers: TimelineLayer[] = [];
+  const cutaways = result?.captions?.broll?.cutaways ?? [];
   if (result && selected) {
     const plan = result.captions?.plan;
     if (plan) layers.push({ id: "captions", label: "Captions", detail: `${words(plan.captions)} · ${plan.treatment.replace(/-/g, " ")}` });
-    const cutaways = result.captions?.broll?.used;
-    if (cutaways) layers.push({ id: "broll", label: "B-roll", detail: `${cutaways} ${cutaways === 1 ? "cutaway" : "cutaways"}` });
     layers.push({ id: "audio", label: "Original audio" });
     for (const overlay of selected.plan?.overlays ?? []) {
       layers.push({ id: "text", label: overlay.text, detail: words(overlay.style), start: overlay.start, end: overlay.end });
@@ -350,14 +362,19 @@ export function Studio({ projectId, singleClipEdits, maxUploadBytes }: {
     }
   }
   const markers: TimelineMarker[] = result && selectedId
-    ? (roasts[selectedId]?.roasts ?? []).flatMap((line, index) => (
-      line.at === null ? [] : [{ id: `roast-${index}`, at: line.at, label: line.line }]
+    ? (reports[selectedId]?.suggestions ?? []).flatMap((item) => (
+      item.at === null ? [] : [{ id: `suggestion-${item.id}`, at: item.at, label: item.title }]
     ))
     : [];
 
   function selectTrack(id: string | undefined) {
     setTrackId(id);
     if (!id) return;
+    if (id.startsWith("cutaway-")) {
+      const cutaway = cutaways[Number(id.slice("cutaway-".length))];
+      if (cutaway) player.seek(cutaway.start);
+      return;
+    }
     if (id === "captions") setTool("captions");
     else if (id === "audio" || id === "music") setTool("audio");
     else if (id !== "text") setTool("media");
@@ -373,7 +390,8 @@ export function Studio({ projectId, singleClipEdits, maxUploadBytes }: {
       <TopBar
         title={data?.project.title}
         jobs={data?.jobs ?? []}
-        selectedId={selectedId}
+        selectedId={selected?.id}
+        locked={editLocked}
         onSelect={selectVersion}
         styleName={styleName}
         credits={billing?.credits}
@@ -403,6 +421,7 @@ export function Studio({ projectId, singleClipEdits, maxUploadBytes }: {
             <section aria-label="Preview" className="lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
               <Monitor
                 selected={selected}
+                submitting={Boolean(submission)}
                 version={selectedNumber}
                 hasFootage={hasFootage}
                 playback={playback}
@@ -412,7 +431,7 @@ export function Studio({ projectId, singleClipEdits, maxUploadBytes }: {
                 onTogglePlay={player.toggle}
               />
               <PlaybackBar
-                ready={ready}
+                ready={ready && !editLocked}
                 currentTime={player.state.currentTime}
                 duration={duration}
                 playing={player.state.playing}
@@ -423,19 +442,20 @@ export function Studio({ projectId, singleClipEdits, maxUploadBytes }: {
               />
             </section>
 
-            <div className="mt-auto border-t border-[var(--studio-line)] bg-[var(--studio-panel)] shadow-card lg:rounded-t-2xl lg:border-x">
+            <div inert={editLocked} className="mt-auto border-t border-[var(--studio-line)] bg-[var(--studio-panel)] shadow-card inert:opacity-60 lg:rounded-t-2xl lg:border-x">
               <Timeline
-                videoUrl={ready ? playback.url : undefined}
-                duration={duration}
-                currentTime={player.state.currentTime}
-                playing={player.state.playing}
-                onSeek={player.seek}
+                videoUrl={!showSource && ready ? playback.url : undefined}
+                duration={showSource ? sourceSeconds : duration}
+                currentTime={showSource ? sourceTime : player.state.currentTime}
+                playing={!showSource && player.state.playing}
+                onSeek={showSource ? setSourceTime : player.seek}
                 clips={timelineClips}
-                layers={layers}
-                markers={markers}
+                cutaways={showSource ? [] : cutaways}
+                layers={showSource ? [] : layers}
+                markers={showSource ? [] : markers}
                 onMarker={(marker) => {
                   player.seek(marker.at);
-                  setTool("roast");
+                  setTool("suggestions");
                 }}
                 muted={player.state.muted}
                 onToggleMute={() => player.setMuted(!player.state.muted)}
@@ -445,14 +465,14 @@ export function Studio({ projectId, singleClipEdits, maxUploadBytes }: {
               />
             </div>
             {/* On phones the tools stay at the bottom of the screen while the page scrolls. */}
-            <div className="sticky bottom-0 z-30 lg:static">
-              <Toolbar active={tool} onOpen={openTool} onRevise={() => revise()} canRevise={Boolean(completedId)} />
+            <div inert={editLocked} className="sticky bottom-0 z-30 inert:opacity-60 lg:static">
+              <Toolbar active={tool} onOpen={openTool} />
             </div>
           </div>
 
-          <ToolSheet title={tool ? toolTitles[tool] : undefined} open={Boolean(tool)} onClose={() => setTool(undefined)}>
+          <ToolSheet title={tool ? toolTitles[tool] : undefined} open={Boolean(tool) && !editLocked} onClose={() => setTool(undefined)}>
             <div hidden={tool !== "media"}>
-              <p className="-mt-1 mb-4 text-[0.8125rem] text-[var(--studio-muted)]">Footage, cutaways and style references.</p>
+              <p className="-mt-1 mb-4 text-[0.8125rem] text-[var(--studio-muted)]">Footage, cutaways, images and style references.</p>
               <MediaBin
                 assets={data.assets.filter((asset) => asset.kind !== "output" && (asset.ready || asset.sourceUrl))}
                 meta={meta}
@@ -476,33 +496,13 @@ export function Studio({ projectId, singleClipEdits, maxUploadBytes }: {
             </div>
 
             <div hidden={tool !== "ai"}>
-              {singleClipEdits && footage.length > 1 && (
-                <label className="mb-4 grid gap-1.5 text-sm font-semibold">
-                  Clip to edit
-                  <select
-                    value={sourceClip?.id ?? ""}
-                    onChange={(event) => setChosenClipId(event.target.value)}
-                    disabled={submitting}
-                    className="studio-field h-9 px-2.5 font-normal"
-                  >
-                    {footage.map((asset) => (
-                      <option key={asset.id} value={asset.id}>
-                        {asset.filename}{roleOf(asset, meta) === "broll" ? " (B-roll)" : ""}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {retryClip && (!singleClipEdits || footage.length === 1) && (
-                <p className="mb-4 truncate rounded-lg border border-[var(--studio-line)] bg-[var(--studio-raised)] px-3 py-2 text-[0.8125rem] text-[var(--studio-muted)]">Retrying {retryClip.filename}</p>
-              )}
               <DirectionPanel
                 revising={revisingNumber}
                 styleName={styleName}
                 credits={billing?.credits}
                 editCost={billing?.editCost}
                 blockedReason={blockedReason}
-                submitting={submitting}
+                submitting={editLocked}
                 prompt={prompt}
                 onPromptChange={setPrompt}
                 initial={prefill}
@@ -523,34 +523,30 @@ export function Studio({ projectId, singleClipEdits, maxUploadBytes }: {
                 volume={player.state.volume}
                 onMute={player.setMuted}
                 onVolume={player.setVolume}
-                roast={selectedId ? roasts[selectedId] : undefined}
+                report={selectedId ? reports[selectedId] : undefined}
                 job={result ? selected : undefined}
               />
             </div>
 
-            {/* Stays mounted while other tools are open, so a roast being written or read aloud keeps going. */}
-            <div hidden={tool !== "roast"}>
+            {/* Stays mounted while other tools are open, so suggestions being measured or read aloud keep going. */}
+            <div hidden={tool !== "suggestions"}>
               {selected && result ? (
-                <RoastPanel
+                <SuggestionsPanel
                   jobId={selected.id}
                   version={selectedNumber ?? 1}
                   editCost={billing?.editCost}
-                  roast={roasts[selected.id]}
-                  onRoast={(jobId, roast) => setRoasts((current) => ({ ...current, [jobId]: roast }))}
+                  report={reports[selected.id]}
+                  onReport={(jobId, report) => setReports((current) => ({ ...current, [jobId]: report }))}
                   onSeek={player.seek}
                   onFix={(instructions) => startEdit({ prompt: instructions }, selected.id)}
                   onCharged={loadBilling}
                 />
               ) : (
                 <div className="grid justify-items-center gap-2 py-8 text-center">
-                  <p className="text-[0.9375rem] font-semibold">Nothing to roast yet</p>
-                  <p className="max-w-[17rem] text-[0.8125rem] leading-relaxed text-[var(--studio-muted)]">Roast reviews a finished version, line by line, with a fix for each. Finish or choose a version first.</p>
+                  <p className="text-[0.9375rem] font-semibold">No suggestions yet</p>
+                  <p className="max-w-[17rem] text-[0.8125rem] leading-relaxed text-[var(--studio-muted)]">Suggestions review a finished version: what to fix, where, and how. Finish or choose a version first.</p>
                 </div>
               )}
-            </div>
-
-            <div hidden={tool !== "versions"}>
-              <VersionsPanel jobs={data.jobs} selectedId={selectedId} onSelect={selectVersion} />
             </div>
           </ToolSheet>
         </div>

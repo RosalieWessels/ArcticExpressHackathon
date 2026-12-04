@@ -31,11 +31,11 @@ Before this, the seller side didn't work for real creators:
     - `sampleAssetId` (sent only to the author)
     - `learned` (shot length, hook, captions and format, when the profile has a `StyleFingerprint`)
   - `createStyleCheckout` refreshes splits and returns 409 when the style isn't purchasable:
-    - **Creem test mode:** the split must be `active`. A pending email invite blocks sales until it's accepted.
+    - **Creem test or live mode:** the split must be `active`. A pending email invite blocks sales until it's accepted.
     - **Demo mode:** a configured payout is enough.
   - **Split status is sturdier**, because it now decides whether a style can be bought:
     - A failed Creem split lookup keeps the last good list and retries after 10 s. Before, it cleared the cache.
-    - If the list has never loaded, the seeded demo style with `CREEM_DEMO_AUTHOR_STORE_ID` is treated as active.
+    - If the list has never loaded, the seeded demo style with `CREEM_DEMO_AUTHOR_STORE_ID` is treated as active, in test mode only. Live mode has no demo split (see the Creem live payments doc), so there the demo style stays unbuyable.
 - **`lib/schemas.ts`:** `publishStyleInput` drops `sharePercent`, requires `sampleAssetId`, and requires a payout store ID or email.
 - **`app/api/styles/sell-options` (new):** returns `{ samples, accountEmail, sharePercent, currency }` for the sell form.
 - **`app/api/styles/[styleId]/publish`:** passes the sample reel along. The payout is no longer optional.
@@ -106,6 +106,15 @@ Before this, the seller side didn't work for real creators:
 - Let creators learn a style from their videos in the web app, so the "Learned from" block shows for web-made styles too.
 - The demo author sandbox store (`sto_IGGG2le27AweAijVBeMfU`) expires on 2026-12-10 unless claimed.
 - Cross-area: `components/marketplace/*`, the profiles page and `account.css` are in Christian's UI area. Restyle freely; the API contract is `GET /api/styles/sell-options` plus the publish body above.
+
+## Merge with Creem live payments (2026-12-04)
+
+Oljen's PR #37 added a `live` Creem mode while this branch was open. When merging `main` in:
+
+- The payout gate now requires an active split whenever a Creem key is set (`test` or `live`), not only in test mode. Without this, live mode would have fallen back to "a payout is configured" and could sell a style without a split.
+- The demo-style fallback for an unloaded split list only applies in test mode.
+- `createStyleCheckout` returns Creem's mode (`test` or `live`) from main, plus this branch's sample reel.
+- Not tested in live mode; there's no live key on this machine.
 
 ## Notes for the next agent
 
