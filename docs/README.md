@@ -70,3 +70,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-03 | [Start Studio edits on click](2026-12-03-manual-studio-edits.md) | Studio, uploads, jobs |
 | 2026-12-04 | [Rename, duplicate and delete projects](2026-12-04-project-actions.md) | Projects API, Projects page, dashboard grid |
 | 2026-12-04 | [Studio laid out like Instagram Edits, in the Atelier theme](2026-12-04-edits-style-studio.md) | Studio |
+| 2026-12-04 | [Selling a style: sample reel, fixed share, payout before sales](2026-12-04-style-seller-flow.md) | Style marketplace, Creem, Creative profiles |

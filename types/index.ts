@@ -197,6 +197,8 @@ export interface StyleListing {
   /** Percentage of each sale paid to the author by the Creem split (1–100). */
   sharePercent: number;
   payout: StylePayout | null;
+  /** The seller's own video buyers can watch before paying: a finished edit or an uploaded style library reel. */
+  sampleAssetId?: string;
   creemProductId?: string;
   splitId?: string;
   /** False while the split waits for an email invite, or when no payout is configured. */

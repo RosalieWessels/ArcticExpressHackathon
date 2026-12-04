@@ -22,11 +22,12 @@ export function walletEnabled() {
 }
 
 /**
- * The email used for a user's Creem customer. V0 users have no verified email, so the app uses a
- * stable placeholder per user ID. Use the account email once Firebase Auth is wired.
+ * The email used for a user's Creem customer: the account email when the caller knows it (Firebase
+ * sign-in), so the wallet shares the customer Creem checkout creates for the same email. The demo user
+ * has no email and gets a stable placeholder.
  */
-function walletEmail(userId: string) {
-  return `${userId}@example.com`;
+function walletEmail(userId: string, email?: string) {
+  return email?.trim().toLowerCase() || `${userId}@example.com`;
 }
 
 export function insufficient(needed: number, balance: number) {
@@ -53,19 +54,19 @@ async function creem<T>(call: () => Promise<T>): Promise<T> {
 const pending = new Map<string, Promise<{ customerId: string; accountId: string }>>();
 
 /** Finds or creates the user's Creem customer and `production` credit account, once per process. */
-async function walletFor(userId: string) {
+async function walletFor(userId: string, email?: string) {
   const known = await store().getWallet(userId);
   if (known) return known;
   let lookup = pending.get(userId);
   if (!lookup) {
-    lookup = linkWallet(userId).finally(() => pending.delete(userId));
+    lookup = linkWallet(userId, email).finally(() => pending.delete(userId));
     pending.set(userId, lookup);
   }
   return lookup;
 }
 
-async function linkWallet(userId: string) {
-  const email = walletEmail(userId);
+async function linkWallet(userId: string, accountEmail?: string) {
+  const email = walletEmail(userId, accountEmail);
   let customer: z.infer<typeof customerEntity>;
   try {
     customer = await creemRequest("/v1/customers", customerEntity, { query: { email } });
@@ -96,8 +97,9 @@ async function linkWallet(userId: string) {
   return wallet;
 }
 
-export async function walletBalance(userId: string): Promise<number> {
-  const { accountId } = await walletFor(userId);
+/** `email` is only used the first time, to link a new user to a Creem customer. */
+export async function walletBalance(userId: string, email?: string): Promise<number> {
+  const { accountId } = await walletFor(userId, email);
   const { balance } = await creem(() => creemRequest(`/v1/customer-credits/accounts/${accountId}/balance`, balanceEntity));
   return Number(balance);
 }
@@ -112,8 +114,8 @@ export async function walletCredit(userId: string, amount: number, reference: st
 }
 
 /** Removes credits and returns the Creem transaction ID. Throws AppError 402 when the balance is too low. */
-export async function walletDebit(userId: string, amount: number, reference: string, idempotencyKey: string): Promise<string> {
-  const { accountId } = await walletFor(userId);
+export async function walletDebit(userId: string, amount: number, reference: string, idempotencyKey: string, email?: string): Promise<string> {
+  const { accountId } = await walletFor(userId, email);
   try {
     const transaction = await creemRequest(`/v1/customer-credits/accounts/${accountId}/debit`, transactionEntity, {
       method: "POST", body: { amount: String(amount), reference, idempotency_key: idempotencyKey },

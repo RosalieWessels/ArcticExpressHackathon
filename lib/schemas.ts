@@ -260,9 +260,12 @@ export const checkoutInput = z.object({
 });
 const optionalText = (schema: z.ZodType<string>) =>
   z.preprocess((value) => typeof value === "string" && !value.trim() ? undefined : value, schema.optional());
+/** Atelier sets the author share (70%), so a seller only picks the price, a sample reel and where to be paid. */
 export const publishStyleInput = z.object({
   price: z.number().int().min(100).max(100000),
-  sharePercent: z.number().int().min(1).max(100),
+  sampleAssetId: z.string({ error: "Pick a sample reel from your own videos." }).trim().min(1, "Pick a sample reel from your own videos.").max(120),
   payoutStoreId: optionalText(z.string().trim().regex(/^sto_[A-Za-z0-9]+$/, "Creem store IDs look like sto_…")),
   payoutEmail: optionalText(z.email("Enter a valid payout email.")),
-}).refine((input) => !(input.payoutStoreId && input.payoutEmail), { message: "Choose a payout store ID or an email, not both." });
+})
+  .refine((input) => !(input.payoutStoreId && input.payoutEmail), { message: "Choose a payout store ID or an email, not both." })
+  .refine((input) => input.payoutStoreId || input.payoutEmail, { message: "Add a payout email so Creem can pay your share." });
