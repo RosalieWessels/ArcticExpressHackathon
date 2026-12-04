@@ -1,16 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { api } from "@/components/api";
 import { BillingPanel, type Billing } from "@/components/dashboard/billing-panel";
+import { ConnectClaude } from "@/components/dashboard/connect-claude";
 
 /**
  * Pay to start (lib/creem/paywall.ts): until a new account buys its first pack, every app page shows
  * the packs instead. Creem brings the buyer back to /account?checkout=…, where the panel below waits
  * for the payment and then lets the app through. Without REQUIRE_PURCHASE it renders the page directly.
+ * On /account the Claude connector setup stays under the packs, so a creator can connect Claude before
+ * buying (the server still refuses edits until the first purchase).
  */
 export function PaywallGate({ children }: { children: React.ReactNode }) {
   const [billing, setBilling] = useState<Billing | null>();
+  const onAccount = usePathname().startsWith("/account");
 
   const refresh = useCallback(async () => {
     try {
@@ -35,6 +40,7 @@ export function PaywallGate({ children }: { children: React.ReactNode }) {
         with Creem and come straight back here.
       </p>
       <BillingPanel billing={billing} onRefresh={refresh} />
+      {onAccount && <div id="connect-claude" className="mt-6"><ConnectClaude /></div>}
     </section>
   );
 }
