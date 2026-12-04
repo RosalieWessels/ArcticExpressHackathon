@@ -71,23 +71,39 @@ function imageTool<Input>(handler: (input: Input) => Promise<{ result: unknown; 
   };
 }
 
+/*
+ * The mock editor renders an EditPlan Claude writes and fakes analysis and preview frames. The Boat
+ * worker does none of these yet (it plans every cut itself), so on Boat the server leaves out
+ * analyze_media, render_edit_plan and get_preview_frames, and create_reel walks Claude through
+ * edit_video instead. Offering them there only led Claude into errors.
+ */
+const planSteps = `3. Use saved referenceStyle observations from list_style_library where available. For footage or references that still need analysis, call analyze_media, then poll get_analysis until ready and look at any contact sheets.
+4. Learn the style from the references: pacing (avgShotSeconds, cutsPerMinute), hook length, captions, text density, music energy, palette, and how the story is built. Save it with save_style_profile (pass the projectId) and tell the user the 3–4 signature moves you found.
+5. Plan the cut of the footage in that style as an EditPlan: strong hook in the first seconds, clips with exact in/out times inside each video's duration, captions and overlays, transitions, audio. Prefer the transcript's best lines.
+6. Check the cost with estimate_cost (kind "render") and the balance with get_credit_balance. Ask the user for a credit limit if they have not given one. Then render_edit_plan with that maxCredits.
+7. Poll get_job_status until completed, then get_preview_frames and review your own cut against the style. If the hook or pacing is off, fix the plan and render again with revisionOf. Finally give the user get_video's link.`;
+
+const agentSteps = `3. Read the referenceStyle observations that list_style_library returns, where there are any, and tell the user the 3–4 signature moves you see. Do not guess a style for references without observations: the editor studies those videos itself.
+4. Write the brief for the editor in plain words: the hook, the moments or lines to keep, pacing, captions, text overlays and length. If the project came from start_project_from_trend, start_project_from_gap or start_project_from_brand_idea, use its starterPrompt and pass its researchContext.
+5. Check the cost with estimate_cost (kind "autonomous") and the balance with get_credit_balance. Ask the user for a credit limit if they have not given one. Then call edit_video with the brief as instructions, maxCredits, and sourceAssetId: the clip to edit (required when the project has more than one clip).
+6. Poll get_job_status every 15 seconds until completed or failed; an edit takes a few minutes. If it fails, its credits are returned: tell the user the message.
+7. Call suggest_improvements with the job ID and show the user the suggestions. If they want changes, call revise_video with revisionOf set to the job ID and the chosen fixes as instructions. Finally give the user get_video's link.`;
+
 /** Walks Claude through connector mode. Shown as a prompt (slash command) in clients that support MCP prompts. */
-const createReelPrompt = (goal: string, projectId?: string) => `You are editing a short vertical video with Creator Studio's tools. Goal: ${goal}
+const createReelPrompt = (goal: string, projectId: string | undefined, planRenders: boolean) => `You are editing a short vertical video with Creator Studio's tools. Goal: ${goal}
 ${projectId ? `Use project ${projectId}.` : "Start with create_project, or use an existing project from the user."}
 
 Work in this order and keep the user informed in one short line per step:
 1. get_project: see the footage and style references, with asset IDs and durations. If there is no footage, call get_upload_link and ask the user to add their videos there, then wait.
 2. list_style_library: the reels the creator saved to their account as their style. Use them as references alongside the project's own.
-3. Use saved referenceStyle observations from list_style_library where available. For footage or references that still need analysis, call analyze_media if supported, then poll get_analysis until ready and look at any contact sheets.
-4. Learn the style from the references: pacing (avgShotSeconds, cutsPerMinute), hook length, captions, text density, music energy, palette, and how the story is built. Save it with save_style_profile (pass the projectId) and tell the user the 3–4 signature moves you found.
-5. Plan the cut of the footage in that style as an EditPlan: strong hook in the first seconds, clips with exact in/out times inside each video's duration, captions and overlays, transitions, audio. Prefer the transcript's best lines.
-6. Check the cost with estimate_cost (kind "render") and the balance with get_credit_balance. Ask the user for a credit limit if they have not given one. Then render_edit_plan with that maxCredits.
-7. Poll get_job_status until completed, then get_preview_frames and review your own cut against the style. If the hook or pacing is off, fix the plan and render again with revisionOf. Finally give the user get_video's link.
+${planRenders ? planSteps : agentSteps}
 
 If a tool says credits are insufficient, call list_credit_packs, then request_credits, give the user the checkout link, and poll get_checkout_status before retrying. Never invent asset IDs, times or results.`;
 
 export function createMcpServer(user: User) {
   const server = new McpServer({ name: "creator-studio", version: "0.1.0" });
+  // Only the mock editor renders Claude's own EditPlan, analyzes on request and returns preview frames.
+  const planRenders = editorMode() === "mock";
   const jobIdInput = z.object({ jobId: id });
   const agentEdit = editInput.omit({ revisionOf: true }).required({ maxCredits: true });
   server.registerTool("list_creator_profiles", { description: "List your creative profiles." }, tool(() => listCreatorProfiles(user)));
@@ -195,7 +211,7 @@ export function createMcpServer(user: User) {
   server.registerTool("start_project_from_trend", {
     description: "Create a project from a headline (an item id from find_breaking_news or get_trends), with the story's sources attached "
       + "as researchContext and a starterPrompt for the edit. Next, call get_upload_link so the user can add footage; then pass the "
-      + "starterPrompt as instructions and the researchContext to edit_video (or use them to plan render_edit_plan), citing only facts the sources support.",
+      + `starterPrompt as instructions and the researchContext to edit_video${planRenders ? " (or use them to plan render_edit_plan)" : ""}, citing only facts the sources support.`,
     inputSchema: z.object({ itemId: id }),
   }, tool(({ itemId }) => startProjectFromTrend(user, itemId)));
   server.registerTool("find_content_gaps", {
@@ -249,17 +265,22 @@ export function createMcpServer(user: User) {
     inputSchema: z.object({ leadId: id, ideaIndex: z.number().int().min(0).max(1) }),
   }, tool(({ leadId, ideaIndex }) => startProjectFromBrandIdea(user, leadId, ideaIndex)));
   server.registerTool("estimate_cost", {
-    description: "Credits for one job: \"autonomous\" (edit_video, our agent plans the cut), \"render\" (render_edit_plan, "
-      + "you planned it), \"analyze\" (analyze_media, one batch of up to 10 videos) or \"suggestions\" (suggest_improvements).",
+    description: planRenders
+      ? "Credits for one job: \"autonomous\" (edit_video, our agent plans the cut), \"render\" (render_edit_plan, "
+        + "you planned it), \"analyze\" (analyze_media, one batch of up to 10 videos) or \"suggestions\" (suggest_improvements)."
+      : "Credits for one job: \"autonomous\" (edit_video or revise_video) or \"suggestions\" (suggest_improvements).",
     inputSchema: z.object({ kind: z.enum(["autonomous", "render", "analyze", "suggestions"]).optional() }),
   }, tool(({ kind }) => estimateCost(kind)));
-  server.registerTool("analyze_media", {
+  if (planRenders) server.registerTool("analyze_media", {
     description: "Measure videos for style learning and planning: shots, pacing, transcript, loudness and a contact sheet. "
       + "Accepts project videos and style library videos in one batch. Starts a job and returns at once; poll get_analysis. Costs one analyze batch; videos analyzed before are free.",
     inputSchema: analyzeInput,
   }, tool((input) => startAnalysis(user, input)));
   server.registerTool("get_analysis", {
-    description: "Read one video's analysis. When ready it includes shots, avgShotSeconds, cutsPerMinute, transcript with times, "
+    description: (planRenders
+      ? "Read one video's analysis. "
+      : "Read the measurement of a rendered version (pass its job ID); Atelier measures each version when it finishes rendering. ")
+      + "When ready it includes shots, avgShotSeconds, cutsPerMinute, transcript with times, "
       + "loudness, and a contact sheet image of keyframes. source \"mock\" means demo numbers, not a real measurement.",
     inputSchema: z.object({ assetId: id }),
   }, imageTool(async ({ assetId }) => {
@@ -303,10 +324,12 @@ export function createMcpServer(user: User) {
   }));
   server.registerTool("edit_video", {
     description: "Autonomous edit: our agent plans and renders the cut from your instructions, within the authorized credit limit. "
-      + "If you planned the cut yourself, use render_edit_plan instead; it costs less.",
+      + "It edits one clip: pass sourceAssetId (a footage asset ID from get_project) when the project has more than one. "
+      + "The newest saved style references are added unless useStyleLibrary is false. Returns a job; poll get_job_status."
+      + (planRenders ? " If you planned the cut yourself, use render_edit_plan instead; it costs less." : ""),
     inputSchema: agentEdit,
   }, tool((input) => submitEdit(user, input)));
-  server.registerTool("render_edit_plan", {
+  if (planRenders) server.registerTool("render_edit_plan", {
     description: "Render an EditPlan you wrote, exactly as written, within the authorized credit limit. Clip times are seconds inside "
       + "each source video (see get_project and get_analysis); overlay times are on the output timeline. Returns a job; poll get_job_status. "
       + "Pass revisionOf with a previous job ID to make a new version.",
@@ -318,13 +341,12 @@ export function createMcpServer(user: User) {
       revisionOf: id.optional(),
     }),
   }, tool(({ notes, ...input }) => submitEdit(user, { ...input, instructions: notes || "Render the attached edit plan exactly." })));
-  server.registerTool("get_preview_frames", {
+  if (planRenders) server.registerTool("get_preview_frames", {
     description: "Look at keyframes of a completed video as one contact-sheet image, to review the cut before handing it over.",
     inputSchema: jobIdInput,
   }, imageTool(async ({ jobId }) => {
     const job = await getJobStatus(user, jobId);
     if (job.event.status !== "completed") throw new AppError(409, "The video is not ready yet. Poll get_job_status.");
-    if (editorMode() !== "mock") throw new AppError(501, "Preview frames come from the Boat worker, which is not wired yet.");
     return {
       result: { jobId, frames: 8, layout: "4×2, 0.5 s apart", source: "mock", note: "Demo worker: every render returns the sample video." },
       jpeg: await contactSheetImage({ contactSheet: demoContactSheet }),
@@ -351,13 +373,15 @@ export function createMcpServer(user: User) {
   }, tool((input) => submitEdit(user, input)));
   server.registerPrompt("create_reel", {
     title: "Create a reel in my style",
-    description: "Learn the creator's style from their reference videos, plan a cut of their footage, render it and review it.",
+    description: planRenders
+      ? "Learn the creator's style from their reference videos, plan a cut of their footage, render it and review it."
+      : "Brief Atelier's editor on the creator's footage and style references, then review the cut and revise it.",
     argsSchema: {
       goal: z.string().describe("What the video should be, for example \"a 30-second reel of today's ice dive in my Instagram style\""),
       projectId: z.string().optional().describe("An existing project ID"),
     },
   }, ({ goal, projectId }) => ({
-    messages: [{ role: "user" as const, content: { type: "text" as const, text: createReelPrompt(goal, projectId) } }],
+    messages: [{ role: "user" as const, content: { type: "text" as const, text: createReelPrompt(goal, projectId, planRenders) } }],
   }));
   return server;
 }
