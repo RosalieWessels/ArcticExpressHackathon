@@ -189,26 +189,26 @@ export async function fetchPictures(cues: PictureCue[], words: Word[], duration:
  */
 /**
  * Photo cards pop up next to the speaker's head: above it, or beside it on the side with more room, never over
- * the face. The card takes the largest of those spaces that fits it at a readable size. Only when the face leaves
- * no such space does the photo fill the frame. Returns HTML elements (track 3) for the composition.
+ * the face. The card takes the largest of those spaces that fits it at a readable size.
  */
 export function pictureClips(pictures: Picture[], width: number, height: number, faces: FaceSample[], style: PictureStyle = defaultPictureStyle) {
   const area = safeArea(width, height);
   const scale = width / 1080;
   const frame = Math.round((style.border + 6) * scale);
-  return pictures.map((picture, index) => {
+  const placed: Picture[] = [];
+  const html = pictures.map((picture, index) => {
     const face: Box | undefined = faceDuring(faces, picture.start, picture.end);
     const gap = Math.round(height * 0.02) + frame;
     const treatment = picture.contain ? " contain" : "";
     const timing = `data-start="${picture.start.toFixed(3)}" data-duration="${(picture.end - picture.start).toFixed(3)}" data-track-index="3"`;
     const card = cardPlace(face, area, gap, width, height);
-    if (card) {
-      // Tilt away from the face: left of the head leans left, right of it leans right; above alternates.
-      const lean = card.side === "left" ? -1 : card.side === "right" ? 1 : index % 2 ? 1 : -1;
-      return `<div id="picture-${index}" class="clip picture card${treatment}" ${timing} data-rotate="${(lean * style.tilt).toFixed(1)}" style="left:${card.x}px;top:${card.y}px;width:${card.w}px;height:${card.h}px"><img src="${picture.file}" alt=""></div>`;
-    }
-    return `<div id="picture-${index}" class="clip picture full${treatment}" ${timing}><img src="${picture.file}" alt=""></div>`;
+    if (!card) return "";
+    placed.push(picture);
+    // Tilt away from the face: left of the head leans left, right of it leans right; above alternates.
+    const lean = card.side === "left" ? -1 : card.side === "right" ? 1 : index % 2 ? 1 : -1;
+    return `<div id="picture-${index}" class="clip picture card${treatment}" ${timing} data-rotate="${(lean * style.tilt).toFixed(1)}" style="left:${card.x}px;top:${card.y}px;width:${card.w}px;height:${card.h}px"><img src="${picture.file}" alt=""></div>`;
   }).join("");
+  return { html, placed };
 }
 
 /** The biggest card that fits above or beside the face inside the safe area, or undefined when none is big enough. */
@@ -251,9 +251,7 @@ export function pictureStyles(width: number, style: PictureStyle = defaultPictur
   return `.picture{position:absolute;z-index:1;overflow:hidden}
 .picture img{width:100%;height:100%;object-fit:cover;display:block;transform-origin:50% 45%}
 .picture.card{border-radius:${Math.round(style.radius * scale)}px;border:${Math.round(style.border * scale)}px solid ${style.borderColor};box-shadow:${shadow};background:${style.borderColor}}
-.picture.full{inset:0}
-.picture.contain img{object-fit:contain}
-.picture.full.contain{background:#111}`;
+.picture.contain img{object-fit:contain}`;
 }
 
 /** GSAP for the pictures: cards pop in on the word with an overshoot and a settling tilt, drift while shown, and pop out. */
@@ -262,14 +260,9 @@ export const pictureTimeline = `
     const start = Number(picture.dataset.start);
     const end = start + Number(picture.dataset.duration);
     const image = picture.querySelector("img");
-    if (picture.classList.contains("card")) {
-      const tilt = Number(picture.dataset.rotate || 0);
-      tl.fromTo(picture, {scale:0.4, opacity:0, rotation:tilt * 2.5 || -6, y:28}, {scale:1, opacity:1, rotation:tilt, y:0, duration:0.34, ease:"back.out(1.9)", immediateRender:false}, start);
-      tl.to(picture, {y:-8, rotation:tilt * 0.6, duration:Math.max(0.2, end - start - 0.55), ease:"sine.inOut"}, start + 0.34);
-      tl.to(picture, {scale:0.85, opacity:0, duration:0.16, ease:"power2.in"}, end - 0.16);
-    } else {
-      tl.fromTo(picture, {opacity:0}, {opacity:1, duration:0.15, immediateRender:false}, start);
-      tl.to(picture, {opacity:0, duration:0.15}, end - 0.15);
-    }
+    const tilt = Number(picture.dataset.rotate || 0);
+    tl.fromTo(picture, {scale:0.4, opacity:0, rotation:tilt * 2.5 || -6, y:28}, {scale:1, opacity:1, rotation:tilt, y:0, duration:0.34, ease:"back.out(1.9)", immediateRender:false}, start);
+    tl.to(picture, {y:-8, rotation:tilt * 0.6, duration:Math.max(0.2, end - start - 0.55), ease:"sine.inOut"}, start + 0.34);
+    tl.to(picture, {scale:0.85, opacity:0, duration:0.16, ease:"power2.in"}, end - 0.16);
     if (!picture.classList.contains("contain")) tl.fromTo(image, {scale:1}, {scale:1.06, duration:end - start, ease:"none", immediateRender:false}, start);
   }`;

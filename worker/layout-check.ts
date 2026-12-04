@@ -27,8 +27,9 @@ export interface LayoutFinding {
   heldMs?: number;
 }
 
-/** Findings that make text unreadable; anything else is advice. */
+/** Findings that make text unreadable or cover a face. */
 const blockingCodes = new Set(["content_overlap", "contrast_aa_failure"]);
+const faceOverlapCode = "text_over_face";
 /** Findings that mean the composition's script does not run: nothing animates. */
 const scriptCodes = new Set(["page_error", "invalid_inline_script_syntax"]);
 /** Local files the page asks for and cannot load (an image or font that will be missing from the video). */
@@ -37,6 +38,11 @@ const missingCodes = new Set(["http_error", "request_failed"]);
 type RawFinding = {
   code?: string; severity?: string; selector?: string; containerSelector?: string; text?: string; message?: string;
   time?: number; times?: number[]; heldMs?: number;
+};
+type CheckSection = {
+  findings?: RawFinding[];
+  truncated?: boolean;
+  faceCheck?: { ran: boolean; reason?: string; unreadVideos?: number; unreadTimes?: number };
 };
 
 /** Runs `hyperframes check` over the whole composition, sampling about every 0.33 s so caption chunks are covered. */
@@ -51,10 +57,11 @@ export async function layoutCheck(workspace: string, command: LayoutCommand, dur
     if (error.stdout?.trim().startsWith("{")) return error.stdout;
     throw new Error(`hyperframes check could not run: ${(error.message ?? "").slice(0, 300)}`);
   });
-  const report = JSON.parse(stdout.slice(stdout.indexOf("{"))) as Record<string, { findings?: RawFinding[] } | unknown>;
+  const report = JSON.parse(stdout.slice(stdout.indexOf("{"))) as Partial<Record<"lint" | "runtime" | "layout" | "contrast", CheckSection>>;
+  if (!report.layout?.findings || report.layout.truncated) throw new Error("HyperFrames returned an incomplete layout report.");
   const findings: LayoutFinding[] = [];
-  for (const section of ["lint", "runtime", "layout", "contrast"]) {
-    const part = report[section] as { findings?: RawFinding[] } | undefined;
+  for (const section of ["lint", "runtime", "layout", "contrast"] as const) {
+    const part = report[section];
     for (const raw of part?.findings ?? []) {
       if (!raw.code || !raw.selector) continue;
       // From lint and the runtime pass, only a failing script or a missing file matters here.
@@ -70,12 +77,18 @@ export async function layoutCheck(workspace: string, command: LayoutCommand, dur
   // An overlap that only lasts a crossfade (under 0.2 s) is a transition, not a readability problem.
   const script = findings.filter((finding) => scriptCodes.has(finding.code));
   const missing = findings.filter((finding) => missingCodes.has(finding.code));
-  const blocking = [...script, ...missing, ...findings.filter((finding) => blockingCodes.has(finding.code) && finding.severity === "error"
+  // HyperFrames reports text over a face at info severity. Studio treats it as a placement defect.
+  const faceOverlaps = findings.filter((finding) => finding.code === faceOverlapCode);
+  const blocking = [...script, ...missing, ...faceOverlaps, ...findings.filter((finding) => blockingCodes.has(finding.code) && finding.severity === "error"
     && !(finding.code === "content_overlap" && finding.heldMs !== undefined && finding.heldMs < 200))];
   const advice = findings.filter((finding) => !blocking.includes(finding) && finding.code === "outside_safe_zone");
-  // Share of the sampled moments where text overlaps text: high means stacked captions, not one bad label.
-  const overlapTimes = new Set(blocking.filter((finding) => finding.code === "content_overlap").flatMap((finding) => finding.times));
-  return { blocking, advice, scriptFails: script.length > 0, overlapShare: overlapTimes.size / samples };
+  const faceCheck = report.layout?.faceCheck;
+  const faceCheckComplete = faceCheck?.ran === true && !faceCheck.unreadVideos && !faceCheck.unreadTimes;
+  return {
+    blocking, advice, scriptFails: script.length > 0, faceOverlaps: faceOverlaps.length,
+    textOverlaps: blocking.filter((finding) => finding.code === "content_overlap").length,
+    faceCheckComplete, faceCheckReason: faceCheck?.reason,
+  };
 }
 
 const span = (times: number[]) => times.length ? (times.length === 1 ? `at ${times[0]} s` : `${times[0]}–${times[times.length - 1]} s`) : "";
@@ -96,7 +109,7 @@ export function describeFindings(findings: LayoutFinding[]) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const duration = Number(process.argv[2]) || 30;
   const { blocking, advice } = await layoutCheck(process.cwd(), { file: join(process.cwd(), "bin", "hf"), args: [], env: {} }, duration);
-  if (!blocking.length) console.log("No script errors, missing files, or overlapping or unreadable text.");
+  if (!blocking.length) console.log("No script errors, missing files, unreadable text, or text overlapping other text or a detected face.");
   else console.log(`${blocking.length} problem${blocking.length === 1 ? "" : "s"} to fix:\n${describeFindings(blocking)}`);
   if (advice.length) console.log(`\nAlso outside a platform safe area (fix if it is important text):\n${describeFindings(advice.slice(0, 15))}`);
   process.exit(blocking.length ? 1 : 0);

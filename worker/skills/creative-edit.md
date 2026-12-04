@@ -69,7 +69,8 @@ Follow these steps in order, and keep going until the review passes. Use your ti
   - A new overlay in a zone replaces the one there (cut or exit first); don't stack a third layer on top. A decorative title behind cards must not peek out half-covered.
   - `bin/check` enforces this; it must pass.
 
-- **Never overlap the face.** An overlay either sits completely clear of the face box at that moment (`faces.json`; the speaker moves, so check per beat), or covers the whole frame while the voice continues. No partial overlaps, ever. If it doesn't fit, shrink it or go full-screen.
+- **Keep uploaded video visible.** Use the speaker footage until a cut to an uploaded B-roll clip, then return to the speaker at the end of the cutaway. The face can be absent on B-roll. An image, title, graphic, or empty frame should never replace the video. For framed B-roll, keep its backing and border hidden until the clip starts, and hide them when it ends. Check a frame just before and after each cut.
+- **Keep text and overlays clear of faces.** Use `faces.json` for the speaker and check the actual B-roll frames for faces there. If a graphic or photo card will not fit, shrink it or leave it out. Treat text over a face reported by `bin/check` as a defect.
 - **Platform safe area:** keep text and important graphics inside x 9%–86% of the width and y ≥ 13% of the height. Captions sit above the bottom 22%. A full-screen background may bleed.
 - **Captions on every spoken word**, styled like the reference's captions (or the house style). Captions never cover the face.
 - **The opening 0–2 s must hook:** motion plus a visual on the first word that names the subject, as the reference opens.

@@ -19,6 +19,7 @@ import { cleanSoundCues, muxWithSounds, plannedSoundCues, wantsNoSfx, type Sound
 import { cutDeadAir, isTalkingHead, keepsPauses, remapFaces, remapWords } from "./silence-cut.ts";
 import { cleanCues, fetchPictures, loadOverlayImages, pictureClips, pictureStyles, pictureTimeline, type OverlayImage, type Picture } from "./pictures.ts";
 import { postMessages } from "./api-keys.ts";
+import { assertVisibleFootage } from "./measure.ts";
 
 const exec = promisify(execFile);
 const seconds = 5;
@@ -408,7 +409,6 @@ export function composition(plan: CaptionPlan, spoken: Word[], width: number, he
     const start = Math.max(0, group[0].start);
     const end = Math.min(duration, groups[index + 1]?.[0].start ?? duration, group.at(-1)!.end + 0.12);
     if (end <= start) return "";
-    previewAt ??= start + (end - start) / 2;
     // Face rule: if the line would touch the face while it is on screen, move
     // it below the face, then above it, staying inside the safe area.
     const text = group.map((word) => word.text).join(" ");
@@ -419,9 +419,13 @@ export function composition(plan: CaptionPlan, spoken: Word[], width: number, he
     const centers = face ? [y, face.y + face.h + font * 0.2 + boxHeight / 2, face.y - font * 0.2 - boxHeight / 2] : [y];
     const fits = centers.map(at).filter((box) => box.y >= area.top && box.y + box.h <= area.captionsBottom);
     const placed = firstClear(fits, face);
-    if (!placed) faceConflicts.push(`caption "${text}" at ${start.toFixed(2)}s`);
-    const top = placed ? placed.y + boxHeight / 2 : y;
-    captionBoxes.push({ start, end, box: at(top) });
+    if (!placed) {
+      faceConflicts.push(`caption "${text}" dropped at ${start.toFixed(2)}s: no face-safe position`);
+      return "";
+    }
+    const top = placed.y + boxHeight / 2;
+    captionBoxes.push({ start, end, box: placed });
+    previewAt ??= start + (end - start) / 2;
     const content = group.map((word) => `<span data-on="${word.start}" data-off="${word.end}">${escapeHtml(word.text)}</span>`).join(" ");
     return `<div id="caption-${index}" class="clip caption" style="top:${Math.round(top)}px" data-start="${start}" data-duration="${end - start}" data-track-index="1"><div class="words">${content}</div></div>`;
   }).join("");
@@ -442,7 +446,10 @@ export function composition(plan: CaptionPlan, spoken: Word[], width: number, he
     ![...graphics, ...captionBoxes].some((overlay) => timesOverlap(overlay, labelTime) && overlaps(overlay.box, labelBox));
   if (plan.openingLabel && !labelClear) faceConflicts.push("opening label dropped: it would cover the face");
   const title = showLabel ? `<div id="opener" class="clip opener" data-start="0.1" data-duration="${labelEnd - 0.1}" data-track-index="2"><div class="opener-copy">${escapeHtml(stripEmoji(plan.openingLabel))}</div>${camera.openingEnd ? '<div class="opener-rule"></div>' : ""}</div>` : "";
-  const visiblePictures = pictures.filter((picture) => !graphics.some((graphic) => timesOverlap(picture, graphic)));
+  const { html: pictureHtml, placed: visiblePictures } = pictureClips(
+    pictures.filter((picture) => !graphics.some((graphic) => timesOverlap(picture, graphic))),
+    width, height, framedFaces, plan.pictureStyle,
+  );
   const page = `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
@@ -460,7 +467,7 @@ ${graphicStyles}
 </style>
 <div id="root" data-composition-id="root" data-start="0" data-duration="${duration}" data-width="${width}" data-height="${height}">
 <video id="footage" class="clip" src="opening.mp4" muted playsinline data-has-audio="false" data-start="0" data-duration="${duration}" data-track-index="0"></video>
-${cutawayClips(shownCutaways)}${pictureClips(visiblePictures, width, height, framedFaces, plan.pictureStyle)}${graphicClips(graphics, spoken)}${captions}${title}
+${cutawayClips(shownCutaways)}${pictureHtml}${graphicClips(graphics, spoken)}${captions}${title}
 </div>
 <script src="gsap.min.js"></script>
 <script>
@@ -678,6 +685,9 @@ export async function renderPage(workspace: string, html: string, duration: numb
   sounds: SoundCue[] = [],
 ) {
   const visual = join(workspace, "visual.mp4");
+  const opening = join(workspace, "opening.mp4");
+  // A planned retry must start fresh if the creative render failed its picture check.
+  await rm(visual, { force: true });
   await freeSpace(workspace);
   await logDisk(workspace, "before the render");
   const started = Date.now();
@@ -692,7 +702,8 @@ export async function renderPage(workspace: string, html: string, duration: numb
   const limit = Math.max(3 * 60 * 1000, Math.floor(remainingMs));
   await hyperframesCli(workspace, ["render", "--output", visual, "--fps", "30", "--quality", "standard", "--workers", "auto"], limit);
   console.log(`Rendered ${duration.toFixed(1)} s in ${Math.round((Date.now() - started) / 1000)} s.`);
-  const mixed = await muxWithSounds(visual, join(workspace, "opening.mp4"), output, sounds, workspace);
+  const mixed = await muxWithSounds(visual, opening, output, sounds, workspace);
+  await assertVisibleFootage(opening, output);
   if (mixed) console.log(`Sound effects mixed: ${mixed} (${Object.entries(sounds.reduce<Record<string, number>>((count, cue) => ({ ...count, [cue.sound]: (count[cue.sound] ?? 0) + 1 }), {})).map(([sound, count]) => `${sound}×${count}`).join(", ")}).`);
 }
 

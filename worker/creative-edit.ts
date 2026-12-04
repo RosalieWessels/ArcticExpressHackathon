@@ -317,8 +317,6 @@ export async function runCreativeEdit(input: CreativeInput): Promise<string> {
   return fixReadability(input, config, html);
 }
 
-/** Above this share of sampled moments with overlapping text, the edit is rejected rather than rendered. */
-const maxOverlapShare = 0.2;
 type LayoutResult = Awaited<ReturnType<typeof layoutCheck>>;
 
 /**
@@ -327,39 +325,44 @@ type LayoutResult = Awaited<ReturnType<typeof layoutCheck>>;
  */
 async function fixReadability(input: CreativeInput, config: string, html: string) {
   const command = { file: join(input.workspace, "bin", "hf"), args: [], env: {} };
-  const first = await layoutCheck(input.workspace, command, input.duration).catch((error: unknown) => {
-    console.warn(`Readability check unavailable: ${error instanceof Error ? error.message : error}`);
-    return undefined;
-  });
-  if (!first) return html;
+  const first = await layoutCheck(input.workspace, command, input.duration);
+  const hasTrackedFace = input.faces.some(({ box }) => box !== null);
+  const rejection = (check: LayoutResult) => {
+    if (check.scriptFails) return "its script fails in the browser";
+    if (check.faceOverlaps) return "text covers a face";
+    if (check.textOverlaps) return "text overlaps other text";
+    if (hasTrackedFace && !check.faceCheckComplete) {
+      return `the face placement check was incomplete${check.faceCheckReason ? ` (${check.faceCheckReason})` : ""}`;
+    }
+  };
+  const reject = (check: LayoutResult, reason: string): never => {
+    const findings = describeFindings(check.blocking.slice(0, 4));
+    throw new Error(`Claude Code's composition was rejected: ${reason}.${findings ? `\n${findings}` : ""}`);
+  };
+  const firstRejection = rejection(first);
   if (!first.blocking.length) {
-    console.log("Readability check: no overlapping or unreadable text.");
+    if (firstRejection) reject(first, firstRejection);
+    console.log("Readability check: no blocking text or face overlap findings.");
     return html;
   }
   console.log(`Readability check: ${first.blocking.length} problems.\n${describeFindings(first.blocking)}`);
-  // A composition whose script fails renders with everything on screen at once: never ship it, fall back instead.
-  // The same goes for text stacked over text through much of the video: the planned edit is the better result.
-  const unusable = (check: LayoutResult) => check.scriptFails || check.overlapShare > maxOverlapShare;
-  const rejection = (check: LayoutResult) => new Error(`Claude Code's composition was rejected: ${check.scriptFails ? "its script fails in the browser, so nothing would animate" : `text overlaps other text in ${Math.round(check.overlapShare * 100)}% of the video`}.\n${describeFindings(check.blocking.slice(0, 4))}`);
   if (input.deadline - Date.now() < 3 * 60_000) {
-    if (unusable(first)) throw rejection(first);
+    if (firstRejection) reject(first, firstRejection);
     return html;
   }
   await writeFile(join(input.workspace, "index.checked.html"), html);
   const prompt = `index.html in this folder is a finished edit with problems that would show in the video. Fix only these problems, keeping the style, timing and everything else the same:\n${describeFindings(first.blocking)}\n\n`
     + "A failing script: fix the error bin/check prints so the timeline builds and registers, then confirm with `bin/snap` at two times that captions change. "
-    + "Overlapping text: show one caption layer only (remove any second caption system), hide each caption chunk before the next one shows, and give every overlay text its own zone clear of captions and other text. Text over a photo, card or busy footage: move it off the image, or put it on its own solid or strongly shaded backing. Check your fix with `bin/check` (and `bin/snap` at the listed times), and stop when bin/check reports no problems. Do not start other changes.";
+    + "Overlapping text: show one caption layer only (remove any second caption system), hide each caption chunk before the next one shows, and give every overlay text its own zone clear of captions and other text. Text over a face: move it clear of the face at all the listed times. Text over a photo, card or busy footage: move it off the image, or put it on its own solid or strongly shaded backing. Check your fix with `bin/check` (and `bin/snap` at the listed times), and stop when bin/check reports no problems. Do not start other changes.";
   await runClaude(input, config, prompt, input.deadline, { turns: 60, budget: 6 }).catch((error: unknown) =>
     console.warn(`The readability fix stopped: ${error instanceof Error ? error.message : error}`));
   const fixed = await readComposition(input).catch(() => undefined);
   const second = fixed && fixed !== html ? await layoutCheck(input.workspace, command, input.duration).catch(() => undefined) : undefined;
-  const better = second && !second.scriptFails && (first.scriptFails || second.blocking.length < first.blocking.length);
-  if (fixed && second && better) {
-    if (unusable(second)) throw rejection(second);
+  if (fixed && second && !rejection(second) && (firstRejection || second.blocking.length < first.blocking.length)) {
     console.log(`Readability check after the fix: ${second.blocking.length} problems.${second.blocking.length ? `\n${describeFindings(second.blocking)}` : ""}`);
     return fixed;
   }
-  if (unusable(first)) throw rejection(first);
+  if (firstRejection) reject(first, firstRejection);
   console.warn("The readability fix did not help. Rendering the checked composition.");
   await writeFile(join(input.workspace, "index.html"), html);
   return html;
@@ -445,6 +448,7 @@ async function readComposition(input: CreativeInput) {
   if (!/__timelines/.test(html)) problems.push("no registered timeline");
   if (!/data-composition-id=["']root["']/.test(html)) problems.push("no root composition");
   if (!/src=["']opening\.mp4["']/.test(html)) problems.push("the footage is missing");
+  if (/\bdata-layout-(?:allow-on-face|allow-overlap|ignore)\b/i.test(html)) problems.push("it disables layout checks on elements");
   const rootTag = /<[^>]*data-composition-id=["']root["'][^>]*>/.exec(html)?.[0] ?? "";
   const declared = /data-duration=["']([\d.]+)["']/.exec(rootTag)?.[1];
   if (declared && Math.abs(Number(declared) - input.duration) > 0.1) problems.push(`root duration ${declared} s instead of ${input.duration.toFixed(2)} s`);
