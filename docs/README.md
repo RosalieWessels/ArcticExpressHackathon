@@ -75,3 +75,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-04 | [Studio laid out like Instagram Edits, in the Atelier theme](2026-12-04-edits-style-studio.md) | Studio |
 | 2026-12-04 | [Creem live payments: real customers can buy credit packs and styles](2026-12-04-creem-live-payments.md) | `lib/creem`, billing UI, starting credits |
 | 2026-12-04 | [Brand deals: brands that repeatedly pay for sponsorships in your niche](2026-12-04-brand-deals.md) | Keenable, brand leads, MCP, new page |
+| 2026-12-04 | [Browser uploads go to the current origin](2026-12-04-uploads-on-current-origin.md) | Uploads, memory storage |
