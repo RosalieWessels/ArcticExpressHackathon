@@ -643,15 +643,20 @@ async function reviewDraft(workspace: string, duration: number, page: ReturnType
 /** Renders index.html in the workspace over opening.mp4 and muxes the original audio back in. */
 async function renderPage(workspace: string, html: string, duration: number, output: string,
   preview?: { timestamp: number; publish: PublishPreview },
+  secondsLeft?: number,
 ) {
   const visual = join(workspace, "visual.mp4");
+  const started = Date.now();
   await writeFile(join(workspace, "index.html"), html);
   if (preview) {
     await publishStyledFrame(workspace, preview.timestamp, preview.publish)
       .catch(() => console.warn("Could not publish the styled frame."));
   }
-  await hyperframesCli(workspace, ["render", "--output", visual, "--fps", "30", "--quality", "standard", "--workers", "1"],
-    Math.max(5 * 60 * 1000, duration * 8 * 1000));
+  // Parallel Chrome workers (HyperFrames sizes them to the VM's cores and memory); the timeout is whatever the job
+  // has left, but never less than three minutes.
+  const limit = Math.max(3 * 60 * 1000, secondsLeft === undefined ? duration * 8 * 1000 : (secondsLeft - 30) * 1000);
+  await hyperframesCli(workspace, ["render", "--output", visual, "--fps", "30", "--quality", "standard", "--workers", "auto"], limit);
+  console.log(`Rendered ${duration.toFixed(1)} s in ${Math.round((Date.now() - started) / 1000)} s.`);
   await exec("ffmpeg", ["-v", "error", "-nostdin", "-i", visual, "-i", join(workspace, "opening.mp4"), "-map", "0:v:0", "-map", "1:a:0?", "-c", "copy", "-movflags", "+faststart", output], { timeout: 120_000 });
 }
 
@@ -729,13 +734,26 @@ function jumpCutWords(jumpCuts: number[], words: Word[]) {
   });
 }
 
+/**
+ * Seconds the edit itself may take, counted from when this worker process started. The Boat VM lives 30 minutes
+ * (ttlSeconds in lib/editing/boat.ts) from creation; provisioning comes before this process and the upload after.
+ */
+export const jobSeconds = 1800 - 180 - 90;
+/** Rough wall time of the final HyperFrames render plus the audio mux. */
+const renderEstimate = (duration: number) => 60 + duration * 5;
+/** Rough wall time of one planned edit from scratch: footage stills, one planning request, photos and cutaways. */
+const plannedEditSeconds = 300;
+
 /** The portal edit with the creator's style and the shared face and safe-area rules. */
 export async function renderCaptionedEdit(source: string, output: string,
   onStage: (stage: "transcribing" | "editing" | "rendering") => Promise<void>,
-  match: { apiKey?: string; planner?: EditPlanner; instructions?: string; referenceUrls?: string[]; projectStyle?: ReferenceStyleEvidence; libraryStyle?: ReferenceStyleEvidence; fingerprint?: StyleFingerprint; revision?: EditJob["captionRevision"]; broll?: EditJob["brollUrls"]; images?: EditJob["imageUrls"] } = {},
+  match: { deadline?: number; apiKey?: string; planner?: EditPlanner; instructions?: string; referenceUrls?: string[]; projectStyle?: ReferenceStyleEvidence; libraryStyle?: ReferenceStyleEvidence; fingerprint?: StyleFingerprint; revision?: EditJob["captionRevision"]; broll?: EditJob["brollUrls"]; images?: EditJob["imageUrls"] } = {},
   publish?: PublishPreview,
 ) {
   const started = Date.now();
+  // One clock for the whole job, so optional passes never push the render past the VM's lifetime.
+  const jobDeadline = match.deadline ?? started + jobSeconds * 1000;
+  const secondsLeft = () => (jobDeadline - Date.now()) / 1000;
   const workspace = await mkdtemp(join(process.cwd(), ".captioned-"));
   const urls = (match.referenceUrls ?? []).slice(0, maxStyleReferences);
   // Claude Code edits get full creative control: it writes the composition itself (worker/creative-edit.ts).
@@ -851,8 +869,9 @@ export async function renderCaptionedEdit(source: string, output: string,
     if (creative && match.apiKey) {
       await onStage("editing");
       // Leave time to render the result, and to fall back to the planned edit, inside the Boat VM's 30 minutes.
-      const renderSeconds = 60 + duration * 5;
-      const deadline = started + (1700 - renderSeconds - 240) * 1000;
+      // Leave time to render the result, and to fall back to a planned edit from scratch if it fails.
+      const deadline = jobDeadline - (renderEstimate(duration) + plannedEditSeconds) * 1000;
+      console.log(`Claude Code has ${Math.round((deadline - Date.now()) / 60_000)} minutes for the creative edit (${Math.round(secondsLeft() / 60)} left in the job).`);
       try {
         const starter = composition({ ...groundTruthStyle, punches: autoPunches(words, openingLength(groundTruthStyle.openingMotion, duration)) },
           words, width, height, duration, faces).html;
@@ -868,7 +887,7 @@ export async function renderCaptionedEdit(source: string, output: string,
           jumpCuts,
         });
         await onStage("rendering");
-        await renderPage(workspace, html, duration, output, publish ? { timestamp: Math.min(1.2, duration / 2), publish } : undefined);
+        await renderPage(workspace, html, duration, output, publish ? { timestamp: Math.min(1.2, duration / 2), publish } : undefined, secondsLeft());
         creativeHtml = html;
         referencesAnalyzed = references.value.length + (projectStyle?.examples.length ?? 0) + (libraryStyle?.examples.length ?? 0);
         console.log("Rendered Claude Code's own composition.");
@@ -879,7 +898,10 @@ export async function renderCaptionedEdit(source: string, output: string,
     if (!creativeHtml) {
       let review: ((draft: CaptionPlan, page: ReturnType<typeof composition>) => Promise<CaptionPlan>) | undefined;
     let fill: ((draft: CaptionPlan, note: string) => Promise<CaptionPlan>) | undefined;
-      if (match.planner === "claude-code" || match.instructions?.trim() || urls.length || projectStyle || libraryStyle || images.length || match.fingerprint || previous) {
+      // After a long creative attempt there may be no time for a planning request: render the default edit then.
+      const canPlan = secondsLeft() > renderEstimate(duration) + 180;
+      if (!canPlan) console.warn(`Only ${Math.round(secondsLeft())} s left in the job: rendering the default edit without planning.`);
+      if (canPlan && (match.planner === "claude-code" || match.instructions?.trim() || urls.length || projectStyle || libraryStyle || images.length || match.fingerprint || previous)) {
         if (!match.apiKey) throw new Error("Claude edit planning requires ANTHROPIC_API_KEY.");
         if (urls.length && !references.value.length && !projectStyle && !libraryStyle) throw new Error("Could not analyze any of the selected style references.");
         if (previousFrames.value && !previousFrames.value.length) throw new Error("Could not analyze the previous video version.");
@@ -927,7 +949,12 @@ export async function renderCaptionedEdit(source: string, output: string,
         throw new Error("The revision produced the same caption and overlay settings. Describe a visible change to make.");
       }
       let page = await buildPage(style);
-      if (review) {
+      const spare = (pass: string) => {
+        const enough = secondsLeft() > renderEstimate(duration) + 240;
+        if (!enough) console.log(`Skipping ${pass}: ${Math.round(secondsLeft())} s left in the job, keeping them for the render.`);
+        return enough;
+      };
+      if (review && spare("the draft review")) {
         console.log("Rendering draft frames for Claude Code review.");
         const candidate = await review(style, page).catch(() => {
           console.warn("Claude Code draft review was unavailable. Rendering the first plan.");
@@ -945,7 +972,7 @@ export async function renderCaptionedEdit(source: string, output: string,
       // The measured target is checked against what the renderer actually placed: graphics and photos can be dropped
       // for the face, the safe area or each other. One more planning pass fills the empty stretches when it falls short.
       const shown = page.overlayTimes.length;
-      if (fill && target && shown < Math.floor(target.count * 0.8)) {
+      if (fill && target && shown < Math.floor(target.count * 0.8) && spare(`the overlay re-plan (${shown} of ${target.count} placed)`)) {
         const note = `The rendered draft shows ${shown} overlays (graphics, photos and B-roll), but the references measure ${target.count} for this ${duration.toFixed(1)} s video. `
           + `Keep what works and add at least ${target.count - shown} overlays, in the reference's kinds, placement and look, in these stretches with nothing on screen: ${emptyStretches(page.overlayTimes, duration).join(", ") || "spread across the video"}. `
           + "The renderer drops overlays that would cover the face or collide with another one, so give each its own moment and size it to fit the free space.";
@@ -968,7 +995,7 @@ export async function renderCaptionedEdit(source: string, output: string,
       for (const conflict of page.faceConflicts) console.log(`Face rule: ${conflict}.`);
       await onStage("rendering");
       await renderPage(workspace, page.html, duration, output,
-        publish && page.previewAt !== undefined ? { timestamp: page.previewAt, publish } : undefined);
+        publish && page.previewAt !== undefined ? { timestamp: page.previewAt, publish } : undefined, secondsLeft());
     }
   } finally {
     await rm(workspace, { recursive: true, force: true });

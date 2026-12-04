@@ -153,7 +153,9 @@ ls review
   const quote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
   const photoCli = join(dirname(fileURLToPath(import.meta.url)), "photo-cli.ts");
   await writeFile(join(workspace, "bin", "photo"), `#!/usr/bin/env bash\ncd "$(dirname "$0")/.."\nexec ${quote(process.execPath)} --experimental-strip-types --no-warnings ${quote(photoCli)} "$@"\n`);
-  await Promise.all(["hf", "snap", "photo"].map((file) => chmod(join(workspace, "bin", file), 0o755)));
+  // bin/time-left: minutes until the hard deadline, so Claude Code can pace itself.
+  await writeFile(join(workspace, "bin", "time-left"), `#!/usr/bin/env bash\nleft=$(( (${Math.floor(input.deadline / 1000)} - $(date +%s)) / 60 ))\nif [ "$left" -le 5 ]; then echo "$left minutes left: stop adding things, make sure index.html is complete and lint-clean now."; else echo "$left minutes left."; fi\n`);
+  await Promise.all(["hf", "snap", "photo", "time-left"].map((file) => chmod(join(workspace, "bin", file), 0o755)));
 
   const fonts = await fetchFonts(join(workspace, "fonts"));
   const references: string[] = [];
@@ -214,7 +216,7 @@ ls review
   return `# This edit
 
 - **Frame:** ${input.width}×${input.height} px, ${input.duration.toFixed(2)} s. Use these exact values on the root.
-- **Deadline:** be finished (final \`index.html\`, lint passing) within ${Math.max(1, Math.floor((input.deadline - Date.now()) / 60_000))} minutes from now. Spend about half the time on studying the references and building, the rest on review and fixes.
+- **Deadline:** you are stopped hard in ${Math.max(1, Math.floor((input.deadline - Date.now()) / 60_000))} minutes. Run \`bin/time-left\` after every few steps. Spend about a third of the time studying the references, a third building and the rest on review and fixes. Have a complete, lint-clean \`index.html\` saved by the halfway point and keep it working after every edit: if time runs out, the last saved \`index.html\` is rendered as it is.
 - **Footage:** \`opening.mp4\`, the creator's clip with its audio. The worker adds the audio back from it; your composition only draws the picture. Contact sheets: \`footage/sheet-001.jpg\` to \`sheet-${String(footageSheets).padStart(3, "0")}.jpg\` (12 frames 1 s apart each, so sheet k starts at (k−1)×12 s).${input.jumpCuts?.length ? ` The worker already cut the dead air out of it, so the speaker jumps at ${input.jumpCuts.map((time) => `${time.toFixed(2)} s`).join(", ")}. Hide the jumps the way the references treat cuts (a punch-in or reframe on the new segment, a graphic or B-roll across the cut); with no clear reference treatment, alternate the framing (about 1.0× and 1.08× around the face) at each jump.` : ""}
 - **Transcript:** \`transcript.json\` holds every spoken word with its index, text, start and end in seconds (Whisper; fix obvious mishearings in captions only when you are sure).
 - **Face track:** \`faces.json\` holds samples \`{t, box: {x, y, w, h} | null}\` in footage pixels.${faceTop !== undefined ? ` Across the video the face spans y ${Math.round(faceTop)}–${Math.round(faceBottom!)} px; check the exact box at each beat.` : " No face was found: still keep clear of the speaker."}
@@ -261,7 +263,7 @@ export async function runCreativeEdit(input: CreativeInput): Promise<string> {
     "--max-turns", "150", "--max-budget-usd", "15",
   ];
   let summary = "";
-  await new Promise<void>((resolve, reject) => {
+  const ran = new Promise<void>((resolve, reject) => {
     const child = spawn(join(runtimeHome, "claude/node_modules/.bin/claude"), args, {
       cwd: input.workspace,
       env: {
@@ -306,6 +308,17 @@ export async function runCreativeEdit(input: CreativeInput): Promise<string> {
       else reject(new Error(`Claude Code stopped (exit ${code ?? "killed"}). ${errors.split("\n").slice(-3).join(" ")}`.trim()));
     });
   });
+  try {
+    await ran;
+  } catch (error) {
+    // Stopped at the deadline or by a turn or budget limit: the last index.html it saved is often a working edit.
+    console.warn(`${error instanceof Error ? error.message : error} Checking the last saved index.html.`);
+    const html = await readComposition(input).catch((problem: unknown) => {
+      throw new Error(`${error instanceof Error ? error.message : error} ${problem instanceof Error ? problem.message : ""}`.trim());
+    });
+    console.log("Using the composition Claude Code saved before it stopped.");
+    return html;
+  }
   if (summary) console.log(`Claude Code summary: ${summary.replace(/\s+/g, " ").slice(0, 1200)}`);
   return readComposition(input);
 }

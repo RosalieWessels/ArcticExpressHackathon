@@ -78,3 +78,34 @@ If Vercel has `BOAT_EDIT_PLANNER=api` set explicitly, remove it or change it to 
 
 - `photo-cli.ts` is in `workerFiles`. It imports `pictures.ts` and runs from the worker folder on the VM through the `bin/photo` wrapper.
 - Keep double quotes out of the double-quoted strings in the overlay analysis prompt. A stray one broke the module once while writing this.
+
+## Follow-up: edits that ran out of time
+
+**Report:** "Version 2 didn't finish", with the generic "The Boat editor could not finish this edit." The tail of the Boat log showed the planned edit running two full planning passes after the reference analysis ("Overlay check: 5 of 8 placed. Asking for more."), then stopping after "Motion graphics placed: 3/3", before the render finished. The red "Request timeout after 61334ms" was the Boat console's own log request, not the job.
+
+**Likely cause:** with `claude-code` now the default, the creative edit ran first.
+- Its deadline left about 4 minutes of spare time, counted from after the timeline download rather than from VM creation.
+- When it failed or was stopped, its last `index.html` was thrown away.
+- The fallback then ran the full planned edit, the overlay re-plan, and a render pinned to one HyperFrames worker. Together they overran the 30-minute VM.
+- The worker never logged the actual error, so the full log can't confirm this.
+
+**Changes:**
+- **`worker/boat-entry.ts`:**
+  - Logs `Edit failed: <stack>` (URLs redacted) before reporting the failure.
+  - Passes a job deadline: process start + `jobSeconds` (1800 − 180 for provisioning − 90 for upload).
+- **`worker/reference-preview.ts`:**
+  - **One clock (`secondsLeft()`):**
+    - Claude Code's deadline leaves the render estimate (60 + 5 s per second of video) plus 300 s for a planned edit from scratch. It logs how many minutes it gets.
+    - The draft review and the overlay re-plan run only when the render estimate plus 240 s is still left; otherwise they log "Skipping …".
+    - With less than the render estimate plus 180 s left, the fallback renders the default edit without a planning request.
+  - **`renderPage`:** HyperFrames runs with `--workers auto` instead of `1`, with a timeout of whatever the job has left (at least 3 minutes). It logs the render time.
+- **`worker/creative-edit.ts`:**
+  - When Claude Code stops early (deadline, turns, budget, crash), the worker checks its last saved `index.html`. If that passes the usual checks, it renders it instead of falling back.
+  - New `bin/time-left` tool. `EDIT.md` says when the hard stop comes, to have a complete lint-clean `index.html` saved by halfway, and to keep it working.
+
+**Tested:**
+- Typecheck and build pass.
+- A stand-in `claude` that saves `index.html` and exits 1 now returns the saved composition ("Using the composition Claude Code saved before it stopped.").
+- `bin/time-left` and `bin/photo` work from the workspace.
+
+**Not tested:** `--workers auto` on the Boat VM. HyperFrames sizes workers to cores and memory, and drops to one worker on machines with 8 GB or less. The new "Rendered N s in M s" log line shows the speed-up.
