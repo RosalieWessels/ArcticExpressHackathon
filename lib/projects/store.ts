@@ -4,7 +4,7 @@ import { dataMode, startingCredits } from "@/lib/config";
 import { firestore } from "@/lib/firebase/admin";
 import { AppError } from "@/lib/http";
 import type {
-  BrandLead, BrandScan, CreativeProfile, CreditCheckout, CreditTransaction, CreditTransactionKind, GapAnalysis, JobRecord, MediaAnalysis, Project, TrendItem, TrendSettings, TrendWatch, User, VideoAsset,
+  BrandLead, BrandScan, CreativeProfile, CreditCheckout, CreditTransaction, CreditTransactionKind, GapAnalysis, JobRecord, JobStatus, MediaAnalysis, Project, TrendItem, TrendSettings, TrendWatch, User, VideoAsset,
 } from "@/types";
 
 export const sampleVideo = "/demo/sample.mp4";
@@ -51,6 +51,18 @@ export interface ConnectorKeyRecord {
 export interface CreemWallet {
   customerId: string;
   accountId: string;
+}
+
+/**
+ * Every account's activity, across all users, for the admin analytics page (lib/admin). Only the fields
+ * the numbers need: no media, plans, callback secrets or license keys.
+ */
+export interface AdminSnapshot {
+  users: { id: string; displayName: string; email?: string; createdAt?: string; credits: number }[];
+  projects: Pick<Project, "id" | "ownerId" | "title" | "createdAt">[];
+  jobs: (Pick<JobRecord, "id" | "projectId" | "credits" | "createdAt" | "updatedAt" | "revisionOf" | "mode"> & { ownerId: string; status: JobStatus })[];
+  checkouts: Pick<CreditCheckout, "requestId" | "userId" | "kind" | "packId" | "credits" | "source" | "status" | "amountPaid" | "currency" | "taxAmount" | "creditsRefunded" | "createdAt" | "updatedAt">[];
+  ledger: Pick<CreditTransaction, "userId" | "kind" | "credits" | "createdAt">[];
 }
 
 /**
@@ -153,6 +165,8 @@ export interface Store {
   saveBrandScan(scan: BrandScan): Promise<void>;
   /** Newest first by `createdAt`. */
   listBrandScans(ownerId: string, limit: number): Promise<BrandScan[]>;
+  /** Reads every account's users, projects, jobs, checkouts and ledger. Admin analytics only. */
+  adminSnapshot(): Promise<AdminSnapshot>;
 }
 
 function insufficient(needed: number, balance: number) {
@@ -198,6 +212,8 @@ function sampleData(user: User) {
 
 interface MemoryState {
   users: Set<string>;
+  /** Name, email and sign-up time of each user, for admin analytics. */
+  people: Map<string, { displayName: string; email?: string; createdAt: string }>;
   projects: Map<string, Project>;
   profiles: Map<string, CreativeProfile>;
   assets: Map<string, VideoAsset>;
@@ -222,13 +238,14 @@ const processScope = globalThis as typeof globalThis & { creatorStudioV0?: Memor
 
 function memory(): MemoryState {
   const state = processScope.creatorStudioV0 ??= {
-    users: new Set(), projects: new Map(), profiles: new Map(), assets: new Map(),
+    users: new Set(), people: new Map(), projects: new Map(), profiles: new Map(), assets: new Map(),
     jobs: new Map(), balances: new Map(), ledger: [], media: new Map(), checkouts: new Map(), creemEvents: new Set(),
     wallets: new Map(), analyses: new Map(), connectorKeys: new Map(),
     trendWatches: new Map(), trendItems: new Map(), trendSettings: new Map(), gapAnalyses: new Map(), brandLeads: new Map(), brandScans: new Map(),
   };
   // Hot reload keeps state created by older code; add fields introduced since then.
   state.users ??= new Set();
+  state.people ??= new Map();
   state.ledger ??= [];
   state.creemEvents ??= new Set();
   state.wallets ??= new Map();
@@ -251,6 +268,7 @@ const memoryStore: Store = {
     const state = memory();
     if (state.users.has(user.id)) return;
     state.users.add(user.id);
+    state.people.set(user.id, { displayName: user.displayName, email: user.email, createdAt: new Date().toISOString() });
     const { project, profile, asset } = sampleData(user);
     state.projects.set(project.id, project);
     state.profiles.set(profile.id, profile);
@@ -417,7 +435,29 @@ const memoryStore: Store = {
     return [...memory().brandScans.values()].filter((scan) => scan.ownerId === ownerId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit).map((scan) => structuredClone(scan));
   },
+  async adminSnapshot() {
+    const state = memory();
+    return {
+      users: [...state.users].map((id) => {
+        const person = state.people.get(id);
+        return { id, displayName: person?.displayName ?? id, email: person?.email, createdAt: person?.createdAt, credits: state.balances.get(id) ?? 0 };
+      }),
+      projects: [...state.projects.values()].map(({ id, ownerId, title, createdAt }) => ({ id, ownerId, title, createdAt })),
+      jobs: [...state.jobs.values()].map(({ record, ownerId }) => ({
+        id: record.id, projectId: record.projectId, credits: record.credits, createdAt: record.createdAt, updatedAt: record.updatedAt,
+        revisionOf: record.revisionOf, mode: record.mode, ownerId, status: record.event.status,
+      })),
+      checkouts: [...state.checkouts.values()].map(adminCheckout),
+      ledger: state.ledger.map(({ userId, kind, credits, createdAt }) => ({ userId, kind, credits, createdAt })),
+    };
+  },
 };
+
+const adminCheckout = (checkout: CreditCheckout): AdminSnapshot["checkouts"][number] => ({
+  requestId: checkout.requestId, userId: checkout.userId, kind: checkout.kind, packId: checkout.packId,
+  credits: checkout.credits, source: checkout.source, status: checkout.status, amountPaid: checkout.amountPaid, currency: checkout.currency,
+  taxAmount: checkout.taxAmount, creditsRefunded: checkout.creditsRefunded, createdAt: checkout.createdAt, updatedAt: checkout.updatedAt,
+});
 
 // ---------------------------------------------------------------- firestore
 
@@ -660,6 +700,30 @@ const firestoreStore: Store = {
     // Filter and sort in memory so no composite index is needed.
     return (await query<BrandScan>("brandScans", "ownerId", ownerId))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit);
+  },
+  async adminSnapshot() {
+    // Full collection reads with field masks: fine at hackathon scale. Past a few thousand jobs this wants
+    // counters or a scheduled rollup instead (see docs/2026-12-04-admin-analytics.md).
+    const [users, projects, jobs, checkouts, ledger] = await Promise.all([
+      db().collection("users").select("displayName", "email", "createdAt", "credits").get(),
+      db().collection("projects").select("ownerId", "title", "createdAt").get(),
+      db().collection("jobs").select("projectId", "credits", "createdAt", "updatedAt", "revisionOf", "mode", "ownerId", "event.status").get(),
+      db().collection("checkouts").get(),
+      db().collectionGroup("ledger").select("userId", "kind", "credits", "createdAt").get(),
+    ]);
+    return {
+      users: users.docs.map((doc) => {
+        const data = doc.data() as { displayName?: string; email?: string; createdAt?: string; credits?: number };
+        return { id: doc.id, displayName: data.displayName || data.email || doc.id, email: data.email, createdAt: data.createdAt, credits: data.credits ?? 0 };
+      }),
+      projects: projects.docs.map((doc) => ({ id: doc.id, ...(doc.data() as Omit<AdminSnapshot["projects"][number], "id">) })),
+      jobs: jobs.docs.map((doc) => {
+        const { event, ...data } = doc.data() as Omit<AdminSnapshot["jobs"][number], "id" | "status"> & { event?: { status?: JobStatus } };
+        return { ...data, id: doc.id, status: event?.status ?? "queued" };
+      }),
+      checkouts: checkouts.docs.map((doc) => adminCheckout(doc.data() as CreditCheckout)),
+      ledger: ledger.docs.map((doc) => doc.data() as AdminSnapshot["ledger"][number]),
+    };
   },
 };
 
