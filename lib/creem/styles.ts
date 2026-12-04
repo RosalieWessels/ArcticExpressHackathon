@@ -126,13 +126,13 @@ const splitProductId = (split: CreemSplit) => {
   return undefined;
 };
 
-/** POST or DELETE against Creem's test API; a 400 becomes AppError(400) with Creem's own message. */
+/** POST or DELETE against Creem's API; a 400 becomes AppError(400) with Creem's own message. */
 async function creemWrite<T>(path: string, schema: z.ZodType<T>, method: "POST" | "DELETE", body?: unknown): Promise<T> {
   const apiKey = process.env.CREEM_API_KEY;
-  if (!apiKey?.startsWith("creem_test_")) throw new AppError(503, "Creem test mode is not configured.");
+  if (!apiKey || creemMode() === "mock") throw new AppError(503, "Creem is not configured.");
   let response: Response;
   try {
-    response = await fetch(new URL(path, creemApiBase), {
+    response = await fetch(new URL(path, creemApiBase()), {
       method,
       headers: { Accept: "application/json", "x-api-key": apiKey, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -242,7 +242,7 @@ const splitState = (split: CreemSplit): SplitStatus =>
  * can report split status synchronously. Never throws; on failure statuses fall back to the listing.
  */
 export async function refreshStyleSplits(): Promise<void> {
-  if (safeMode() !== "test") return;
+  if (safeMode() === "mock") return;
   if (splitCache && Date.now() - splitCache.at < splitCacheMs) return;
   splitRefresh ??= (async () => {
     try {
@@ -264,7 +264,7 @@ export async function refreshStyleSplits(): Promise<void> {
 
 function splitStatus(profile: ListedProfile): SplitStatus {
   const payout = effectivePayout(profile);
-  if (safeMode() !== "test") {
+  if (safeMode() === "mock") {
     // Demo mode has no Creem split; report what the configured payout would give.
     return payout ? (payout.type === "email" ? "pending" : "active") : "not_configured";
   }
@@ -369,7 +369,7 @@ export async function publishStyle(user: User, profileId: string, input: { price
     },
   };
 
-  if (safeMode() === "test") {
+  if (safeMode() !== "mock") {
     splitCache = undefined;
     const productId = await ensureStyleProduct(draft);
     draft.listing.creemProductId = productId;
@@ -397,7 +397,7 @@ async function issueLicense(input: Omit<StyleLicense, "id" | "createdAt">) {
 
 /** Starts a Creem checkout for a style license, or grants it immediately in demo mode. */
 export async function createStyleCheckout(user: User, styleId: string, source: CheckoutSource): Promise<
-  { mode: "mock"; style: StyleView } | { mode: "test"; requestId: string; checkoutUrl: string; style: StyleView }
+  { mode: "mock"; style: StyleView } | { mode: "test" | "live"; requestId: string; checkoutUrl: string; style: StyleView }
 > {
   const profile = await listedStyle(styleId);
   if (profile.ownerId === user.id) throw new AppError(409, "This is your own style; it is already unlocked.");
@@ -418,7 +418,7 @@ export async function createStyleCheckout(user: User, styleId: string, source: C
     kind: "style", productId, credits: 0, styleId: profile.id, source,
     metadata: { style_id: profile.id, author: authorOf(profile) },
   });
-  return { mode: "test", requestId, checkoutUrl, style: toView(user, profile, undefined) };
+  return { mode: creemMode() as "test" | "live", requestId, checkoutUrl, style: toView(user, profile, undefined) };
 }
 
 /** Called once when a style-license checkout is paid. Must be idempotent per checkout. */

@@ -1,16 +1,17 @@
 /**
- * Creates Creator Studio's credit packs and demo discount code in Creem's test environment.
+ * Creates Creator Studio's credit packs (and, in test mode, the demo discount code) in Creem.
  * Safe to rerun: products are found by external ID and the discount by its code.
  *
  *   npm run creem:setup
  *
- * Reads CREEM_API_KEY (a creem_test_ key) and optional CREEM_CURRENCY from .env.local.
+ * Reads CREEM_API_KEY and optional CREEM_CURRENCY from .env.local. A creem_test_ key sets up the test
+ * store; a live key (creem_…) sets up the products real customers buy.
  * Also ensures the seeded marketplace style's product and, when CREEM_DEMO_AUTHOR_STORE_ID is set,
  * the product split that pays its author.
  */
 import { z } from "zod";
 import { creditPacks, demoDiscountCode, packCurrency, packExternalId } from "../lib/creem/catalog";
-import { CreemApiError, creemApiBase, creemRequest, productEntity, productList } from "../lib/creem/client";
+import { CreemApiError, creemApiBase, creemMode, creemRequest, productEntity, productList } from "../lib/creem/client";
 
 const discountEntity = z.object({ id: z.string(), code: z.string(), status: z.string().optional() }).loose();
 const splitEntity = z.object({
@@ -142,14 +143,19 @@ async function ensureDemoStyleSplit(productId: string) {
 
 async function main() {
   const apiKey = process.env.CREEM_API_KEY;
-  if (!apiKey?.startsWith("creem_test_")) {
-    throw new Error("Set CREEM_API_KEY in .env.local to a Creem test key (creem_test_…). Live keys are refused.");
-  }
-  console.log(`Creem test API: ${creemApiBase} · currency ${packCurrency()}`);
+  if (!apiKey?.startsWith("creem_")) throw new Error("Set CREEM_API_KEY in .env.local to a Creem API key (creem_test_… or creem_…).");
+  const mode = creemMode();
+  console.log(`Creem ${mode === "live" ? "LIVE" : "test"} API: ${creemApiBase()} · currency ${packCurrency()}`);
   const productIds = [];
   for (const pack of creditPacks) productIds.push(await ensureProduct(pack));
-  await ensureDiscount(productIds);
-  await ensureDemoStyleSplit(await ensureDemoStyleProduct());
+  // The demo code and the seeded style's sandbox author split are for test mode. The code is public in
+  // this repository, so it is never created in the live store.
+  if (mode === "live") {
+    await ensureDemoStyleProduct();
+  } else {
+    await ensureDiscount(productIds);
+    await ensureDemoStyleSplit(await ensureDemoStyleProduct());
+  }
   console.log("\nDone. Restart `npm run dev` so the app picks up the products.");
 }
 

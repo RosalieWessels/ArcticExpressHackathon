@@ -1,23 +1,33 @@
 import { z } from "zod";
 import { AppError } from "@/lib/http";
 
-/** Creator Studio only talks to Creem's test environment. Live keys are refused. */
-export const creemApiBase = "https://test-api.creem.io";
-
-export type CreemMode = "mock" | "test";
+export type CreemMode = "mock" | "test" | "live";
 
 /**
- * Without any Creem settings the app runs the no-key demo and grants packs immediately. Once a key
- * is present it must be a test key, and the webhook secret is optional: the app can also confirm a
- * checkout by reading it back from Creem's API.
+ * Without any Creem settings the app runs the no-key demo and grants packs immediately. A test key
+ * (creem_test_…) uses Creem's test environment; any other Creem key (creem_…) takes real payments.
+ * The webhook secret is optional: the app can also confirm a checkout by reading it back from Creem.
  */
 export function creemMode(): CreemMode {
   const apiKey = process.env.CREEM_API_KEY;
   if (!apiKey) return "mock";
-  if (!apiKey.startsWith("creem_test_")) {
-    throw new AppError(503, "CREEM_API_KEY must be a Creem test key (creem_test_…). Live keys are not supported.");
-  }
-  return "test";
+  if (apiKey.startsWith("creem_test_")) return "test";
+  if (!apiKey.startsWith("creem_")) throw new AppError(503, "CREEM_API_KEY must be a Creem API key (creem_… or creem_test_…).");
+  return "live";
+}
+
+/** Creem's API for the configured key: the test environment, or the live one for real payments. */
+export function creemApiBase() {
+  return creemMode() === "live" ? "https://api.creem.io" : "https://test-api.creem.io";
+}
+
+/**
+ * Whether a checkout or refund belongs to this app's Creem environment. Creem marks live objects
+ * "prod", so a test payment can never unlock anything in live mode, and the other way round.
+ */
+export function matchesCreemMode(mode: string | null | undefined) {
+  if (!mode) return true;
+  return creemMode() === "live" ? mode === "prod" : mode !== "prod";
 }
 
 export class CreemApiError extends Error {
@@ -39,11 +49,11 @@ interface CreemRequest {
   body?: unknown;
 }
 
-/** Calls Creem's test API and validates the response shape. Throws CreemApiError on non-2xx. */
+/** Calls Creem's API and validates the response shape. Throws CreemApiError on non-2xx. */
 export async function creemRequest<T>(path: string, schema: z.ZodType<T>, { method = "GET", query, body }: CreemRequest = {}) {
   const apiKey = process.env.CREEM_API_KEY;
-  if (!apiKey?.startsWith("creem_test_")) throw new AppError(503, "Creem test mode is not configured.");
-  const url = new URL(path, creemApiBase);
+  if (!apiKey || creemMode() === "mock") throw new AppError(503, "Creem is not configured.");
+  const url = new URL(path, creemApiBase());
   for (const [key, value] of Object.entries(query ?? {})) if (value !== undefined) url.searchParams.set(key, String(value));
   const response = await fetch(url, {
     method,
