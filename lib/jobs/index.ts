@@ -168,7 +168,8 @@ export async function submitEdit(
     libraryStyle: library?.evidence,
     imageUrls: imageUrls.length ? imageUrls : undefined,
     captionRevision: !input.plan && previous
-      ? previous.result?.captions ? { plan: previous.result.captions.plan } : { videoUrl: previous.url }
+      ? previous.result?.composition ? { videoUrl: previous.url, composition: previous.result.composition }
+        : previous.result?.captions ? { plan: previous.result.captions.plan } : { videoUrl: previous.url }
       : undefined,
     instructions: input.instructions, script: input.script, researchContext: input.researchContext,
     creativeProfile, maxCredits: input.maxCredits, outputObjectKey: output.objectKey, outputUploadUrl,

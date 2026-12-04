@@ -5,6 +5,7 @@ import { isDeepStrictEqual, promisify } from "node:util";
 import type { ReferenceStyleEvidence, StyleFingerprint } from "../types";
 import { prepareClaudeCode, runClaudeCode, type EditPlanner, type PlannerBlock } from "./claude-code.ts";
 import { hasPreparedRuntime, runtimeHome } from "./runtime.ts";
+import { runCreativeEdit, type HyperframesCommand } from "./creative-edit.ts";
 import { sampleFrame } from "./claude-preview.ts";
 import type { EditJob, EditPreview, RenderedCutaway } from "../types";
 import { captionColor, captionOptions, graphicLayerKinds, graphicLimits, graphicMotions, maxBrollClips, maxCutaways, maxPictures, maxPunches, maxStyleReferences, openingMotions, type CaptionPlan } from "./caption-plan.ts";
@@ -502,15 +503,19 @@ export const groundTruthStyle: CaptionPlan = {
 export const maxEditSeconds = 120;
 
 const quietEnv = { ...process.env, DO_NOT_TRACK: "1", HYPERFRAMES_NO_TELEMETRY: "1" };
-async function hyperframesCli(workspace: string, args: string[], timeout = 5 * 60 * 1000) {
-  const options = { cwd: workspace, timeout, env: quietEnv, maxBuffer: 3 * 1024 * 1024 };
+/** The HyperFrames CLI on this VM: the preloaded runtime when there is one, otherwise npx. */
+async function hyperframesCommand(): Promise<HyperframesCommand> {
+  const env = { DO_NOT_TRACK: "1", HYPERFRAMES_NO_TELEMETRY: "1" };
   if (await hasPreparedRuntime()) {
     const browser = (await readFile(join(runtimeHome, "browser-path"), "utf8")).trim();
-    return exec(join(runtimeHome, "render/node_modules/.bin/hyperframes"), args, {
-      ...options, env: { ...quietEnv, HYPERFRAMES_BROWSER_PATH: browser },
-    });
+    return { file: join(runtimeHome, "render/node_modules/.bin/hyperframes"), args: [], env: { ...env, HYPERFRAMES_BROWSER_PATH: browser } };
   }
-  return exec("npx", ["--yes", hyperframes, ...args], options);
+  return { file: "npx", args: ["--yes", hyperframes], env };
+}
+
+async function hyperframesCli(workspace: string, args: string[], timeout = 5 * 60 * 1000) {
+  const command = await hyperframesCommand();
+  return exec(command.file, [...command.args, ...args], { cwd: workspace, timeout, env: { ...quietEnv, ...command.env }, maxBuffer: 3 * 1024 * 1024 });
 }
 
 async function prepareRenderer(workspace: string) {
@@ -590,14 +595,18 @@ function sampleFootage(path: string, duration: number) {
   return framesAt(path, spreadTimes(duration, count).map((time) => Math.max(0.3, time)));
 }
 
-async function sampleVideo(url: string, path: string, count?: number): Promise<SampledVideo> {
+/** Downloads a video and samples stills from it. `keep` leaves the file in place (creative edits study it). */
+async function sampleVideo(url: string, path: string, count?: number, keep = false): Promise<SampledVideo & { path?: string }> {
+  let kept = false;
   try {
     await downloadMedia(url, path, { timeoutMs: 45_000, maxBytes: 512 * 1024 * 1024 });
-    return await sampleStyleFrames(path, count);
+    const sampled = await sampleStyleFrames(path, count);
+    kept = keep;
+    return keep ? { ...sampled, path } : sampled;
   } catch {
     return { duration: 0, frames: [] };
   } finally {
-    await rm(path, { force: true });
+    if (!kept) await rm(path, { force: true });
   }
 }
 
@@ -637,8 +646,13 @@ export async function renderCaptionedEdit(source: string, output: string,
   match: { apiKey?: string; planner?: EditPlanner; instructions?: string; referenceUrls?: string[]; projectStyle?: ReferenceStyleEvidence; libraryStyle?: ReferenceStyleEvidence; fingerprint?: StyleFingerprint; revision?: EditJob["captionRevision"]; broll?: EditJob["brollUrls"]; images?: EditJob["imageUrls"] } = {},
   publish?: PublishPreview,
 ) {
+  const started = Date.now();
   const workspace = await mkdtemp(join(process.cwd(), ".captioned-"));
   const urls = (match.referenceUrls ?? []).slice(0, maxStyleReferences);
+  // Claude Code edits get full creative control: it writes the composition itself (worker/creative-edit.ts).
+  const creative = match.planner === "claude-code";
+  let creativeHtml: string | undefined;
+  let previousVideo: string | undefined;
   let referencesAnalyzed = 0;
   let style = groundTruthStyle;
   const brollSent = Math.min(match.broll?.length ?? 0, maxBrollClips);
@@ -659,16 +673,19 @@ export async function renderCaptionedEdit(source: string, output: string,
       prepareRenderer(workspace),
       // Bound concurrent media downloads and frame extraction to one reference at a time.
       (async () => {
-        const references: SampledVideo[] = [];
+        const references: (SampledVideo & { path?: string })[] = [];
         const perReference = Math.max(8, Math.min(16, Math.floor(referenceFrameBudget / Math.max(1, urls.length))));
         for (const [index, url] of urls.entries()) {
-          const samples = await sampleVideo(url, join(workspace, `reference-${index}.mp4`), perReference);
+          const samples = await sampleVideo(url, join(workspace, `reference-${index}.mp4`), perReference, creative);
           if (samples.frames.length) references.push(samples);
         }
         return references;
       })(),
-      previous && "videoUrl" in previous && sampleVideo(previous.videoUrl, join(workspace, "previous.mp4"), 8)
-        .then((sampled) => sampled.frames.map((frame) => frame.data)),
+      previous && "videoUrl" in previous && sampleVideo(previous.videoUrl, join(workspace, "previous.mp4"), 8, creative)
+        .then((sampled) => {
+          previousVideo = sampled.path;
+          return sampled.frames.map((frame) => frame.data);
+        }),
       publish && publishFrame(workspace, opening, "source", publish)
         .catch(() => console.warn("Could not publish the source frame.")),
       downloadBroll(match.broll, workspace),
@@ -691,82 +708,113 @@ export async function renderCaptionedEdit(source: string, output: string,
     const projectStyle = savedProject.status === "fulfilled" ? savedProject.value : undefined;
     const libraryStyle = savedLibrary.status === "fulfilled" ? savedLibrary.value : undefined;
     console.log(`Faster-Whisper transcribed ${words.length} words. Face tracking found a face in ${faces.filter((sample) => sample.box).length} of ${faces.length} samples.`);
-    let review: ((draft: CaptionPlan, page: ReturnType<typeof composition>) => Promise<CaptionPlan>) | undefined;
-    if (match.planner === "claude-code" || match.instructions?.trim() || urls.length || projectStyle || libraryStyle || images.length || match.fingerprint || previous) {
-      if (!match.apiKey) throw new Error("Claude edit planning requires ANTHROPIC_API_KEY.");
-      if (urls.length && !references.value.length && !projectStyle && !libraryStyle) throw new Error("Could not analyze any of the selected style references.");
-      if (previousFrames.value && !previousFrames.value.length) throw new Error("Could not analyze the previous video version.");
+    if (creative && match.apiKey) {
       await onStage("editing");
-      const raw = { duration, frames: await sampleFootage(opening, duration) };
-      const codeWorkspace = match.planner === "claude-code" ? workspace : undefined;
-      const direction: StyleDirection = {
-        instructions: match.instructions, fingerprint: match.fingerprint, broll, images, projectStyle, libraryStyle,
-        previous: previous && "plan" in previous ? previous : previousFrames.value ? { frames: previousFrames.value } : undefined,
-        codeWorkspace,
-      };
-      const key = match.apiKey;
-      style = await readStyle(key, references.value, raw, words, direction);
-      referencesAnalyzed = references.value.length + (projectStyle?.examples.length ?? 0) + (libraryStyle?.examples.length ?? 0);
-      if (codeWorkspace) review = async (draft, page) => {
-        const frames = await reviewDraft(workspace, duration, page);
-        if (!frames.length) return draft;
-        const candidate = await readStyle(key, references.value, raw, words, {
-          ...direction, review: {
-            plan: draft, frames, cutaways: page.cutawaysRendered.length,
-            graphics: page.graphicsRendered, cameraMoves: page.cameraMoves,
-          },
+      // Leave time to render the result, and to fall back to the planned edit, inside the Boat VM's 30 minutes.
+      const renderSeconds = 60 + duration * 5;
+      const deadline = started + (1700 - renderSeconds - 240) * 1000;
+      try {
+        const starter = composition({ ...groundTruthStyle, punches: autoPunches(words, openingLength(groundTruthStyle.openingMotion, duration)) },
+          words, width, height, duration, faces).html;
+        const saved = [[projectStyle, "saved project reference"], [libraryStyle, "saved style library"]] as const;
+        const html = await runCreativeEdit({
+          key: match.apiKey, model: planningModel, workspace, deadline, width, height, duration, words, faces,
+          references: references.value.flatMap((reference) => reference.path ? [reference.path] : []),
+          saved: saved.flatMap(([style, label]) => style ? [{ label, notes: style.notes, examples: style.examples }] : []),
+          broll, images, instructions: match.instructions, fingerprint: match.fingerprint,
+          previous: previous && "videoUrl" in previous ? { video: previousVideo, composition: previous.composition } : undefined,
+          starter, hyperframes: await hyperframesCommand(),
         });
-        // Keep the first draft if review would undo a requested revision.
-        if (previous && "plan" in previous && isDeepStrictEqual(visibleSettings(candidate), visibleSettings(previous.plan))) return draft;
-        return candidate;
-      };
-    }
-    // Edits planned without Claude still get punch-ins, so the default edit keeps moving after the opening.
-    if (style === groundTruthStyle) style = {
-      ...groundTruthStyle,
-      punches: autoPunches(words, openingLength(style.openingMotion, duration)),
-      ...(broll.length > 0 && { cutaways: autoCutaways(words, broll, duration) }),
-    };
-    const buildPage = async (plan: CaptionPlan) => {
-      const pictures = plan.pictures.length ? await fetchPictures(plan.pictures, words, duration, workspace, images) : [];
-      const cutaways = await renderCutaways(
-        timeCutaways(plan.cutaways ?? [], words, duration, broll, plannedGraphicTimes(plan, words, duration)),
-        broll, workspace, width, height);
-      return composition(plan, words, width, height, duration, faces, pictures, cutaways);
-    };
-    if (!review && previous && "plan" in previous && isDeepStrictEqual(visibleSettings(style), visibleSettings(previous.plan))) {
-      throw new Error("The revision produced the same caption and overlay settings. Describe a visible change to make.");
-    }
-    let page = await buildPage(style);
-    if (review) {
-      console.log("Rendering draft frames for Claude Code review.");
-      const candidate = await review(style, page).catch(() => {
-        console.warn("Claude Code draft review was unavailable. Rendering the first plan.");
-        return style;
-      });
-      if (!isDeepStrictEqual(visibleSettings(candidate), visibleSettings(style))) {
-        console.log("Claude Code revised the edit after reviewing the draft frames.");
-        style = candidate;
-        page = await buildPage(style);
+        await onStage("rendering");
+        await renderPage(workspace, html, duration, output, publish ? { timestamp: Math.min(1.2, duration / 2), publish } : undefined);
+        creativeHtml = html;
+        referencesAnalyzed = references.value.length + (projectStyle?.examples.length ?? 0) + (libraryStyle?.examples.length ?? 0);
+        console.log("Rendered Claude Code's own composition.");
+      } catch (error) {
+        console.warn(`Creative edit unavailable, rendering the planned edit instead: ${error instanceof Error ? error.message : error}`);
       }
-      if (previous && "plan" in previous && isDeepStrictEqual(visibleSettings(style), visibleSettings(previous.plan))) {
+    }
+    if (!creativeHtml) {
+      let review: ((draft: CaptionPlan, page: ReturnType<typeof composition>) => Promise<CaptionPlan>) | undefined;
+      if (match.planner === "claude-code" || match.instructions?.trim() || urls.length || projectStyle || libraryStyle || images.length || match.fingerprint || previous) {
+        if (!match.apiKey) throw new Error("Claude edit planning requires ANTHROPIC_API_KEY.");
+        if (urls.length && !references.value.length && !projectStyle && !libraryStyle) throw new Error("Could not analyze any of the selected style references.");
+        if (previousFrames.value && !previousFrames.value.length) throw new Error("Could not analyze the previous video version.");
+        await onStage("editing");
+        const raw = { duration, frames: await sampleFootage(opening, duration) };
+        // After a failed creative edit, plan with the API: it is the faster way to still finish in time.
+        const codeWorkspace = match.planner === "claude-code" && !(creative && match.apiKey) ? workspace : undefined;
+        const direction: StyleDirection = {
+          instructions: match.instructions, fingerprint: match.fingerprint, broll, images, projectStyle, libraryStyle,
+          previous: previous && "plan" in previous ? previous : previousFrames.value ? { frames: previousFrames.value } : undefined,
+          codeWorkspace,
+        };
+        const key = match.apiKey;
+        style = await readStyle(key, references.value, raw, words, direction);
+        referencesAnalyzed = references.value.length + (projectStyle?.examples.length ?? 0) + (libraryStyle?.examples.length ?? 0);
+        if (codeWorkspace) review = async (draft, page) => {
+          const frames = await reviewDraft(workspace, duration, page);
+          if (!frames.length) return draft;
+          const candidate = await readStyle(key, references.value, raw, words, {
+            ...direction, review: {
+              plan: draft, frames, cutaways: page.cutawaysRendered.length,
+              graphics: page.graphicsRendered, cameraMoves: page.cameraMoves,
+            },
+          });
+          // Keep the first draft if review would undo a requested revision.
+          if (previous && "plan" in previous && isDeepStrictEqual(visibleSettings(candidate), visibleSettings(previous.plan))) return draft;
+          return candidate;
+        };
+      }
+      // Edits planned without Claude still get punch-ins, so the default edit keeps moving after the opening.
+      if (style === groundTruthStyle) style = {
+        ...groundTruthStyle,
+        punches: autoPunches(words, openingLength(style.openingMotion, duration)),
+        ...(broll.length > 0 && { cutaways: autoCutaways(words, broll, duration) }),
+      };
+      const buildPage = async (plan: CaptionPlan) => {
+        const pictures = plan.pictures.length ? await fetchPictures(plan.pictures, words, duration, workspace, images) : [];
+        const cutaways = await renderCutaways(
+          timeCutaways(plan.cutaways ?? [], words, duration, broll, plannedGraphicTimes(plan, words, duration)),
+          broll, workspace, width, height);
+        return composition(plan, words, width, height, duration, faces, pictures, cutaways);
+      };
+      if (!review && previous && "plan" in previous && isDeepStrictEqual(visibleSettings(style), visibleSettings(previous.plan))) {
         throw new Error("The revision produced the same caption and overlay settings. Describe a visible change to make.");
       }
+      let page = await buildPage(style);
+      if (review) {
+        console.log("Rendering draft frames for Claude Code review.");
+        const candidate = await review(style, page).catch(() => {
+          console.warn("Claude Code draft review was unavailable. Rendering the first plan.");
+          return style;
+        });
+        if (!isDeepStrictEqual(visibleSettings(candidate), visibleSettings(style))) {
+          console.log("Claude Code revised the edit after reviewing the draft frames.");
+          style = candidate;
+          page = await buildPage(style);
+        }
+        if (previous && "plan" in previous && isDeepStrictEqual(visibleSettings(style), visibleSettings(previous.plan))) {
+          throw new Error("The revision produced the same caption and overlay settings. Describe a visible change to make.");
+        }
+      }
+      renderedCutaways = page.cutawaysRendered;
+      console.log(`B-roll: ${broll.length} of ${brollSent} clips usable; cutaways planned ${style.cutaways?.length ?? 0}, rendered ${renderedCutaways.length}.`);
+      console.log(`Punch-ins planned: ${style.punches?.length ?? 0}; camera moves rendered: ${page.cameraMoves}.`);
+      console.log(`Motion graphics placed: ${page.graphicsRendered}/${style.graphics?.length ?? 0}.`);
+      for (const conflict of page.faceConflicts) console.log(`Face rule: ${conflict}.`);
+      await onStage("rendering");
+      await renderPage(workspace, page.html, duration, output,
+        publish && page.previewAt !== undefined ? { timestamp: page.previewAt, publish } : undefined);
     }
-    renderedCutaways = page.cutawaysRendered;
-    console.log(`B-roll: ${broll.length} of ${brollSent} clips usable; cutaways planned ${style.cutaways?.length ?? 0}, rendered ${renderedCutaways.length}.`);
-    console.log(`Punch-ins planned: ${style.punches?.length ?? 0}; camera moves rendered: ${page.cameraMoves}.`);
-    console.log(`Motion graphics placed: ${page.graphicsRendered}/${style.graphics?.length ?? 0}.`);
-    for (const conflict of page.faceConflicts) console.log(`Face rule: ${conflict}.`);
-    await onStage("rendering");
-    await renderPage(workspace, page.html, duration, output,
-      publish && page.previewAt !== undefined ? { timestamp: page.previewAt, publish } : undefined);
   } finally {
     await rm(workspace, { recursive: true, force: true });
   }
   const { stdout } = await exec("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", output], { timeout: 20_000 });
   const durationSeconds = Number(stdout.trim());
   if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) throw new Error("FFprobe could not determine the rendered duration.");
+  // A creative edit has no caption plan: its composition is the record a revision starts from.
+  if (creativeHtml) return { durationSeconds, words, composition: creativeHtml };
   return {
     durationSeconds, words,
     captions: {

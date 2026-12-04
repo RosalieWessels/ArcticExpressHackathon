@@ -35,7 +35,7 @@ async function runJob(jobPath: string) {
     const input = await downloadTimeline(job.footageUrls, workspace, maxEditSeconds);
     const stages = {
       transcribing: [25, "Transcribing speech and tracking the face."],
-      editing: [50, planner === "claude-code" ? "Planning and reviewing the edit with Claude Code." : "Planning the edit with Claude."],
+      editing: [50, planner === "claude-code" ? "Claude Code is editing the video to match your references." : "Planning the edit with Claude."],
       rendering: [65, "Rendering captions with HyperFrames."],
     } as const;
     const { words, ...result } = await renderCaptionedEdit(input, output, (stage) => {
