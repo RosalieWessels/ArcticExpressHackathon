@@ -98,3 +98,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-04 | [One side panel for the studio, a single brief with an example, and a clean phone layout](2026-12-04-studio-panel-and-mobile.md) | Studio, homepage, app pages on phones |
 | 2026-12-04 | [Admin analytics: revenue read live from Creem, next to what Atelier recorded](2026-12-04-creem-revenue-check.md) | `lib/creem/revenue.ts`, admin page, admin table styles |
 | 2026-12-04 | [Creative edits start from a beat script: one visual per spoken line](2026-12-04-beat-script.md) | `worker/beat-script.ts`, creative edit brief and skill |
+| 2026-12-04 | [Creative edits with a failing script or stacked text are no longer rendered](2026-12-04-broken-script-gate.md) | `worker/layout-check.ts`, creative edit readability gate |

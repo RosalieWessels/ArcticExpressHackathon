@@ -233,7 +233,7 @@ ls review
 - **Transcript:** \`transcript.json\` holds every spoken word with its index, text, start and end in seconds (Whisper; fix obvious mishearings in captions only when you are sure).
 - **Face track:** \`faces.json\` holds samples \`{t, box: {x, y, w, h} | null}\` in footage pixels.${faceTop !== undefined ? ` Across the video the face spans y ${Math.round(faceTop)}–${Math.round(faceBottom!)} px; check the exact box at each beat.` : " No face was found: still keep clear of the speaker."}
 - **Fonts** (in \`fonts/\`, load with @font-face): ${fonts.length ? fonts.join(", ") : "none could be downloaded; use Liberation Sans, DejaVu Sans or another installed font"}. You may download other OFL fonts from https://github.com/google/fonts into \`fonts/\` if the reference clearly uses a different face.
-- **Tools:** \`bin/hf\` is the HyperFrames CLI (\`bin/hf lint\`, \`bin/hf snapshot\`, \`bin/hf measure …\`, \`bin/hf docs\`). \`bin/snap\` renders review frames. \`bin/check\` lists overlapping text and text that can't be read against what's behind it, across the whole edit; it must report no problems before you finish. \`bin/photo "neural network diagram" 4\` downloads up to 4 public-domain photos or diagrams for a query into \`photos/\` and lists them: look at them and use the ones that fit (or draw the diagram yourself in SVG). ffmpeg and ffprobe are installed.
+- **Tools:** \`bin/hf\` is the HyperFrames CLI (\`bin/hf lint\`, \`bin/hf snapshot\`, \`bin/hf measure …\`, \`bin/hf docs\`). \`bin/snap\` renders review frames. \`bin/check\` lists script errors (a failing script means nothing animates and every element shows at once), missing files, overlapping text and text that can't be read against what's behind it, across the whole edit; it must report no problems before you finish. An edit whose script fails, or with text stacked over text, is thrown away. \`bin/photo "neural network diagram" 4\` downloads up to 4 public-domain photos or diagrams for a query into \`photos/\` and lists them: look at them and use the ones that fit (or draw the diagram yourself in SVG). ffmpeg and ffprobe are installed.
 - **Starting point:** \`starter.html\`, a working composition (captions, face-safe placement, punch-ins). \`motion-kit.js\` has GSAP helpers. GSAP is \`gsap.min.js\`.
 - **Rules and craft:** \`skills/creative-edit.md\` (read it first and follow it), \`skills/graphics-notes.md\` and \`skills/reel-editing.md\`.
 
@@ -317,6 +317,10 @@ export async function runCreativeEdit(input: CreativeInput): Promise<string> {
   return fixReadability(input, config, html);
 }
 
+/** Above this share of sampled moments with overlapping text, the edit is rejected rather than rendered. */
+const maxOverlapShare = 0.2;
+type LayoutResult = Awaited<ReturnType<typeof layoutCheck>>;
+
 /**
  * The readability gate: overlapping text and text that cannot be read against what is behind it. With time left,
  * Claude Code gets one short session to fix exactly those findings; its fix is kept only if it leaves fewer problems.
@@ -333,18 +337,29 @@ async function fixReadability(input: CreativeInput, config: string, html: string
     return html;
   }
   console.log(`Readability check: ${first.blocking.length} problems.\n${describeFindings(first.blocking)}`);
-  if (input.deadline - Date.now() < 3 * 60_000) return html;
+  // A composition whose script fails renders with everything on screen at once: never ship it, fall back instead.
+  // The same goes for text stacked over text through much of the video: the planned edit is the better result.
+  const unusable = (check: LayoutResult) => check.scriptFails || check.overlapShare > maxOverlapShare;
+  const rejection = (check: LayoutResult) => new Error(`Claude Code's composition was rejected: ${check.scriptFails ? "its script fails in the browser, so nothing would animate" : `text overlaps other text in ${Math.round(check.overlapShare * 100)}% of the video`}.\n${describeFindings(check.blocking.slice(0, 4))}`);
+  if (input.deadline - Date.now() < 3 * 60_000) {
+    if (unusable(first)) throw rejection(first);
+    return html;
+  }
   await writeFile(join(input.workspace, "index.checked.html"), html);
-  const prompt = `index.html in this folder is a finished edit, but text in it is unreadable. Fix only these problems, keeping the style, timing and everything else the same:\n${describeFindings(first.blocking)}\n\n`
+  const prompt = `index.html in this folder is a finished edit with problems that would show in the video. Fix only these problems, keeping the style, timing and everything else the same:\n${describeFindings(first.blocking)}\n\n`
+    + "A failing script: fix the error bin/check prints so the timeline builds and registers, then confirm with `bin/snap` at two times that captions change. "
     + "Overlapping text: show one caption layer only (remove any second caption system), hide each caption chunk before the next one shows, and give every overlay text its own zone clear of captions and other text. Text over a photo, card or busy footage: move it off the image, or put it on its own solid or strongly shaded backing. Check your fix with `bin/check` (and `bin/snap` at the listed times), and stop when bin/check reports no problems. Do not start other changes.";
   await runClaude(input, config, prompt, input.deadline, { turns: 60, budget: 6 }).catch((error: unknown) =>
     console.warn(`The readability fix stopped: ${error instanceof Error ? error.message : error}`));
   const fixed = await readComposition(input).catch(() => undefined);
   const second = fixed && fixed !== html ? await layoutCheck(input.workspace, command, input.duration).catch(() => undefined) : undefined;
-  if (fixed && second && second.blocking.length < first.blocking.length) {
+  const better = second && !second.scriptFails && (first.scriptFails || second.blocking.length < first.blocking.length);
+  if (fixed && second && better) {
+    if (unusable(second)) throw rejection(second);
     console.log(`Readability check after the fix: ${second.blocking.length} problems.${second.blocking.length ? `\n${describeFindings(second.blocking)}` : ""}`);
     return fixed;
   }
+  if (unusable(first)) throw rejection(first);
   console.warn("The readability fix did not help. Rendering the checked composition.");
   await writeFile(join(input.workspace, "index.html"), html);
   return html;

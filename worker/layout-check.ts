@@ -1,7 +1,9 @@
 /**
  * Readability gate for creative edits, built on `hyperframes check`: text blocks that overlap each other (stacked
  * captions, a headline over another label) and text without enough contrast against what is behind it (a headline
- * printed over a photo). Used by the worker after Claude Code finishes, and by Claude Code itself as `bin/check`:
+ * printed over a photo), plus a script that fails in the browser. A failing script is the worst case: no animation
+ * runs, so HyperFrames renders the page as it stands, with every caption chunk, photo and label on screen at once for
+ * the whole video, and the layout pass still reports nothing because it only sees the static page. Used by the worker after Claude Code finishes, and by Claude Code itself as `bin/check`:
  *   node layout-check.ts <duration>     (run in the workspace; prints the findings, exit 1 when any block)
  */
 import { execFile } from "node:child_process";
@@ -27,6 +29,10 @@ export interface LayoutFinding {
 
 /** Findings that make text unreadable; anything else is advice. */
 const blockingCodes = new Set(["content_overlap", "contrast_aa_failure"]);
+/** Findings that mean the composition's script does not run: nothing animates. */
+const scriptCodes = new Set(["page_error", "invalid_inline_script_syntax"]);
+/** Local files the page asks for and cannot load (an image or font that will be missing from the video). */
+const missingCodes = new Set(["http_error", "request_failed"]);
 
 type RawFinding = {
   code?: string; severity?: string; selector?: string; containerSelector?: string; text?: string; message?: string;
@@ -47,10 +53,12 @@ export async function layoutCheck(workspace: string, command: LayoutCommand, dur
   });
   const report = JSON.parse(stdout.slice(stdout.indexOf("{"))) as Record<string, { findings?: RawFinding[] } | unknown>;
   const findings: LayoutFinding[] = [];
-  for (const section of ["layout", "contrast"]) {
+  for (const section of ["lint", "runtime", "layout", "contrast"]) {
     const part = report[section] as { findings?: RawFinding[] } | undefined;
     for (const raw of part?.findings ?? []) {
       if (!raw.code || !raw.selector) continue;
+      // From lint and the runtime pass, only a failing script or a missing file matters here.
+      if ((section === "lint" || section === "runtime") && !scriptCodes.has(raw.code) && !(section === "runtime" && missingCodes.has(raw.code) && !/favicon/i.test(raw.message ?? ""))) continue;
       findings.push({
         code: raw.code, severity: raw.severity ?? "info", selector: raw.selector, other: raw.containerSelector,
         text: raw.text?.slice(0, 60), message: (raw.message ?? "").slice(0, 200),
@@ -60,10 +68,14 @@ export async function layoutCheck(workspace: string, command: LayoutCommand, dur
     }
   }
   // An overlap that only lasts a crossfade (under 0.2 s) is a transition, not a readability problem.
-  const blocking = findings.filter((finding) => blockingCodes.has(finding.code) && finding.severity === "error"
-    && !(finding.code === "content_overlap" && finding.heldMs !== undefined && finding.heldMs < 200));
+  const script = findings.filter((finding) => scriptCodes.has(finding.code));
+  const missing = findings.filter((finding) => missingCodes.has(finding.code));
+  const blocking = [...script, ...missing, ...findings.filter((finding) => blockingCodes.has(finding.code) && finding.severity === "error"
+    && !(finding.code === "content_overlap" && finding.heldMs !== undefined && finding.heldMs < 200))];
   const advice = findings.filter((finding) => !blocking.includes(finding) && finding.code === "outside_safe_zone");
-  return { blocking, advice };
+  // Share of the sampled moments where text overlaps text: high means stacked captions, not one bad label.
+  const overlapTimes = new Set(blocking.filter((finding) => finding.code === "content_overlap").flatMap((finding) => finding.times));
+  return { blocking, advice, scriptFails: script.length > 0, overlapShare: overlapTimes.size / samples };
 }
 
 const span = (times: number[]) => times.length ? (times.length === 1 ? `at ${times[0]} s` : `${times[0]}–${times[times.length - 1]} s`) : "";
@@ -71,6 +83,8 @@ const span = (times: number[]) => times.length ? (times.length === 1 ? `at ${tim
 /** One line per finding, for Claude Code and the Boat log. */
 export function describeFindings(findings: LayoutFinding[]) {
   return findings.map((finding) => {
+    if (scriptCodes.has(finding.code)) return `- The page's script fails: ${finding.message}. No animation runs, so every caption, photo and label shows at once for the whole video. Fix this first.`;
+    if (missingCodes.has(finding.code)) return `- A file the page uses cannot be loaded: ${finding.message}.`;
     const what = finding.code === "content_overlap" ? `text overlaps ${finding.other ?? "another text block"}`
       : finding.code === "contrast_aa_failure" ? `text is hard to read against what is behind it (${finding.message})`
       : finding.message;
@@ -82,8 +96,8 @@ export function describeFindings(findings: LayoutFinding[]) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const duration = Number(process.argv[2]) || 30;
   const { blocking, advice } = await layoutCheck(process.cwd(), { file: join(process.cwd(), "bin", "hf"), args: [], env: {} }, duration);
-  if (!blocking.length) console.log("No overlapping or unreadable text.");
-  else console.log(`${blocking.length} readability problem${blocking.length === 1 ? "" : "s"} to fix:\n${describeFindings(blocking)}`);
+  if (!blocking.length) console.log("No script errors, missing files, or overlapping or unreadable text.");
+  else console.log(`${blocking.length} problem${blocking.length === 1 ? "" : "s"} to fix:\n${describeFindings(blocking)}`);
   if (advice.length) console.log(`\nAlso outside a platform safe area (fix if it is important text):\n${describeFindings(advice.slice(0, 15))}`);
   process.exit(blocking.length ? 1 : 0);
 }
