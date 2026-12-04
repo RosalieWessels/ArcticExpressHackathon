@@ -136,7 +136,7 @@ export function Studio({ projectId, maxUploadBytes }: {
   useEffect(() => {
     if (!data || toolChosen.current) return;
     toolChosen.current = true;
-    const hasClips = data.assets.some((asset) => asset.ready && asset.kind === "footage");
+    const hasClips = data.assets.some((asset) => asset.ready && asset.kind === "footage" && roleOf(asset, metaRef.current) === "clip");
     setTool(!hasClips ? "media" : !data.jobs.length ? "ai" : undefined);
   }, [data]);
 
@@ -169,8 +169,8 @@ export function Studio({ projectId, maxUploadBytes }: {
   const orderedFootage = [...footage].reverse();
   const mainClips = orderedFootage.filter((asset) => roleOf(asset, meta) !== "broll");
   const draftTimeline: EditTimeline = {
-    clipAssetIds: (mainClips.length ? mainClips : orderedFootage).map(({ id }) => id),
-    brollAssetIds: mainClips.length ? orderedFootage.filter((asset) => roleOf(asset, meta) === "broll").map(({ id }) => id) : [],
+    clipAssetIds: mainClips.map(({ id }) => id),
+    brollAssetIds: orderedFootage.filter((asset) => roleOf(asset, meta) === "broll").map(({ id }) => id),
   };
   function timelineFor(version?: JobRecord): EditTimeline {
     if (version?.timeline) return version.timeline;
@@ -311,10 +311,10 @@ export function Studio({ projectId, maxUploadBytes }: {
     setTimeout(() => document.getElementById("studio-prompt")?.focus(), 60);
   }
 
-  const hasFootage = footage.length > 0;
+  const hasFootage = editTimeline.clipAssetIds.length > 0;
   const busyUploads = uploads.some((upload) => upload.status !== "failed");
   const revisingNumber = revisionOf && data ? data.jobs.length - data.jobs.findIndex((job) => job.id === revisionOf) : undefined;
-  const blockedReason = !hasFootage ? "Add at least one clip first."
+  const blockedReason = !hasFootage ? "Add a talking-head clip first."
     : busyUploads ? "Wait for the uploads to finish."
     : hasImports || addingReference ? "Wait for the project reference to finish importing."
     : editTimeline.brollAssetIds.length > maxBrollClips ? `Use up to ${maxBrollClips} B-roll clips in an edit.`
@@ -324,10 +324,7 @@ export function Studio({ projectId, maxUploadBytes }: {
   const clipSeconds = (asset: VideoAsset) => meta[asset.id]?.duration ?? asset.durationSeconds ?? unknownClipSeconds;
   const sourceTimeline = submission ?? (activeJob ? timelineFor(activeJob) : editTimeline);
   const assetsById = new Map(footage.map((asset) => [asset.id, asset]));
-  const timelineClips = [
-    ...sourceTimeline.clipAssetIds.map((id) => ({ id, kind: "clip" as const })),
-    ...sourceTimeline.brollAssetIds.map((id) => ({ id, kind: "broll" as const })),
-  ].flatMap(({ id, kind }): TimelineClip[] => {
+  const timelineClips = sourceTimeline.clipAssetIds.flatMap((id): TimelineClip[] => {
     const asset = assetsById.get(id);
     if (!asset) return [];
     return [{
@@ -335,7 +332,6 @@ export function Studio({ projectId, maxUploadBytes }: {
       label: asset.filename,
       duration: meta[asset.id]?.duration ?? asset.durationSeconds,
       thumb: meta[asset.id]?.thumb,
-      kind,
     }];
   });
   const showSource = editLocked || tool === "ai" || !result;
@@ -348,11 +344,10 @@ export function Studio({ projectId, maxUploadBytes }: {
     : sourceSeconds;
 
   const layers: TimelineLayer[] = [];
+  const cutaways = result?.captions?.broll?.cutaways ?? [];
   if (result && selected) {
     const plan = result.captions?.plan;
     if (plan) layers.push({ id: "captions", label: "Captions", detail: `${words(plan.captions)} · ${plan.treatment.replace(/-/g, " ")}` });
-    const cutaways = result.captions?.broll?.used;
-    if (cutaways) layers.push({ id: "broll", label: "B-roll", detail: `${cutaways} ${cutaways === 1 ? "cutaway" : "cutaways"}` });
     layers.push({ id: "audio", label: "Original audio" });
     for (const overlay of selected.plan?.overlays ?? []) {
       layers.push({ id: "text", label: overlay.text, detail: words(overlay.style), start: overlay.start, end: overlay.end });
@@ -371,6 +366,11 @@ export function Studio({ projectId, maxUploadBytes }: {
   function selectTrack(id: string | undefined) {
     setTrackId(id);
     if (!id) return;
+    if (id.startsWith("cutaway-")) {
+      const cutaway = cutaways[Number(id.slice("cutaway-".length))];
+      if (cutaway) player.seek(cutaway.start);
+      return;
+    }
     if (id === "captions") setTool("captions");
     else if (id === "audio" || id === "music") setTool("audio");
     else if (id !== "text") setTool("media");
@@ -446,6 +446,7 @@ export function Studio({ projectId, maxUploadBytes }: {
                 playing={!showSource && player.state.playing}
                 onSeek={showSource ? setSourceTime : player.seek}
                 clips={timelineClips}
+                cutaways={showSource ? [] : cutaways}
                 layers={showSource ? [] : layers}
                 markers={showSource ? [] : markers}
                 onMarker={(marker) => {

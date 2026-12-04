@@ -20,7 +20,7 @@ export interface PendingUpload {
 
 const hints: Record<Role, string> = {
   clip: "Your main takes, talking to camera",
-  broll: "Cutaways: screens, places, hands, details",
+  broll: "Upload cutaways here. The editor places them where they fit.",
   reference: "Reels whose editing style you want",
 };
 

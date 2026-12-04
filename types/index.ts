@@ -262,6 +262,12 @@ export interface EditJob {
   callbackToken: string;
 }
 
+export interface RenderedCutaway {
+  clip: string;
+  start: number;
+  end: number;
+}
+
 export interface EditResult {
   jobId: string;
   outputObjectKey: string;
@@ -272,7 +278,7 @@ export interface EditResult {
     referencesAnalyzed: number;
     referencesRequested: number;
     /** B-roll clips sent with the edit, and cutaways rendered from them. */
-    broll?: { sent: number; used: number };
+    broll?: { sent: number; used: number; cutaways?: RenderedCutaway[] };
   };
   /** The Boat worker's measurements of the finished edit. Saved as the version's analysis, so it can be roasted. */
   analysis?: MeasuredVideo;

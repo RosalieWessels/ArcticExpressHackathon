@@ -28,6 +28,7 @@ import {
 } from "react";
 import { AudioLines, Captions, Eye, Film, Minus, Music, Plus, Type, Volume2, VolumeX, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import type { RenderedCutaway } from "@/types";
 import { useFilmstrip, useWaveform, type FilmstripState, type WaveformState } from "./timeline-media";
 
 /** A source clip on the timeline before a finished version exists. */
@@ -38,12 +39,11 @@ export interface TimelineClip {
   duration?: number;
   /** A data URL frame captured at upload, if the browser could decode the file. */
   thumb?: string;
-  kind: "clip" | "broll";
 }
 
 /** A labelled layer the selected version rendered, drawn as its own track under the video track. */
 export interface TimelineLayer {
-  id: "captions" | "broll" | "audio" | "music" | "text";
+  id: "captions" | "audio" | "music" | "text";
   label: string;
   /** Short detail shown inside the bar, e.g. "Active word · pill". */
   detail?: string;
@@ -69,9 +69,11 @@ export interface TimelineProps {
   playing: boolean;
   /** Called continuously while the creator scrubs, and on tap. The shell pauses and seeks the player. */
   onSeek: (seconds: number) => void;
-  /** Source clips, shown on the video track when there is no finished version (main clips) and on an overlay track (B-roll). */
+  /** Primary source clips, shown on the video track before a finished version. */
   clips: TimelineClip[];
-  /** Layers of the finished version: captions, B-roll cutaways, original audio, music. */
+  /** The B-roll intervals actually present in the finished version. */
+  cutaways: RenderedCutaway[];
+  /** Layers of the finished version: captions, original audio, music and text. */
   layers: TimelineLayer[];
   markers?: TimelineMarker[];
   onMarker?: (marker: TimelineMarker) => void;
@@ -111,7 +113,6 @@ const MARKER = "var(--track-marker)";
 const layerLook: Record<TimelineLayer["id"], { icon: LucideIcon; background: string; wave?: string }> = {
   captions: { icon: Captions, background: "var(--track-captions)" },
   text: { icon: Type, background: "var(--track-text)" },
-  broll: { icon: Film, background: "var(--track-broll)" },
   audio: { icon: AudioLines, background: "var(--track-audio)", wave: "var(--track-audio-wave)" },
   music: { icon: Music, background: "var(--track-music)", wave: "var(--track-music-wave)" },
 };
@@ -273,12 +274,9 @@ function ThumbFill({ thumb }: { thumb?: string }) {
   );
 }
 
-function ClipPill({ children, chip }: { children: string; chip?: string }) {
+function ClipPill({ children }: { children: string }) {
   return (
-    <span className="pointer-events-none absolute bottom-1 left-1.5 z-[1] flex max-w-[calc(100%-12px)] items-center gap-1 rounded-full bg-black/60 px-1.5 py-px text-[10px] leading-4 font-medium text-white">
-      {chip && <span className="shrink-0 rounded-full bg-white/20 px-1 text-[9px] uppercase tracking-wide">{chip}</span>}
-      <span className="truncate">{children}</span>
-    </span>
+    <span className="pointer-events-none absolute bottom-1 left-1.5 z-[1] max-w-[calc(100%-12px)] truncate rounded-full bg-black/60 px-1.5 py-px text-[10px] leading-4 font-medium text-white">{children}</span>
   );
 }
 
@@ -361,7 +359,7 @@ const Tracks = memo(function Tracks({
   strip,
   wave,
   mainClips,
-  brollClips,
+  cutaways,
   layers,
   selectedId,
   select,
@@ -372,7 +370,7 @@ const Tracks = memo(function Tracks({
   strip: FilmstripState;
   wave: WaveformState;
   mainClips: TimelineClip[];
-  brollClips: TimelineClip[];
+  cutaways: RenderedCutaway[];
   layers: TimelineLayer[];
   selectedId?: string;
   select: (id: string) => void;
@@ -432,35 +430,36 @@ const Tracks = memo(function Tracks({
         )}
       </div>
 
-      {/* Overlay track. B-roll clips carry no positions yet, so they are laid end to end from 0. */}
-      {brollClips.length > 0 && (
-        <div className="relative" style={{ height: BROLL_H }}>
-          {sequence(brollClips).map(({ clip, left, width }) => (
-            <button
-              key={clip.id}
-              type="button"
-              data-select
-              aria-label={`B-roll ${clip.label}`}
-              aria-pressed={selectedId === clip.id}
-              onClick={(event) => {
-                event.stopPropagation();
-                select(clip.id);
-              }}
-              className={bar}
-              style={{ left, width }}
-            >
-              <ThumbFill thumb={clip.thumb} />
-              <span aria-hidden className="absolute inset-0 bg-[var(--track-broll)]/30" />
-              {width > 40 && <ClipPill chip="B-roll">{clip.label}</ClipPill>}
-              {selectedId === clip.id && <SelectionFrame />}
-            </button>
-          ))}
+      {cutaways.length > 0 && (
+        <div role="group" aria-label="B-roll cutaways" className="relative" style={{ height: BROLL_H }}>
+          {cutaways.map(({ clip, start, end }, index) => {
+            const id = `cutaway-${index}`;
+            return (
+              <button
+                key={id}
+                type="button"
+                data-select
+                aria-label={`B-roll ${clip}, ${formatTime(start)} to ${formatTime(end)}`}
+                aria-pressed={selectedId === id}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  select(id);
+                }}
+                className={cn(bar, "flex items-center gap-1.5 bg-[var(--track-broll)] px-2 text-[11px] font-medium text-white")}
+                style={{ left: start * pps, width: Math.max(4, (Math.min(end, span) - start) * pps) }}
+              >
+                <Film className="size-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{clip}</span>
+                {selectedId === id && <SelectionFrame />}
+              </button>
+            );
+          })}
         </div>
       )}
 
       {/* Layer tracks of the finished version */}
       {layers.map((layer) => {
-        const look = layerLook[layer.id] ?? layerLook.broll;
+        const look = layerLook[layer.id];
         const Icon = look.icon;
         const start = clamp(layer.start ?? 0, 0, Math.max(span, 0));
         const end = Math.max(start, layer.end ?? span);
@@ -528,11 +527,10 @@ export function Timeline(props: TimelineProps) {
     latest.current = props;
   });
 
-  const clips = useStableList(props.clips);
+  const mainClips = useStableList(props.clips);
+  const cutaways = useStableList(props.cutaways);
   const layers = useStableList(props.layers);
   const markers = useStableList(props.markers ?? []);
-  const mainClips = useMemo(() => clips.filter((clip) => clip.kind === "clip"), [clips]);
-  const brollClips = useMemo(() => clips.filter((clip) => clip.kind === "broll"), [clips]);
   const mainSeconds = useMemo(() => mainClips.reduce((sum, clip) => sum + clipSeconds(clip), 0), [mainClips]);
 
   // Seconds the timeline spans and the player can seek within.
@@ -786,7 +784,7 @@ export function Timeline(props: TimelineProps) {
   const offset = width / 2 - display * pps;
   const smooth = !playing && scrub === null && !dragging && !zooming && !reducedMotion;
   const cover = strip.frames.find(Boolean) ?? mainClips.find((clip) => clip.thumb)?.thumb;
-  const brollRow = brollClips.length > 0;
+  const brollRow = cutaways.length > 0;
   const videoTop = PAD_Y + RULER_H + GAP;
 
   const ruler = useMemo(
@@ -802,13 +800,13 @@ export function Timeline(props: TimelineProps) {
         strip={strip}
         wave={wave}
         mainClips={mainClips}
-        brollClips={brollClips}
+        cutaways={cutaways}
         layers={layers}
         selectedId={selectedId}
         select={select}
       />
     ),
-    [span, pps, videoUrl, strip, wave, mainClips, brollClips, layers, selectedId, select],
+    [span, pps, videoUrl, strip, wave, mainClips, cutaways, layers, selectedId, select],
   );
 
   if (empty) {
@@ -869,8 +867,8 @@ export function Timeline(props: TimelineProps) {
         </div>
         {/* Edits-style track headers: a raised cell per row, an eye for visual layers and a speaker for sound. */}
         {brollRow && (
-          <div className={cn(gutterRow, "rounded-md bg-[var(--studio-raised)] text-[var(--studio-muted)]")} style={{ height: BROLL_H }} aria-hidden>
-            <Eye className="size-3.5" strokeWidth={2} />
+          <div className={cn(gutterRow, "rounded-md bg-[var(--studio-raised)] text-[var(--studio-muted)]")} style={{ height: BROLL_H }} aria-hidden title="B-roll">
+            <Film className="size-3.5" strokeWidth={2} />
           </div>
         )}
         {layers.map((layer) => {

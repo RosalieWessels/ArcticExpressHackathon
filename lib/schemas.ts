@@ -240,7 +240,15 @@ export const jobEventInput = z.object({
       }),
       referencesAnalyzed: z.number().int().min(0).max(maxStyleReferences),
       referencesRequested: z.number().int().min(0).max(maxStyleReferences),
-      broll: z.object({ sent: z.number().int().min(0).max(maxBrollClips), used: z.number().int().min(0).max(maxCutaways) }).optional(),
+      broll: z.object({
+        sent: z.number().int().min(0).max(maxBrollClips),
+        used: z.number().int().min(0).max(maxCutaways),
+        cutaways: z.array(z.object({
+          clip: z.string().min(1).max(200),
+          start: seconds,
+          end: seconds,
+        }).refine(({ start, end }) => end > start)).max(maxCutaways).optional(),
+      }).optional(),
     }).refine(({ referencesAnalyzed, referencesRequested }) => referencesAnalyzed <= referencesRequested).optional(),
     // Checked on its own with measuredVideoInput, so a bad measurement is dropped instead of rejecting the completed edit.
     analysis: z.unknown().optional(),

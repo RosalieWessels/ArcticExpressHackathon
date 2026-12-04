@@ -6,7 +6,7 @@ import type { StyleFingerprint } from "../types";
 import { prepareClaudeCode, runClaudeCode, type EditPlanner, type PlannerBlock } from "./claude-code.ts";
 import { hasPreparedRuntime, runtimeHome } from "./runtime.ts";
 import { sampleFrame } from "./claude-preview.ts";
-import type { EditJob, EditPreview } from "../types";
+import type { EditJob, EditPreview, RenderedCutaway } from "../types";
 import { captionColor, captionOptions, graphicLayerKinds, graphicLimits, graphicMotions, maxBrollClips, maxCutaways, maxPictures, maxPunches, maxStyleReferences, openingMotions, type CaptionPlan } from "./caption-plan.ts";
 import { detectFaces, prepareOpening, pythonEnvironment, transcribe, type Word } from "./analysis.ts";
 import { captionLines, captionWord, editingRules, faceDuring, firstClear, maxCaptionChars, overlaps, safeArea, stripEmoji, type Box, type FaceSample } from "./editing-rules.ts";
@@ -186,7 +186,7 @@ function brollMessages(clips: BrollClip[], timed: (frames: TimedFrame[]) => Plan
       text(`Clip ${JSON.stringify(clip.name)}: ${seconds1(clip.duration)} long. Stills with their time in the clip:`),
       ...timed(clip.frames),
     ]),
-    text(`CUTAWAYS: cut to the B-roll while the speaker keeps talking. The clip fills the whole frame from startWord to endWord (about 1-4.5 seconds; the voice and captions continue), then the video returns to the speaker. Put each cutaway where the speaker talks about what the clip shows, or where the talking head has run a while with nothing else on screen. Use every clip at least once when it fits, and a clip again from a different point when the video is long. Unless the brief or the references say otherwise, B-roll should cover roughly a quarter to a third of the video after the hook. Never start one in the first 1.6 seconds, during a graphic or a photo pop-up, or within 1.5 seconds of another cutaway, and do not punch in during one. clip is the clip's name exactly as given; from is the second in the clip to start at, chosen from the stills. For a revision, keep the previous cutaways unless the brief changes them. At most ${maxCutaways}.`),
+    text(`CUTAWAYS: use B-roll where it illustrates what the speaker is saying, shows a concrete detail, or helps a transition supported by the brief or reference. Leave irrelevant clips unused and return an empty list if the talking head carries the edit on its own. A cutaway fills the frame from startWord to endWord (about 1–4.5 seconds) while the voice and captions continue, then returns to the speaker. Never start one in the first 1.6 seconds, during a graphic or a photo pop-up, or within 1.5 seconds of another cutaway, and do not punch in during one. clip is the clip's name exactly as given; from is the second in the clip to start at, chosen from the stills. For a revision, keep the previous cutaways unless the brief changes them. At most ${maxCutaways}.`),
   ];
 }
 
@@ -426,7 +426,8 @@ ${graphicTimeline}
 </html>`;
   const firstGraphic = graphics[0];
   return {
-    html: page, faceConflicts, graphicsRendered: graphics.length, cameraMoves: camera.moves.length, cutawaysRendered: shownCutaways.length,
+    html: page, faceConflicts, graphicsRendered: graphics.length, cameraMoves: camera.moves.length,
+    cutawaysRendered: shownCutaways.map(({ clip, start, end }) => ({ clip, start, end })),
     previewAt: firstGraphic ? firstGraphic.start + Math.min(0.45, (firstGraphic.end - firstGraphic.start) / 2)
       : previewAt ?? (showLabel || camera.openingEnd ? Math.min(0.4, duration / 2) : undefined),
   };
@@ -608,7 +609,7 @@ export async function renderCaptionedEdit(source: string, output: string,
   let referencesAnalyzed = 0;
   let style = groundTruthStyle;
   const brollSent = Math.min(match.broll?.length ?? 0, maxBrollClips);
-  let brollUsed = 0;
+  let renderedCutaways: RenderedCutaway[] = [];
   // Kept for the caller: the edit renders on the source's timeline, so these times also fit the output.
   let words: Word[] = [];
   try {
@@ -672,7 +673,7 @@ export async function renderCaptionedEdit(source: string, output: string,
         if (!frames.length) return draft;
         const candidate = await readStyle(key, references.value, raw, words, {
           ...direction, review: {
-            plan: draft, frames, cutaways: page.cutawaysRendered,
+            plan: draft, frames, cutaways: page.cutawaysRendered.length,
             graphics: page.graphicsRendered, cameraMoves: page.cameraMoves,
           },
         });
@@ -682,13 +683,13 @@ export async function renderCaptionedEdit(source: string, output: string,
       };
     }
     // Edits planned without Claude still get punch-ins, so the default edit keeps moving after the opening.
-    if (style === groundTruthStyle) style = { ...groundTruthStyle, punches: autoPunches(words, openingLength(style.openingMotion, duration)) };
+    if (style === groundTruthStyle) style = {
+      ...groundTruthStyle,
+      punches: autoPunches(words, openingLength(style.openingMotion, duration)),
+      ...(broll.length > 0 && { cutaways: autoCutaways(words, broll, duration) }),
+    };
     const withBroll = (plan: CaptionPlan): CaptionPlan => {
       if (!broll.length) return plan;
-      // An edit with B-roll always cuts to it: when nothing planned a cutaway, they are spread through the video.
-      // Only a revision of a cut that already had cutaways may drop them all (the creator asked to remove them).
-      const hadCutaways = Boolean(previous && "plan" in previous && previous.plan.cutaways?.length);
-      if (!plan.cutaways?.length && !hadCutaways) plan = { ...plan, cutaways: autoCutaways(words, broll, duration) };
       // The creator's own B-roll replaces stock photo pop-ups unless the brief asks for photos.
       if (plan.pictures.length && !/\b(photo|picture|image|pic)s?\b/i.test(match.instructions ?? "")) {
         console.log(`Dropped ${plan.pictures.length} photo pop-ups: the creator's B-roll is used instead.`);
@@ -723,8 +724,8 @@ export async function renderCaptionedEdit(source: string, output: string,
         throw new Error("The revision produced the same caption and overlay settings. Describe a visible change to make.");
       }
     }
-    brollUsed = page.cutawaysRendered;
-    console.log(`B-roll: ${broll.length} of ${brollSent} clips usable; cutaways planned ${style.cutaways?.length ?? 0}, rendered ${brollUsed}.`);
+    renderedCutaways = page.cutawaysRendered;
+    console.log(`B-roll: ${broll.length} of ${brollSent} clips usable; cutaways planned ${style.cutaways?.length ?? 0}, rendered ${renderedCutaways.length}.`);
     console.log(`Punch-ins planned: ${style.punches?.length ?? 0}; camera moves rendered: ${page.cameraMoves}.`);
     console.log(`Motion graphics placed: ${page.graphicsRendered}/${style.graphics?.length ?? 0}.`);
     for (const conflict of page.faceConflicts) console.log(`Face rule: ${conflict}.`);
@@ -737,7 +738,13 @@ export async function renderCaptionedEdit(source: string, output: string,
   const { stdout } = await exec("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", output], { timeout: 20_000 });
   const durationSeconds = Number(stdout.trim());
   if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) throw new Error("FFprobe could not determine the rendered duration.");
-  return { durationSeconds, words, captions: { plan: style, referencesAnalyzed, referencesRequested: urls.length, ...(brollSent && { broll: { sent: brollSent, used: brollUsed } }) } };
+  return {
+    durationSeconds, words,
+    captions: {
+      plan: style, referencesAnalyzed, referencesRequested: urls.length,
+      ...(brollSent && { broll: { sent: brollSent, used: renderedCutaways.length, cutaways: renderedCutaways } }),
+    },
+  };
 }
 
 export async function runReferencePreview(sourceUrl: string, referenceUrl: string, apiKey: string, output: string, planner?: EditPlanner) {
