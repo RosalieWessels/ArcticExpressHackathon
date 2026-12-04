@@ -14,14 +14,14 @@ import { MediaBin, type PendingUpload } from "./media-bin";
 import { takePrefill, type StudioPrefill } from "./prefill";
 import { isActive, Monitor } from "./monitor";
 import { PlaybackBar, usePlaybackUrl, usePlayer } from "./player";
-import { RoastPanel } from "./roast-panel";
+import { SuggestionsPanel } from "./suggestions-panel";
 import { Timeline, type TimelineClip, type TimelineLayer, type TimelineMarker } from "./timeline";
 import { ToolSheet } from "./tool-sheet";
 import { Toolbar, toolTitles, type ToolId } from "./toolbar";
 import { AudioTool, CaptionsTool } from "./tools";
 import { TopBar } from "./top-bar";
-import { versionNumber, VersionsPanel } from "./versions";
-import type { CreativeProfile, EditTimeline, JobRecord, Project, Roast, VideoAsset } from "@/types";
+import { versionNumber } from "./versions";
+import type { CreativeProfile, EditTimeline, JobRecord, Project, SuggestionReport, VideoAsset } from "@/types";
 
 type ProjectData = { project: Project; assets: VideoAsset[]; jobs: JobRecord[] };
 
@@ -67,7 +67,7 @@ export function Studio({ projectId, maxUploadBytes }: {
   const hasImports = data?.assets.some((asset) => asset.sourceUrl && !asset.ready && !asset.error) ?? false;
   const metaRef = useRef(meta);
   const player = usePlayer();
-  const [roasts, setRoasts] = useState<Record<string, Roast>>({});
+  const [reports, setReports] = useState<Record<string, SuggestionReport>>({});
 
   function refreshProject() {
     setRefreshKey(++refreshSequence.current);
@@ -258,7 +258,7 @@ export function Studio({ projectId, maxUploadBytes }: {
     }
   }
 
-  /** Starts an edit, or a revision of `revisionOf` (the panel's choice, or a version the roast is fixing). */
+  /** Starts an edit, or a revision of `revisionOf` (the panel's choice, or a version the suggestions are fixing). */
   async function startEdit(input: DirectionInput, revise = revisionOf) {
     if (!data || submittingRef.current || activeJob) return false;
     const timeline = revise ? timelineFor(data.jobs.find((job) => job.id === revise)) : editTimeline;
@@ -294,6 +294,8 @@ export function Studio({ projectId, maxUploadBytes }: {
   }
 
   function openTool(next: ToolId) {
+    // AI edit opened from the toolbar revises the selected finished version; its Cancel starts a fresh edit instead.
+    if (next === "ai" && tool !== "ai" && completedId && !revisionOf) setRevisionOf(completedId);
     setTool((current) => (current === next ? undefined : next));
   }
 
@@ -360,8 +362,8 @@ export function Studio({ projectId, maxUploadBytes }: {
     }
   }
   const markers: TimelineMarker[] = result && selectedId
-    ? (roasts[selectedId]?.roasts ?? []).flatMap((line, index) => (
-      line.at === null ? [] : [{ id: `roast-${index}`, at: line.at, label: line.line }]
+    ? (reports[selectedId]?.suggestions ?? []).flatMap((item) => (
+      item.at === null ? [] : [{ id: `suggestion-${item.id}`, at: item.at, label: item.title }]
     ))
     : [];
 
@@ -453,7 +455,7 @@ export function Studio({ projectId, maxUploadBytes }: {
                 markers={showSource ? [] : markers}
                 onMarker={(marker) => {
                   player.seek(marker.at);
-                  setTool("roast");
+                  setTool("suggestions");
                 }}
                 muted={player.state.muted}
                 onToggleMute={() => player.setMuted(!player.state.muted)}
@@ -464,7 +466,7 @@ export function Studio({ projectId, maxUploadBytes }: {
             </div>
             {/* On phones the tools stay at the bottom of the screen while the page scrolls. */}
             <div inert={editLocked} className="sticky bottom-0 z-30 inert:opacity-60 lg:static">
-              <Toolbar active={tool} onOpen={openTool} onRevise={() => revise()} canRevise={Boolean(completedId)} />
+              <Toolbar active={tool} onOpen={openTool} />
             </div>
           </div>
 
@@ -521,34 +523,30 @@ export function Studio({ projectId, maxUploadBytes }: {
                 volume={player.state.volume}
                 onMute={player.setMuted}
                 onVolume={player.setVolume}
-                roast={selectedId ? roasts[selectedId] : undefined}
+                report={selectedId ? reports[selectedId] : undefined}
                 job={result ? selected : undefined}
               />
             </div>
 
-            {/* Stays mounted while other tools are open, so a roast being written or read aloud keeps going. */}
-            <div hidden={tool !== "roast"}>
+            {/* Stays mounted while other tools are open, so suggestions being measured or read aloud keep going. */}
+            <div hidden={tool !== "suggestions"}>
               {selected && result ? (
-                <RoastPanel
+                <SuggestionsPanel
                   jobId={selected.id}
                   version={selectedNumber ?? 1}
                   editCost={billing?.editCost}
-                  roast={roasts[selected.id]}
-                  onRoast={(jobId, roast) => setRoasts((current) => ({ ...current, [jobId]: roast }))}
+                  report={reports[selected.id]}
+                  onReport={(jobId, report) => setReports((current) => ({ ...current, [jobId]: report }))}
                   onSeek={player.seek}
                   onFix={(instructions) => startEdit({ prompt: instructions }, selected.id)}
                   onCharged={loadBilling}
                 />
               ) : (
                 <div className="grid justify-items-center gap-2 py-8 text-center">
-                  <p className="text-[0.9375rem] font-semibold">Nothing to roast yet</p>
-                  <p className="max-w-[17rem] text-[0.8125rem] leading-relaxed text-[var(--studio-muted)]">Roast reviews a finished version, line by line, with a fix for each. Finish or choose a version first.</p>
+                  <p className="text-[0.9375rem] font-semibold">No suggestions yet</p>
+                  <p className="max-w-[17rem] text-[0.8125rem] leading-relaxed text-[var(--studio-muted)]">Suggestions review a finished version: what to fix, where, and how. Finish or choose a version first.</p>
                 </div>
               )}
-            </div>
-
-            <div hidden={tool !== "versions"}>
-              <VersionsPanel jobs={data.jobs} selectedId={selectedId} onSelect={selectVersion} />
             </div>
           </ToolSheet>
         </div>

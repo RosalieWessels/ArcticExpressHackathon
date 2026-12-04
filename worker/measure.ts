@@ -6,7 +6,7 @@ import type { Word } from "./analysis.ts";
 const exec = promisify(execFile);
 
 /*
- * Measures a finished edit so the studio can roast it without another Boat run: size and length (FFprobe),
+ * Measures a finished edit so the studio can suggest improvements without another Boat run: size and length (FFprobe),
  * shot changes (FFmpeg scene detection), integrated loudness (EBU R128), and the transcript the edit was
  * captioned from, grouped into lines. The edit renders on the source's timeline, so word times carry over.
  */

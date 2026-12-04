@@ -23,7 +23,7 @@ Atelier is a short-form video production studio. Find your next story, bring you
 | **Content and style libraries** | Reuse clips and B-roll across projects. Upload references or import public Instagram, TikTok, and YouTube links. Keep references on a project or save them to your account so future edits can match them. |
 | **Editing Studio** | Drop in footage, B-roll, images, and references, then write direction and click **Start edit**. Follow job progress and live preview frames, then play, download, or revise the exported MP4. |
 | **Video editing** | Boat edits add face-aware captions with active-word highlighting, opening hooks, motion graphics, and optional image or B-roll cutaways. The worker uses reference videos and your brief to guide the styling. |
-| **Roast mode** | Get timestamped feedback on a video’s hook, framing, pacing, and audio. Play the roast aloud while the player jumps to each moment, or start a revision with the suggested fixes. |
+| **Suggestions** | Get measured suggestions for a video’s hook, pacing, captions, sound, framing, and length, each with a timestamp, the evidence, and a fix. Tick the fixes Atelier can make and apply them as one revision; the rest come as exact steps, like where to trim. |
 | **Credits and style marketplace** | See your balance and activity, buy credit packs, license another creator’s style, or publish your own and track earnings. Creem test mode supports checkout, style licenses, and author revenue splits. |
 | **Claude connector** | Use MCP to manage projects and uploads, research stories, content gaps and brand deals, analyze footage and references, save a style profile, and request edits, previews, and revisions within a credit budget. |
 

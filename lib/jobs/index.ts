@@ -276,7 +276,7 @@ async function recordJobEvent(job: StoredJob, input: z.infer<typeof jobEventInpu
   const state = store();
   const jobId = job.record.id;
   const { status, result: reported, preview, ...eventFields } = input;
-  // The worker's measurements become the version's analysis (for roasts); they are not kept on the job event.
+  // The worker's measurements become the version's analysis (for suggestions); they are not kept on the job event.
   const result = reported && { ...reported };
   if (result) delete result.analysis;
   const measured = status === "completed" && reported?.analysis !== undefined ? measuredVideoInput.safeParse(reported.analysis) : undefined;

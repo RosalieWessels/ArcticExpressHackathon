@@ -50,7 +50,7 @@ async function runJob(jobPath: string) {
       await report(status, percent, message, preview);
     }));
     await report("uploading", 90, "Uploading the rendered preview.");
-    // Measure while the upload runs, so the studio can roast this version. A failed measurement never fails the edit.
+    // Measure while the upload runs, so the studio can suggest improvements to this version. A failed measurement never fails the edit.
     const [analysis] = await Promise.all([
       measureVideo(output, words).catch((error: unknown) => {
         console.warn(`Could not measure the edit: ${error instanceof Error ? error.message : "unknown error"}`);

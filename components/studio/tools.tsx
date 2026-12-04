@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Captions, Check, Copy, Plus, Volume2, VolumeX } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { VersionSummary } from "./versions";
-import type { JobRecord, Roast } from "@/types";
+import type { JobRecord, SuggestionReport } from "@/types";
 
 const captionWords = {
   captions: { "active-word": "Highlights the spoken word", phrase: "A phrase at a time", "single-word": "One word at a time" },
@@ -121,15 +121,15 @@ export function CaptionsTool({ job, version, onRevise }: {
   );
 }
 
-/** Preview volume and mute (they change only what you hear here, not the video), and the roast's voiceover script. */
-export function AudioTool({ ready, muted, volume, onMute, onVolume, roast, job }: {
+/** Preview volume and mute (they change only what you hear here, not the video), and the suggestions' read-aloud script. */
+export function AudioTool({ ready, muted, volume, onMute, onVolume, report, job }: {
   /** A finished version is loaded in the preview. */
   ready: boolean;
   muted: boolean;
   volume: number;
   onMute: (muted: boolean) => void;
   onVolume: (volume: number) => void;
-  roast?: Roast;
+  report?: SuggestionReport;
   job?: JobRecord;
 }) {
   const [copied, setCopied] = useState(false);
@@ -185,19 +185,19 @@ export function AudioTool({ ready, muted, volume, onMute, onVolume, roast, job }
 
       <section aria-labelledby="audio-voiceover">
         <div className="flex items-center justify-between gap-3">
-          <p id="audio-voiceover" className="text-sm font-semibold">Roast voiceover</p>
-          {roast?.voiceover && (
-            <button type="button" onClick={() => void copy(roast.voiceover)}
+          <p id="audio-voiceover" className="text-sm font-semibold">Suggestions script</p>
+          {report?.voiceover && (
+            <button type="button" onClick={() => void copy(report.voiceover)}
               className="flex h-7 items-center gap-1.5 rounded-sm border border-border bg-card px-2 text-xs font-medium text-muted-foreground shadow-xs transition-colors hover:border-input hover:bg-secondary hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
               {copied ? "Copied" : "Copy script"}
             </button>
           )}
         </div>
-        {roast?.voiceover ? (
-          <p className="mt-2 whitespace-pre-wrap rounded-lg border border-[var(--studio-line)] bg-[var(--studio-panel)] shadow-xs px-3 py-2.5 text-sm leading-relaxed text-[var(--studio-text)]">{roast.voiceover}</p>
+        {report?.voiceover ? (
+          <p className="mt-2 whitespace-pre-wrap rounded-lg border border-[var(--studio-line)] bg-[var(--studio-panel)] shadow-xs px-3 py-2.5 text-sm leading-relaxed text-[var(--studio-text)]">{report.voiceover}</p>
         ) : (
-          <p className="mt-0.5 text-[0.8125rem] text-[var(--studio-muted)]">Roast this version to get a script you can read over it.</p>
+          <p className="mt-0.5 text-[0.8125rem] text-[var(--studio-muted)]">Get suggestions for this version to get a script you can read over it.</p>
         )}
       </section>
     </div>

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { creditPackIds } from "@/lib/creem/catalog";
-import { jobStatuses, roastHeats, trendIntervals, trendSources } from "@/types";
+import { jobStatuses, trendIntervals, trendSources } from "@/types";
 import { captionColor, captionOptions, graphicLayerKinds, graphicLimits, graphicMotions, maxBrollClips, maxCutaways, maxPictures, maxPunches, maxStyleReferences, openingMotions } from "@/worker/caption-plan";
 
 export const id = z.string().trim().min(1).max(120);
@@ -181,11 +181,9 @@ export const analyzeInput = z.object({
     .describe("Ready footage or reference assets from get_project, and saved style references from list_style_library"),
 });
 
-export const roastInput = z.object({
-  assetId: id.describe("The video to roast: a completed job ID (a version's video has its job's ID), or a footage, "
+export const suggestionsInput = z.object({
+  assetId: id.describe("The video to get suggestions for: a completed job ID (a version's video has its job's ID), or a footage, "
     + "reference or style library asset ID"),
-  heat: z.enum(roastHeats).default("medium")
-    .describe("mild: supportive coach. medium: honest friend. extra-crispy: comedy roast"),
 });
 
 const graphicWord = z.number().int().min(0).max(graphicLimits.word);
@@ -291,9 +289,12 @@ export const checkoutInput = z.object({
 });
 const optionalText = (schema: z.ZodType<string>) =>
   z.preprocess((value) => typeof value === "string" && !value.trim() ? undefined : value, schema.optional());
+/** Atelier sets the author share (70%), so a seller only picks the price, a sample reel and where to be paid. */
 export const publishStyleInput = z.object({
   price: z.number().int().min(100).max(100000),
-  sharePercent: z.number().int().min(1).max(100),
+  sampleAssetId: z.string({ error: "Pick a sample reel from your own videos." }).trim().min(1, "Pick a sample reel from your own videos.").max(120),
   payoutStoreId: optionalText(z.string().trim().regex(/^sto_[A-Za-z0-9]+$/, "Creem store IDs look like sto_…")),
   payoutEmail: optionalText(z.email("Enter a valid payout email.")),
-}).refine((input) => !(input.payoutStoreId && input.payoutEmail), { message: "Choose a payout store ID or an email, not both." });
+})
+  .refine((input) => !(input.payoutStoreId && input.payoutEmail), { message: "Choose a payout store ID or an email, not both." })
+  .refine((input) => input.payoutStoreId || input.payoutEmail, { message: "Add a payout email so Creem can pay your share." });
