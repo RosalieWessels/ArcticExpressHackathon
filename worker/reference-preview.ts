@@ -687,7 +687,8 @@ export async function renderPage(workspace: string, html: string, duration: numb
   }
   // Parallel Chrome workers (HyperFrames sizes them to the VM's cores and memory); the timeout is whatever the job
   // has left, but never less than three minutes.
-  const limit = Math.max(3 * 60 * 1000, secondsLeft === undefined ? duration * 8 * 1000 : (secondsLeft - 30) * 1000);
+  const remainingMs = secondsLeft === undefined ? duration * 8 * 1000 : (secondsLeft - 30) * 1000;
+  const limit = Math.max(3 * 60 * 1000, Math.floor(remainingMs));
   await hyperframesCli(workspace, ["render", "--output", visual, "--fps", "30", "--quality", "standard", "--workers", "auto"], limit);
   console.log(`Rendered ${duration.toFixed(1)} s in ${Math.round((Date.now() - started) / 1000)} s.`);
   await exec("ffmpeg", ["-v", "error", "-nostdin", "-i", visual, "-i", join(workspace, "opening.mp4"), "-map", "0:v:0", "-map", "1:a:0?", "-c", "copy", "-movflags", "+faststart", output], { timeout: 120_000 });

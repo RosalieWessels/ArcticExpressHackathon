@@ -274,7 +274,7 @@ export async function runCreativeEdit(input: CreativeInput): Promise<string> {
         BASH_DEFAULT_TIMEOUT_MS: "300000", BASH_MAX_TIMEOUT_MS: "600000",
       },
       stdio: ["ignore", "pipe", "pipe"],
-      signal: AbortSignal.timeout(Math.max(60_000, input.deadline - Date.now())),
+      signal: AbortSignal.timeout(Math.max(60_000, Math.floor(input.deadline - Date.now()))),
       killSignal: "SIGKILL",
     });
     let pending = "";
