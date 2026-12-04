@@ -1,26 +1,45 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Loader2, Plus } from "lucide-react";
+import { Copy, ExternalLink, Loader2, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { api, json, message } from "@/components/api";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { Project } from "@/types";
 
 const dateFormat = new Intl.DateTimeFormat("en", { day: "numeric", month: "short" });
 const ease = [0.16, 1, 0.3, 1] as const;
+const inputClass = "h-10 w-full rounded-md border border-input bg-card px-3 text-[0.9375rem] shadow-xs transition-[border-color,box-shadow] placeholder:text-[#a39a8b] hover:border-[#c9bfad] focus-visible:border-cobalt focus-visible:shadow-[var(--shadow-xs),var(--shadow-focus)] focus-visible:outline-none!";
 
-/** Project tiles plus a "New project" tile that names and opens a project in one step. */
-export function ProjectsGrid({ projects, limit }: { projects?: Project[]; limit?: number }) {
+type SetProjects = Dispatch<SetStateAction<Project[] | undefined>>;
+
+/**
+ * Project tiles plus a "New project" tile that names and opens a project in one step. Each tile has a menu to
+ * open, rename, duplicate or delete the project; changes are written back through `onProjectsChange`.
+ */
+export function ProjectsGrid({ projects, limit, onProjectsChange }: {
+  projects?: Project[];
+  limit?: number;
+  onProjectsChange?: SetProjects;
+}) {
   const router = useRouter();
   const reduce = useReducedMotion();
   const [naming, setNaming] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [renaming, setRenaming] = useState<Project>();
+  const [deleting, setDeleting] = useState<Project>();
+  const [duplicating, setDuplicating] = useState<string>();
+  // A dialog chosen from a tile's menu opens once the menu has closed; opened sooner, the closing menu takes focus back.
+  const afterMenu = useRef<() => void>(undefined);
   const shown = limit ? projects?.slice(0, limit) : projects;
 
   async function create(event: FormEvent<HTMLFormElement>) {
@@ -35,6 +54,20 @@ export function ProjectsGrid({ projects, limit }: { projects?: Project[]; limit?
     } catch (failure) {
       setError(message(failure));
       setPending(false);
+    }
+  }
+
+  async function duplicate(project: Project) {
+    setDuplicating(project.id);
+    setError("");
+    try {
+      const copy = await api<Project>(`/api/projects/${project.id}/duplicate`, { method: "POST" });
+      if (onProjectsChange) onProjectsChange((list) => list && [copy, ...list]);
+      else router.refresh();
+    } catch (failure) {
+      setError(message(failure));
+    } finally {
+      setDuplicating(undefined);
     }
   }
 
@@ -64,7 +97,7 @@ export function ProjectsGrid({ projects, limit }: { projects?: Project[]; limit?
                     aria-label="Project name"
                     placeholder="Name your project"
                     onKeyDown={(event) => { if (event.key === "Escape") setNaming(false); }}
-                    className="mt-3 h-10 w-full rounded-md border border-input bg-card px-3 text-[0.9375rem] shadow-xs transition-[border-color,box-shadow] placeholder:text-[#a39a8b] hover:border-[#c9bfad] focus-visible:border-cobalt focus-visible:shadow-[var(--shadow-xs),var(--shadow-focus)] focus-visible:outline-none!"
+                    className={cn("mt-3", inputClass)}
                   />
                 </div>
                 <div className="flex items-center justify-end gap-2">
@@ -96,27 +129,71 @@ export function ProjectsGrid({ projects, limit }: { projects?: Project[]; limit?
             )}
           </AnimatePresence>
         </li>
-        {shown?.map((project) => (
-          <li key={project.id}>
-            <Link
-              href={`/projects/${project.id}`}
-              className="group flex h-full flex-col overflow-hidden rounded-lg border border-border bg-card shadow-xs transition-[border-color,box-shadow] duration-150 hover:border-[#cfc6b5] hover:shadow-card"
+        <AnimatePresence initial={false}>
+          {shown?.map((project) => (
+            <motion.li
+              key={project.id}
+              layout={!reduce}
+              initial={reduce ? false : { opacity: 0, scale: 0.97 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={reduce ? undefined : { opacity: 0, scale: 0.97 }}
+              transition={{ duration: 0.2, ease }}
+              className="group/card relative"
             >
-              <ProjectPoster id={project.id} />
-              <span className="flex flex-1 flex-col justify-between gap-2 px-3.5 pb-3.5 pt-3">
-                <span className="line-clamp-2 text-sm font-medium leading-snug text-foreground">{project.title}</span>
-                <span className="flex items-center justify-between gap-2">
-                  <span className="text-[0.8125rem] tabular-nums text-muted-foreground">{dateFormat.format(new Date(project.createdAt))}</span>
-                  {project.trend && (
-                    <span className="inline-flex items-center gap-1.5 rounded-sm bg-cobalt/[0.08] px-1.5 py-0.5 text-[0.75rem] font-medium text-cobalt">
-                      <span className="size-1.5 rounded-full bg-cobalt" aria-hidden="true" />From a story
-                    </span>
-                  )}
+              <Link
+                href={`/projects/${project.id}`}
+                className="group flex h-full flex-col overflow-hidden rounded-lg border border-border bg-card shadow-xs transition-[border-color,box-shadow] duration-150 hover:border-[#cfc6b5] hover:shadow-card"
+              >
+                <ProjectPoster id={project.id} />
+                <span className="flex flex-1 flex-col justify-between gap-2 px-3.5 pb-3.5 pt-3">
+                  <span className="line-clamp-2 text-sm font-medium leading-snug text-foreground">{project.title}</span>
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="text-[0.8125rem] tabular-nums text-muted-foreground">{dateFormat.format(new Date(project.createdAt))}</span>
+                    {project.trend && (
+                      <span className="inline-flex items-center gap-1.5 rounded-sm bg-cobalt/[0.08] px-1.5 py-0.5 text-[0.75rem] font-medium text-cobalt">
+                        <span className="size-1.5 rounded-full bg-cobalt" aria-hidden="true" />From a story
+                      </span>
+                    )}
+                  </span>
                 </span>
-              </span>
-            </Link>
-          </li>
-        ))}
+              </Link>
+              {/* Outside the link: a button inside an anchor is invalid and would also open the project. */}
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label={`Actions for ${project.title}`}
+                    disabled={duplicating === project.id}
+                    className="absolute right-4 top-4 grid size-8 place-items-center rounded-md border border-border bg-card/95 text-foreground shadow-xs transition-colors duration-150 hover:bg-card focus-visible:shadow-[var(--shadow-xs),var(--shadow-focus)] focus-visible:outline-none data-[state=open]:bg-card"
+                  >
+                    {duplicating === project.id
+                      ? <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                      : <MoreHorizontal size={16} aria-hidden="true" />}
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  className="min-w-[10.5rem]"
+                  onCloseAutoFocus={(event) => {
+                    const open = afterMenu.current;
+                    if (!open) return;
+                    event.preventDefault();
+                    afterMenu.current = undefined;
+                    open();
+                  }}
+                >
+                  <DropdownMenuItem asChild>
+                    <Link href={`/projects/${project.id}`}><ExternalLink />Open</Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => { afterMenu.current = () => setRenaming(project); }}><Pencil />Rename</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => duplicate(project)}><Copy />Duplicate</DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem variant="destructive" onSelect={() => { afterMenu.current = () => setDeleting(project); }}><Trash2 />Delete</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </motion.li>
+          ))}
+        </AnimatePresence>
         {!projects && [0, 1, 2].map((index) => (
           <li key={`skeleton-${index}`} aria-hidden="true" className="overflow-hidden rounded-lg border border-border bg-card">
             <Skeleton className="aspect-video rounded-none" />
@@ -126,7 +203,132 @@ export function ProjectsGrid({ projects, limit }: { projects?: Project[]; limit?
       </ul>
       {!projects && <p className="sr-only" role="status">Loading projects…</p>}
       {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
+      <RenameDialog
+        project={renaming}
+        onClose={() => setRenaming(undefined)}
+        onRenamed={(updated) => {
+          if (onProjectsChange) onProjectsChange((list) => list?.map((item) => item.id === updated.id ? updated : item));
+          else router.refresh();
+        }}
+      />
+      <DeleteDialog
+        project={deleting}
+        onClose={() => setDeleting(undefined)}
+        onDeleted={(id) => {
+          if (onProjectsChange) onProjectsChange((list) => list?.filter((item) => item.id !== id));
+          else router.refresh();
+        }}
+      />
     </div>
+  );
+}
+
+function RenameDialog({ project, onClose, onRenamed }: {
+  project?: Project;
+  onClose: () => void;
+  onRenamed: (project: Project) => void;
+}) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const close = () => { if (!pending) { setError(""); onClose(); } };
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!project) return;
+    const title = String(new FormData(event.currentTarget).get("title") ?? "").trim();
+    if (!title) return;
+    if (title === project.title) return close();
+    setPending(true);
+    setError("");
+    try {
+      const updated = await api<Project>(`/api/projects/${project.id}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title }),
+      });
+      onRenamed(updated);
+      onClose();
+    } catch (failure) {
+      setError(message(failure));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <Dialog open={!!project} onOpenChange={(open) => { if (!open) close(); }}>
+      <DialogContent className="sm:max-w-md">
+        <form onSubmit={submit} className="grid gap-4">
+          <DialogHeader>
+            <DialogTitle>Rename project</DialogTitle>
+            <DialogDescription>The new name shows on the dashboard and in the studio.</DialogDescription>
+          </DialogHeader>
+          <input
+            key={project?.id}
+            name="title"
+            autoFocus
+            required
+            maxLength={120}
+            aria-label="Project name"
+            defaultValue={project?.title}
+            onFocus={(event) => event.currentTarget.select()}
+            className={inputClass}
+          />
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={close} disabled={pending}>Cancel</Button>
+            <Button type="submit" disabled={pending}>
+              {pending && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}Save
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function DeleteDialog({ project, onClose, onDeleted }: {
+  project?: Project;
+  onClose: () => void;
+  onDeleted: (id: string) => void;
+}) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const close = () => { if (!pending) { setError(""); onClose(); } };
+
+  async function remove() {
+    if (!project) return;
+    setPending(true);
+    setError("");
+    try {
+      await api(`/api/projects/${project.id}`, { method: "DELETE" });
+      onDeleted(project.id);
+      onClose();
+    } catch (failure) {
+      setError(message(failure));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <Dialog open={!!project} onOpenChange={(open) => { if (!open) close(); }}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Delete &ldquo;{project?.title}&rdquo;?</DialogTitle>
+          <DialogDescription>
+            Its footage, references and every edited version go with it. Clips you also use in another project stay there.
+            This can&rsquo;t be undone.
+          </DialogDescription>
+        </DialogHeader>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={close} disabled={pending} autoFocus>Cancel</Button>
+          <Button type="button" variant="destructive" onClick={remove} disabled={pending}>
+            {pending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Trash2 size={14} aria-hidden="true" />}
+            Delete project
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

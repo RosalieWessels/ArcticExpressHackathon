@@ -37,6 +37,11 @@ export const createProjectInput = z.object({
   creativeProfileId: id.optional(),
   assetIds: clipIds.optional().describe("Clips from the content library to start the project with"),
 });
+
+export const updateProjectInput = z.object({
+  title: z.string().trim().min(1).max(120),
+});
+
 export const addClipsInput = z.object({ assetIds: clipIds });
 export const clipRoleInput = z.object({ role: footageRole });
 export const createProfileInput = z.object({
@@ -80,6 +85,13 @@ export const editInput = z.object({
   maxCredits: z.number().int().positive().optional(),
   revisionOf: id.optional(),
   sourceAssetId: id.optional(),
+  /** Ready footage on the Studio timeline, in playback order. */
+  timeline: z.object({
+    clipAssetIds: z.array(id).min(1).max(50),
+    brollAssetIds: z.array(id).max(maxBrollClips),
+  }).refine(({ clipAssetIds, brollAssetIds }) => (
+    new Set([...clipAssetIds, ...brollAssetIds]).size === clipAssetIds.length + brollAssetIds.length
+  ), "Each video can appear only once in the input timeline.").optional(),
   /** Clips the studio shows as B-roll. Joined with the clips whose saved role is B-roll. */
   brollAssetIds: z.array(id).max(50).optional(),
   /** Add the creator's saved style references to this edit. Defaults to true. */

@@ -15,8 +15,13 @@ export const dataMode = () => choice("DATA_MODE", ["memory", "firebase"] as cons
 export const authMode = () => choice("AUTH_MODE", ["demo", "firebase"] as const, mockMode() ? "demo" : "firebase");
 export const editorMode = () => choice("EDITOR_MODE", ["mock", "boat"] as const, mockMode() ? "mock" : "boat");
 
-/** Welcome credits for a new creator: 100 edits at 5 credits each. Also the opening balance of a new Creem wallet. */
-export const startingCredits = 500;
+/**
+ * Welcome credits for a new creator (default 500: 100 edits at 5 credits each), also the opening
+ * balance of a new Creem test wallet. NEXT_PUBLIC_ so the landing page shows the same number.
+ * Keep it small when selling with a live Creem key, so people have a reason to buy a pack.
+ */
+const configuredStartingCredits = Number.parseInt(process.env.NEXT_PUBLIC_STARTING_CREDITS ?? "", 10);
+export const startingCredits = Number.isFinite(configuredStartingCredits) && configuredStartingCredits >= 0 ? configuredStartingCredits : 500;
 
 export function appUrl(path: string) {
   return new URL(path, process.env.APP_BASE_URL || "http://localhost:3000").toString();

@@ -30,13 +30,13 @@ export interface StyleView {
 }
 
 interface StylesResponse {
-  mode: "mock" | "test";
+  mode: "mock" | "test" | "live";
   styles: StyleView[];
 }
 
 type CheckoutResponse =
   | { mode: "mock"; style: StyleView }
-  | { mode: "test"; requestId: string; checkoutUrl: string; style: StyleView };
+  | { mode: "test" | "live"; requestId: string; checkoutUrl: string; style: StyleView };
 
 /** Fired after a payment is confirmed so marketplace views reload. */
 export const billingUpdatedEvent = "creator-studio:billing-updated";
@@ -110,7 +110,7 @@ export function StyleMarketplace({ onStylesChange }: { onStylesChange?: (styles:
     setNotice("");
     try {
       const result = await api<CheckoutResponse>(`/api/styles/${encodeURIComponent(style.id)}/checkout`, { method: "POST" });
-      if (result.mode === "test") {
+      if (result.mode !== "mock") {
         window.location.assign(result.checkoutUrl);
         return;
       }
@@ -184,6 +184,7 @@ export function StyleMarketplace({ onStylesChange }: { onStylesChange?: (styles:
       </ul>}
       {data?.mode === "mock" && <small className="billing-note"><Info size={14} aria-hidden="true" /> Demo mode: no Creem key is set, so styles unlock without payment.</small>}
       {data?.mode === "test" && <small className="billing-note"><Info size={14} aria-hidden="true" /> Creem test mode: pay with card 4111 1111 1111 1111 with any future date and CVC.</small>}
+        {data?.mode === "live" && <small className="billing-note"><Info size={14} aria-hidden="true" /> Secure checkout by Creem. Credits arrive as soon as the payment goes through.</small>}
     </section>
   );
 }

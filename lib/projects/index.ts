@@ -103,3 +103,35 @@ export async function getProject(user: User, projectId: string) {
     jobs,
   };
 }
+
+export async function renameProject(user: User, projectId: string, title: string) {
+  const project = { ...(await requireProject(user, projectId)), title };
+  await store().saveProject(project);
+  return project;
+}
+
+/**
+ * A copy of the project with its footage and references, ready for a fresh edit. The copies point at the
+ * same stored bytes, so nothing is uploaded again. Edits and versions stay with the original.
+ */
+export async function duplicateProject(user: User, projectId: string) {
+  const [source, assets] = await Promise.all([requireProject(user, projectId), store().listAssets(projectId)]);
+  const project: Project = {
+    ...source,
+    id: randomUUID(),
+    title: `${source.title.slice(0, 113)} (copy)`,
+    createdAt: new Date().toISOString(),
+  };
+  await store().saveProject(project);
+  await copyClips(user, project.id, assets.filter((asset) => asset.kind !== "output"), []);
+  return project;
+}
+
+/** Deletes a project, its clips, references and versions. Refused while an edit is still running. */
+export async function deleteProject(user: User, projectId: string) {
+  const [, jobs] = await Promise.all([requireProject(user, projectId), store().listJobs(projectId)]);
+  if (jobs.some((job) => job.event.status !== "completed" && job.event.status !== "failed")) {
+    throw new AppError(409, "An edit is still running in this project. Delete it once the edit finishes.");
+  }
+  await store().deleteProject(projectId);
+}
