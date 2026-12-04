@@ -200,8 +200,8 @@ export async function readStyle(key: string, reference: SampledVideo[], raw: Sam
   };
 }
 
-async function requestStyle(key: string, system: string, schema: object, content: PlannerBlock[]): Promise<unknown> {
-  const response = await fetch("https://api.anthropic.com/v1/messages", {
+export async function requestStyle(key: string, system: string, schema: object, content: PlannerBlock[]): Promise<unknown> {
+  const send = (body: object) => fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     redirect: "error",
     signal: AbortSignal.timeout(240_000),
@@ -209,19 +209,38 @@ async function requestStyle(key: string, system: string, schema: object, content
       "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json",
       "anthropic-beta": "server-side-fallback-2026-07-01",
     },
-    body: JSON.stringify({
-      model: planningModel, max_tokens: 16000, fallbacks: "default", system,
-      messages: [{ role: "user", content }],
-      output_config: { effort: "high", format: { type: "json_schema", schema } },
-    }),
+    body: JSON.stringify({ model: planningModel, max_tokens: 16000, fallbacks: "default", messages: [{ role: "user", content }], ...body }),
   }).catch(() => undefined);
-  if (!response?.ok) throw new Error(`Claude request failed (${response?.status ?? "network"}).`);
+  let response = await send({ system, output_config: { effort: "high", format: { type: "json_schema", schema } } });
+  let strict = true;
+  if (response?.status === 400) {
+    // The API compiles the schema into a grammar and refuses ones it finds too complex. Plan without the grammar
+    // then: the schema goes in the prompt, and cleanPlan validates every field as it always does.
+    const detail = await response.text().catch(() => "");
+    console.warn(`Structured planning was rejected (400: ${detail.slice(0, 300)}). Planning with the schema in the prompt instead.`);
+    strict = false;
+    response = await send({
+      system: `${system}\n\nOUTPUT: reply with one JSON object and nothing else (no prose, no code fence). It must match this JSON schema exactly, with every property present:\n${JSON.stringify(schema)}`,
+      output_config: { effort: "high" },
+    });
+  }
+  if (!response?.ok) {
+    const detail = response ? await response.text().catch(() => "") : "";
+    if (detail) console.warn(`Claude planning request failed: ${detail.slice(0, 300)}`);
+    throw new Error(`Claude request failed (${response?.status ?? "network"}).`);
+  }
   const result: { stop_reason?: string; content: { type: string; text?: string }[] } = await response.json();
   if (result.stop_reason === "refusal") throw new Error("Claude declined to plan this edit. Try a different brief or reference.");
   if (result.stop_reason === "max_tokens") throw new Error("Claude ran out of room planning this edit. Try fewer references.");
-  const choice = result.content.find((block) => block.type === "text")?.text;
+  const choice = result.content.filter((block) => block.type === "text").map((block) => block.text ?? "").join("");
   if (!choice) throw new Error("Claude returned no style plan.");
-  return JSON.parse(choice);
+  if (strict) return JSON.parse(choice);
+  const json = choice.slice(choice.indexOf("{"), choice.lastIndexOf("}") + 1);
+  try {
+    return JSON.parse(json);
+  } catch {
+    throw new Error("Claude returned a style plan that is not valid JSON.");
+  }
 }
 
 /** The B-roll section of the planning request: each clip's name, length and stills, then how to cut to them. */

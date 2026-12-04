@@ -134,7 +134,7 @@ export async function analyzeOverlays(video: string, apiKey: string, workspace: 
     "Log every overlay: anything drawn or placed over the footage that is not the burned-in captions. One event per distinct overlay, from the first frame it is visible to the last. When an overlay is replaced by a different one, that is a new event. A logo or frame that stays for the whole video is not an event; mention it in the summary.",
     `kind: ${overlayKinds.map((kind) => `${kind} = ${kindMeaning[kind]}`).join("; ")}.`,
     "position relative to the speaker's head: above-head, beside-head, below-head, full-frame (covers the speaker), other (no person visible, or none apply).",
-    "motion: how it enters, moves while shown and leaves (pop with overshoot, slide from left, draw-on, type-on, fade, hard cut, drift…), as far as consecutive frames show. look: shape, colors, fonts, borders, shadow, rotation.",
+    "motion: how it enters, moves while shown and leaves (pop with overshoot, slide from left, draw-on, type-on, fade, hard cut, drift…), as far as consecutive frames show. look: shape, colors, fonts, borders, shadow, rotation, and what it shows (photo, chart, diagram, screenshot, icon…). When several cards or images appear together as one board or collage, log each as its own event and say so in look, e.g. 'card 2 of 4 in a 2×2 board of white rounded cards, slightly overlapping, built one by one'.",
     "punchIns: times where the footage itself zooms or punches in (not cuts).",
     "summary: how this editor's overlays look and move overall, and their rhythm, so another editor could copy it (under 700 characters).",
   ].join("\n") }];

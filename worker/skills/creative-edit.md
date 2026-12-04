@@ -21,8 +21,8 @@ Follow these steps in order, and keep going until the review passes. Use your ti
 
      Run `bin/hf measure <command> --help` for each command's options.
    - Measure, don't guess:
-     - captions: px size relative to frame width, y position, font look, weight, case, colors, stroke, shadow, box, words per chunk, per-word animation, highlight color;
-     - overlays: what kinds, where they sit, size, corner radius, shadow, rotation, palette, fonts;
+     - captions: px size relative to frame width, y position, font look, weight, case, colors, stroke, shadow, box, words per chunk, per-word animation, highlight color, and hierarchy (are some lines or words much bigger or another color than the rest, and which words get that);
+     - overlays: what kinds, where they sit, size, corner radius, shadow, rotation, palette, fonts, and whether several cards build up into one board or collage (how many, the layout, the order they appear);
      - entrances and exits: type, duration, ease;
      - holds, and how often the screen changes;
      - zoom and punch-in rhythm, B-roll cutaways, color grade, borders or frames, emoji and stickers.
@@ -53,6 +53,11 @@ Follow these steps in order, and keep going until the review passes. Use your ti
   - Draw a counter as one element per number.
   - Every file must be local in this folder (fonts in `fonts/`, use `@font-face`). Remote URLs are rejected.
 - **Text:** spell names exactly as spoken in the transcript. Never invent facts, numbers or brands. Avoid emoji glyphs (there is no emoji font); draw them as SVG.
+
+## Patterns to copy when the references use them
+
+- **Photo and diagram boards:** 2–4 framed cards (photos, charts, diagrams, screenshots) that build up one by one above the head on the words that name them, then stay together while that topic lasts and leave together. Copy the reference's layout (a 2×2 grid, a row, a fanned stack), card frame and overlap. Get images with `bin/photo "<what it shows>"` (add "diagram", "chart", "graph" or "photo" to the query) and look at every candidate before using it. Show charts and diagrams whole (`fit: "contain"` on a white card); crop only photos. When no image fits, draw the diagram, chart or icon yourself in SVG. `MotionKit` has `card` and `board` helpers.
+- **Two-tier captions:** lead-in words small and white in one or two lines, then the key phrase on its own line much bigger and in the accent color (for example "THIS IS EXACTLY / HOW I'D SPEND" small, "THOSE 30 DAYS" big and yellow). Pick the key phrase per chunk: numbers, names, the claim. Copy the size ratio, colors, case and spacing from the reference.
 
 ## Hard rules
 

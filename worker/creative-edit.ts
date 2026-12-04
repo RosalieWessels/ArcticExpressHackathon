@@ -149,7 +149,11 @@ if [ ! -f review/sheet.jpg ]; then
 fi
 ls review
 `);
-  await Promise.all(["hf", "snap"].map((file) => chmod(join(workspace, "bin", file), 0o755)));
+  // bin/photo "query" [count]: public-domain photos and diagrams from Wikimedia Commons into photos/ (worker/photo-cli.ts).
+  const quote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
+  const photoCli = join(dirname(fileURLToPath(import.meta.url)), "photo-cli.ts");
+  await writeFile(join(workspace, "bin", "photo"), `#!/usr/bin/env bash\ncd "$(dirname "$0")/.."\nexec ${quote(process.execPath)} --experimental-strip-types --no-warnings ${quote(photoCli)} "$@"\n`);
+  await Promise.all(["hf", "snap", "photo"].map((file) => chmod(join(workspace, "bin", file), 0o755)));
 
   const fonts = await fetchFonts(join(workspace, "fonts"));
   const references: string[] = [];
@@ -215,7 +219,7 @@ ls review
 - **Transcript:** \`transcript.json\` holds every spoken word with its index, text, start and end in seconds (Whisper; fix obvious mishearings in captions only when you are sure).
 - **Face track:** \`faces.json\` holds samples \`{t, box: {x, y, w, h} | null}\` in footage pixels.${faceTop !== undefined ? ` Across the video the face spans y ${Math.round(faceTop)}–${Math.round(faceBottom!)} px; check the exact box at each beat.` : " No face was found: still keep clear of the speaker."}
 - **Fonts** (in \`fonts/\`, load with @font-face): ${fonts.length ? fonts.join(", ") : "none could be downloaded; use Liberation Sans, DejaVu Sans or another installed font"}. You may download other OFL fonts from https://github.com/google/fonts into \`fonts/\` if the reference clearly uses a different face.
-- **Tools:** \`bin/hf\` is the HyperFrames CLI (\`bin/hf lint\`, \`bin/hf snapshot\`, \`bin/hf measure …\`, \`bin/hf docs\`). \`bin/snap\` renders review frames. ffmpeg and ffprobe are installed.
+- **Tools:** \`bin/hf\` is the HyperFrames CLI (\`bin/hf lint\`, \`bin/hf snapshot\`, \`bin/hf measure …\`, \`bin/hf docs\`). \`bin/snap\` renders review frames. \`bin/photo "neural network diagram" 4\` downloads up to 4 public-domain photos or diagrams for a query into \`photos/\` and lists them: look at them and use the ones that fit (or draw the diagram yourself in SVG). ffmpeg and ffprobe are installed.
 - **Starting point:** \`starter.html\`, a working composition (captions, face-safe placement, punch-ins). \`motion-kit.js\` has GSAP helpers. GSAP is \`gsap.min.js\`.
 - **Rules and craft:** \`skills/creative-edit.md\` (read it first and follow it), \`skills/graphics-notes.md\` and \`skills/reel-editing.md\`.
 

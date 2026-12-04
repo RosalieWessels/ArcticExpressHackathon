@@ -22,7 +22,7 @@ export interface OverlayImage { id: string; name: string; file: string; frame: s
 
 const exec = promisify(execFile);
 const showSeconds = 1.8;
-const userAgent = "AtelierHackathonDemo/0.1 (https://github.com/RosalieWessels/ArcticExpressHackathon)";
+export const userAgent = "AtelierHackathonDemo/0.1 (https://github.com/RosalieWessels/ArcticExpressHackathon)";
 const normalize = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
 export function cleanCues(cues: unknown, images: OverlayImage[] = []): PictureCue[] {
@@ -79,7 +79,7 @@ async function rasterize(input: string, output: string) {
   ], { timeout: 20_000 });
 }
 
-async function downloadPicture(url: string, file: string, workspace: string, headers?: HeadersInit) {
+export async function downloadPicture(url: string, file: string, workspace: string, headers?: HeadersInit) {
   const output = join(workspace, file);
   const raw = output + ".download";
   try {
@@ -114,34 +114,48 @@ interface CommonsFile {
   }[];
 }
 
-/** Search for a topical Commons raster image whose metadata identifies it as public domain or CC0. */
-async function findPhoto(query: string, used: Set<string>) {
+/**
+ * Public-domain or CC0 raster images on Wikimedia Commons for a query, best match first. Strict matching needs every
+ * query term in the file title (used when nobody looks at the result); loose matching needs one, for Claude Code,
+ * which looks at the candidates and picks.
+ */
+export async function searchPhotos(query: string, { used = new Set<string>(), limit = 1, loose = false } = {}) {
   const terms = query.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter((word) => word.length > 2) ?? [];
-  if (!terms.length) return undefined;
+  if (!terms.length) return [];
   const url = new URL("https://commons.wikimedia.org/w/api.php");
   url.search = new URLSearchParams({
-    action: "query", format: "json", generator: "search", gsrnamespace: "6", gsrlimit: "12",
-    gsrsearch: terms.join(" ") + " filetype:bitmap", prop: "imageinfo",
+    action: "query", format: "json", generator: "search", gsrnamespace: "6", gsrlimit: loose ? "40" : "12",
+    // Loose searches include SVG drawings (most diagrams); Commons serves them as PNG thumbnails.
+    gsrsearch: terms.join(" ") + (loose ? "" : " filetype:bitmap"), prop: "imageinfo",
     iiprop: "url|mime|size|extmetadata", iiextmetadatafilter: "LicenseShortName", iiurlwidth: "900",
   }).toString();
   const response = await fetch(url, { headers: { "user-agent": userAgent }, redirect: "error", signal: AbortSignal.timeout(15_000) });
-  if (!response.ok) return undefined;
+  if (!response.ok) return [];
   const data = await response.json() as { query?: { pages?: Record<string, CommonsFile> } };
   const files = Object.values(data.query?.pages ?? {}).sort((a, b) => (a.index ?? 99) - (b.index ?? 99));
+  const found: { title: string; url: string; license: string; width: number; height: number }[] = [];
   for (const file of files) {
     const info = file.imageinfo?.[0];
     const title = (file.title ?? "").replace(/^File:/, "");
     const license = info?.extmetadata?.LicenseShortName?.value?.trim() ?? "";
     const width = info?.thumbwidth ?? 0;
     const height = info?.thumbheight ?? 0;
-    if (!title || used.has(title) || !info?.thumburl || !["image/jpeg", "image/png", "image/webp"].includes(info.mime ?? "") ||
+    if (!title || used.has(title) || !info?.thumburl || ![...["image/jpeg", "image/png", "image/webp"], ...(loose ? ["image/svg+xml"] : [])].includes(info.mime ?? "") ||
         !/^(Public domain|CC0(?: 1\.0)?|PDM(?: 1\.0)?)$/i.test(license) ||
         width < 400 || height < 200 || Math.max(width / height, height / width) >= 3) continue;
     const titleWords = new Set<string>(title.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
-    if (!terms.every((term) => titleWords.has(term) || titleWords.has(term + "s"))) continue;
+    const matches = terms.filter((term) => titleWords.has(term) || titleWords.has(term + "s")).length;
+    if (loose ? !matches : matches < terms.length) continue;
     const thumbnail = new URL(info.thumburl);
-    if (thumbnail.origin === "https://upload.wikimedia.org") return { title, url: thumbnail.href };
+    if (thumbnail.origin !== "https://upload.wikimedia.org") continue;
+    found.push({ title, url: thumbnail.href, license, width, height });
+    if (found.length >= limit) break;
   }
+  return found;
+}
+
+async function findPhoto(query: string, used: Set<string>) {
+  return (await searchPhotos(query, { used }))[0];
 }
 
 export async function fetchPictures(cues: PictureCue[], words: Word[], duration: number, workspace: string, uploads: OverlayImage[] = []): Promise<Picture[]> {

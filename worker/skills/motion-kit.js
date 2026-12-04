@@ -93,5 +93,45 @@ window.MotionKit = function MotionKit(tl, root) {
     return span;
   });
 
-  return { el, scene, hide, pop, slide, out, drift, punch, layer, svgEl, draw, travel, typeOn };
+  /**
+   * A framed image card (photo, chart, diagram or screenshot) that pops in at t and pops out at end.
+   * fit "cover" crops photos to fill; "contain" shows a diagram or chart whole on the card's background.
+   */
+  const card = (src, t, end, { x, y, w, h, border = 10, color = "#ffffff", radius = 28, shadow = "0 20px 50px rgba(0,0,0,.35)", rotate = 0, fit = "cover", pad = 0, z = 5, parent = root } = {}) => {
+    const node = el("div", "card", parent, { left: x, top: y, width: w, height: h, zIndex: z, overflow: "hidden", boxSizing: "border-box",
+      border: `${border}px solid ${color}`, borderRadius: radius, boxShadow: shadow, background: color, padding: pad });
+    const image = document.createElement("img");
+    image.src = src;
+    Object.assign(image.style, { width: "100%", height: "100%", objectFit: fit, display: "block", borderRadius: `${Math.max(0, radius - border)}px` });
+    node.appendChild(image);
+    pop(node, t, { from: 0.45, duration: 0.34, ease: "back.out(1.9)", rotateFrom: rotate * 2.5 || -5, rotate });
+    drift(node, t + 0.34, end - 0.2, { y: -6 });
+    out(node, end - 0.16, { duration: 0.16 });
+    return node;
+  };
+  /**
+   * A board of 2–4 cards in one area (x, y, w, h), each popping in on its own time: items = [{src, t, fit}].
+   * layout "grid" (2×2, or 2 side by side), "row", or "stack" (fanned, overlapping). overlap is the share of a card
+   * that may sit under its neighbour (0–0.25), like a hand-made collage.
+   */
+  const board = (items, end, { x, y, w, h, layout = "grid", gap = 14, overlap = 0.06, ...look } = {}) => {
+    const n = items.length;
+    const columns = layout === "row" ? n : layout === "stack" ? n : Math.min(2, n);
+    const rows = layout === "grid" ? Math.ceil(n / columns) : 1;
+    const cellW = (w - gap * (columns - 1)) / columns;
+    const cellH = (h - gap * (rows - 1)) / rows;
+    return items.map((item, index) => {
+      const column = index % columns;
+      const row = Math.floor(index / columns);
+      const grow = 1 + overlap;
+      const cw = layout === "stack" ? w * 0.62 : cellW * grow;
+      const ch = layout === "stack" ? h * 0.8 : cellH * grow;
+      const cx = layout === "stack" ? x + (w - cw) * (n === 1 ? 0.5 : index / (n - 1)) : x + column * (cellW + gap) - (cw - cellW) / 2;
+      const cy = layout === "stack" ? y + (index % 2) * (h - ch) : y + row * (cellH + gap) - (ch - cellH) / 2;
+      const rotate = layout === "stack" ? (index % 2 ? 4 : -4) : (index % 2 ? 1.5 : -1.5);
+      return card(item.src, item.t, end, { ...look, x: cx, y: cy, w: cw, h: ch, rotate, fit: item.fit ?? "cover", z: 5 + index });
+    });
+  };
+
+  return { el, scene, hide, pop, slide, out, drift, punch, layer, svgEl, draw, travel, typeOn, card, board };
 };

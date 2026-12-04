@@ -10,7 +10,7 @@ import { downloadReference, friendlyReferenceError } from "./reference-download.
 import { sampleStyleFrames, type SampledVideo } from "./reference-preview.ts";
 
 // 2: adds the measured overlay timeline and its example sheet. Older references are analyzed again.
-export const referenceAnalysisVersion = 2;
+export const referenceAnalysisVersion = 3;
 type Measurements = Omit<ReferenceStyle, "sheetKey" | "version">;
 type ImportedVideo = { filename: string; durationSeconds?: number };
 export interface ReferenceEvent {

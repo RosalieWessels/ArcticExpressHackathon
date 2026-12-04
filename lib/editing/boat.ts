@@ -12,14 +12,15 @@ import { downloadMedia, uploadMedia } from "../../worker/media";
 import { appNeedsTunnel, closeBoatTunnel, openBoatTunnel, tunnelTarget } from "./boat-tunnel";
 
 const directory = "creator-studio";
-const workerFiles = ["baseline.ts", "boat-entry.ts", "broll.ts", "callback.ts", "caption-plan.ts", "analysis.ts", "claude-code.ts", "claude-preview.ts", "creative-edit.ts", "editing-rules.ts", "graphic-logos.ts", "graphics.ts", "measure.ts", "media.ts", "overlay-timeline.ts", "silence-cut.ts", "pictures.ts", "prepare-runtime.sh", "reference-download.ts", "reference-preview.ts", "reference-task.ts", "runtime.ts", "timeline.ts", "skills/animate.md", "skills/creative-edit.md", "skills/motion-kit.js", "skills/reel-editing.md"] as const;
+const workerFiles = ["baseline.ts", "boat-entry.ts", "broll.ts", "callback.ts", "caption-plan.ts", "analysis.ts", "claude-code.ts", "claude-preview.ts", "creative-edit.ts", "editing-rules.ts", "graphic-logos.ts", "graphics.ts", "measure.ts", "media.ts", "overlay-timeline.ts", "photo-cli.ts", "silence-cut.ts", "pictures.ts", "prepare-runtime.sh", "reference-download.ts", "reference-preview.ts", "reference-task.ts", "runtime.ts", "timeline.ts", "skills/animate.md", "skills/creative-edit.md", "skills/motion-kit.js", "skills/reel-editing.md"] as const;
 const ttlSeconds = 1800;
 const defaultWorkerSize = CreateSandboxRequestTypeEnum.Large;
 const defaultWorkerSnapshot = "atelier-editor-v1-20261204072829";
 const nodeCommand = "node --experimental-strip-types boat-entry.ts";
 
 function boatPlanner(): EditPlanner {
-  const planner = process.env.BOAT_EDIT_PLANNER?.trim() || "api";
+  // Claude Code writes the whole edit by default; BOAT_EDIT_PLANNER=api plans it with one API request instead.
+  const planner = process.env.BOAT_EDIT_PLANNER?.trim() || "claude-code";
   if (planner !== "api" && planner !== "claude-code") {
     throw new Error("BOAT_EDIT_PLANNER must be api or claude-code.");
   }
