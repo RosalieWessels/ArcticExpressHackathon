@@ -2,7 +2,7 @@
 
 You write the whole edit as a HyperFrames composition (`index.html` in this folder). The worker renders it over the creator's footage and adds the original audio afterwards. You have full creative freedom: captions, motion graphics, stickers, photo and B-roll cutaways, zooms and punch-ins, color grade, frames and layouts. Anything HTML, CSS, SVG and GSAP can draw is allowed.
 
-**The goal is to copy the style of the reference video(s) as closely as possible.** A viewer should believe the same editor cut both videos. Copy the look and the motion, not the content: the words, names and numbers come from the new transcript. Where the references show nothing (or there are none), use the house style below.
+**The goal is to copy the style of the reference video(s) as closely as possible.** That covers how much happens (the same number of overlays per minute, the same mix, the same rhythm) and how it looks and moves. Be as bold as the references: an edit calmer than its references is a miss, so when unsure, add motion. A viewer should believe the same editor cut both videos. Copy the look and the motion, not the content: the words, names and numbers come from the new transcript. Where the references show nothing (or there are none), use the house style below.
 
 ## Workflow
 
@@ -27,7 +27,7 @@ Follow these steps in order, and keep going until the review passes. Use your ti
      - holds, and how often the screen changes;
      - zoom and punch-in rhythm, B-roll cutaways, color grade, borders or frames, emoji and stickers.
 3. **Write `STYLE_NOTES.md`.** This is a precise spec of the reference style with measured numbers. Every later choice must trace back to it. List what the references do *not* show, too.
-4. **Write `PLAN.md`.** Go beat by beat through the transcript. For each beat, give what appears on screen and at which word time, its size and position (clear of the face), and how it enters, holds and exits. Match the references' density: roughly the same number of visual changes per 10 s.
+4. **Write `PLAN.md`.** Go beat by beat through the transcript. For each beat, give what appears on screen and at which word time, its size and position (clear of the face), and how it enters, holds and exits. Match the **measured overlay target** in `EDIT.md`: the count (scaled to this video's length), the mix of kinds and positions, the time each stays on screen and the share of time covered. Use the reference's own events (`references/overlays-N.json`) and example sheets (`references/overlay-examples-N.jpg`) as the catalog to copy. With no measurements, match the references' number of visual changes per 10 s.
 5. **Build `index.html`.** You may start from `starter.html`, a working baseline with captions, face-safe placement and punch-ins, or write your own. `motion-kit.js` has optional GSAP helpers. Copy helpers in or load the file.
 6. **Review against the reference.** Run `bin/snap 0.4,2.1,5.8` with every beat's time, comma-separated. It renders those exact frames of your composition into `review/`, as `review/sheet.jpg` plus one PNG per time. Read them, and put them next to reference frames of the same kind of moment.
    - Fix anything that does not look like the reference: size, font, weight, color, position, density or motion.
@@ -80,5 +80,6 @@ Taken from the creator's best hand-made edits:
   - one yellow italic serif emphasis word (DM Serif Display Italic, `#f4e24a`, about 110–120 px, entering from scale 0.6 and rotation −6° to rotation −3°);
   - palette: orange `#f05a28`, ink `#17141c`, yellow `#f4e24a`, green `#2fbf71`, red `#e5484d`, blue `#196bde`.
 - **Camera:** punch-ins of 1.05–1.12× on emphasized words and new points, easing back over about 1–1.5 s. A slow push-in in the hook.
+- **Photos:** framed cards that pop up beside or above the head (never full frame like B-roll), with an overshoot pop, a slight tilt and a gentle drift. Frame them like the references do: border width and color, corner radius, shadow, tilt. Without photos in the references, use a white 8–10 px border, radius about 28 px and a strong soft shadow.
 - **B-roll:** full frame for 1.5–3 s over the words it shows, with captions still on. Fit landscape clips over a blurred fill instead of cropping away the subject. Use each provided clip at least once when it fits.
 - **Placement:** above the head in talking-head shots, only as far down as the top of the face allows. Measure it per shot.

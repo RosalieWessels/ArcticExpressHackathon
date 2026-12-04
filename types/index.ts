@@ -1,4 +1,5 @@
 import type { CaptionPlan } from "../worker/caption-plan";
+import type { OverlayTimeline } from "../worker/overlay-timeline";
 
 export interface User {
   id: string;
@@ -63,11 +64,16 @@ export interface ReferenceStyle {
   overlays: string;
   framing: string;
   sheetKey: string;
+  /** Every overlay measured frame by frame (worker/overlay-timeline.ts). Missing in version 1 analyses. */
+  overlayTimeline?: OverlayTimeline;
+  /** Describes the rows of the overlay example sheet, stored next to the style sheet. Set when the sheet was saved. */
+  overlayCaption?: string;
 }
 
 export interface ReferenceStyleEvidence {
-  notes: Omit<ReferenceStyle, "sheetKey" | "version" | "frameTimes">[];
-  examples: { url: string; durationSeconds: number; frameTimes: number[] }[];
+  notes: Omit<ReferenceStyle, "sheetKey" | "version" | "frameTimes" | "overlayCaption">[];
+  /** `overlayUrl` is the reference's overlay example sheet, described by `overlayCaption`. */
+  examples: { url: string; durationSeconds: number; frameTimes: number[]; overlayUrl?: string; overlayCaption?: string }[];
 }
 
 /** One uploaded clip in the creator's content library, with the projects it is used in. */

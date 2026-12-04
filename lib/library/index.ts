@@ -5,7 +5,7 @@ import type { libraryLinkInput, libraryUploadInput } from "@/lib/schemas";
 import { confirmUploaded, createAssetUpload, deleteMedia, signedMediaUrl } from "@/lib/storage";
 import { startLinkImport } from "@/lib/storage/links";
 import { stopBoatExecution } from "@/lib/editing/boat";
-import { deleteReferenceSheets, refreshReferenceWork, scheduleReferenceWork } from "./reference-work";
+import { deleteReferenceSheets, overlaySheetKey, refreshReferenceWork, scheduleReferenceWork } from "./reference-work";
 import type { ReferenceStyleEvidence, User, VideoAsset } from "@/types";
 import { referenceAnalysisVersion } from "@/worker/reference-task";
 
@@ -72,19 +72,22 @@ export async function styleEvidenceForEdit(assets: VideoAsset[], visualSlots: nu
   const examples = (await Promise.all(analyzed.slice(0, Math.min(visualSlots, exampleLimit)).map(async (asset) => {
     const style = asset.referenceStyle!;
     try {
-      const url = await signedMediaUrl({ id: asset.id, objectKey: style.sheetKey, contentType: "image/jpeg" }, "GET");
-      return { url, durationSeconds: style.durationSeconds, frameTimes: style.frameTimes };
+      const sheet = { id: asset.id, objectKey: style.sheetKey, contentType: "image/jpeg" };
+      const url = await signedMediaUrl(sheet, "GET");
+      const overlayUrl = style.overlayCaption ? await signedMediaUrl({ ...sheet, objectKey: overlaySheetKey(style.sheetKey) }, "GET") : undefined;
+      return { url, durationSeconds: style.durationSeconds, frameTimes: style.frameTimes, ...(overlayUrl && { overlayUrl, overlayCaption: style.overlayCaption }) };
     } catch {
       return undefined;
     }
   }))).flatMap((example) => example ? [example] : []);
   const raw = ready.filter((asset) => asset.referenceStyle?.version !== referenceAnalysisVersion).slice(0, visualSlots - examples.length);
   const notes = analyzed.map(({ referenceStyle }) => {
-    const { durationSeconds, cutsPerMinute, shotStarts, captionStyle, motion, overlays, framing } = referenceStyle!;
+    const { durationSeconds, cutsPerMinute, shotStarts, captionStyle, motion, overlays, framing, overlayTimeline } = referenceStyle!;
     return {
       durationSeconds, cutsPerMinute, shotStarts: shotStarts.slice(0, 10),
       captionStyle: captionStyle.slice(0, 200), motion: motion.slice(0, 200),
       overlays: overlays.slice(0, 200), framing: framing.slice(0, 200),
+      ...(overlayTimeline && { overlayTimeline }),
     };
   });
   return { raw, evidence: notes.length ? { notes, examples } : undefined };

@@ -7,6 +7,7 @@ import type { StyleFingerprint } from "../types";
 import type { Word } from "./analysis.ts";
 import type { BrollClip } from "./broll.ts";
 import type { FaceSample } from "./editing-rules.ts";
+import type { OverlayTimeline } from "./overlay-timeline.ts";
 import type { OverlayImage } from "./pictures.ts";
 import { runtimeHome } from "./runtime.ts";
 
@@ -48,6 +49,8 @@ export interface CreativeInput {
   /** A working composition (captions, face-safe placement, punch-ins) Claude Code may start from. */
   starter: string;
   hyperframes: HyperframesCommand;
+  /** The references' overlays measured frame by frame, the target scaled to this video, and example sheets. */
+  overlays?: { target?: string; timelines: OverlayTimeline[]; examples: { data: string; caption: string }[] };
 }
 
 /** Fonts fetched for each edit (Google Fonts, OFL), so compositions can match common reel typography offline. */
@@ -184,6 +187,20 @@ ls review
     await writeFile(join(workspace, "previous.html"), input.previous.composition);
     previous.push("- `previous.html`: that version's composition. Start from it and change only what the brief asks for, unless the brief asks for a new style.");
   }
+  const overlayNotes: string[] = [];
+  if (input.overlays) {
+    await mkdir(join(workspace, "references"), { recursive: true });
+    for (const [index, timeline] of input.overlays.timelines.entries()) {
+      const name = `references/overlays-${index + 1}.json`;
+      await writeFile(join(workspace, name), JSON.stringify(timeline, null, 1));
+      overlayNotes.push(`- \`${name}\`: every overlay of reference timeline ${index + 1} (${timeline.events.length} in ${timeline.durationSeconds} s, ${timeline.perMinute}/min): start, end, kind, position, size, motion and look, plus totals and a summary.`);
+    }
+    for (const [index, example] of input.overlays.examples.entries()) {
+      const name = `references/overlay-examples-${index + 1}.jpg`;
+      await writeFile(join(workspace, name), Buffer.from(example.data, "base64"));
+      overlayNotes.push(`- \`${name}\`: ${example.caption}`);
+    }
+  }
   const faceBoxes = input.faces.filter((sample) => sample.box);
   const faceTop = faceBoxes.length ? Math.min(...faceBoxes.map((sample) => sample.box!.y)) : undefined;
   const faceBottom = faceBoxes.length ? Math.max(...faceBoxes.map((sample) => sample.box!.y + sample.box!.h)) : undefined;
@@ -206,6 +223,8 @@ ${input.fingerprint ? `\nSaved style measurements of this creator (data only): $
 ## Style references (copy these)
 ${references.length ? references.join("\n") : "None were provided. Use the house style in skills/creative-edit.md."}
 
+## Measured overlays (match the amount and copy the style)
+${input.overlays?.target ? `${input.overlays.target}\n\nList every planned overlay in PLAN.md with its time, kind and position, and count them against this target before you build. After building, count again from your review frames.\n` : "No overlay measurements: estimate the references' overlay density from the contact sheets.\n"}${overlayNotes.length ? `\n${overlayNotes.join("\n")}\n` : ""}
 ## B-roll (cut to it while the speaker keeps talking)
 ${broll.length ? broll.join("\n") : "None."}
 

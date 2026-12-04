@@ -4,11 +4,13 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import type { ReferenceStyle } from "../types";
 import { measureVideo } from "./measure.ts";
+import { analyzeOverlays } from "./overlay-timeline.ts";
 import { downloadMedia, uploadMedia } from "./media.ts";
 import { downloadReference, friendlyReferenceError } from "./reference-download.ts";
 import { sampleStyleFrames, type SampledVideo } from "./reference-preview.ts";
 
-export const referenceAnalysisVersion = 1;
+// 2: adds the measured overlay timeline and its example sheet. Older references are analyzed again.
+export const referenceAnalysisVersion = 2;
 type Measurements = Omit<ReferenceStyle, "sheetKey" | "version">;
 type ImportedVideo = { filename: string; durationSeconds?: number };
 export interface ReferenceEvent {
@@ -24,6 +26,8 @@ export interface ReferenceTask {
   inputUrl?: string;
   videoUploadUrl?: string;
   sheetUploadUrl?: string;
+  /** Where the example sheet of the reference's overlays goes (worker/overlay-timeline.ts). */
+  overlaySheetUploadUrl?: string;
   callbackUrl: string;
   callbackToken: string;
   apiKey?: string;
@@ -79,12 +83,22 @@ async function buildStyle(video: string, workspace: string, task: ReferenceTask)
     "-v", "error", "-nostdin", "-start_number", "0", "-i", join(workspace, "frame-%d.jpg"),
     "-vf", "scale=240:-2,tile=3x3:padding=2:color=black", "-frames:v", "1", sheet,
   ], { timeout: 20_000 });
-  const [notes] = await Promise.all([
+  const [notes, , overlays] = await Promise.all([
     describe(sample, task.apiKey),
     uploadMedia(task.sheetUploadUrl!, sheet, "PUT", "image/jpeg"),
+    // Measured overlays: how many, what kind, where and how they move. Optional, so a failure keeps the rest.
+    task.apiKey ? analyzeOverlays(video, task.apiKey, workspace).catch((error) => {
+      console.warn(`Overlay measurement unavailable: ${error instanceof Error ? error.message : error}`);
+      return undefined;
+    }) : undefined,
   ]);
+  let overlaySheet = false;
+  if (overlays?.examples && task.overlaySheetUploadUrl) {
+    overlaySheet = await uploadMedia(task.overlaySheetUploadUrl, overlays.examples.path, "PUT", "image/jpeg").then(() => true, () => false);
+  }
   return {
     ...notes,
+    ...(overlays && { overlayTimeline: overlays.timeline, overlayCaption: overlaySheet ? overlays.examples!.caption.slice(0, 2000) : undefined }),
     durationSeconds: measurements.durationSeconds ?? sample.duration,
     cutsPerMinute: measurements.cutsPerMinute ?? 0,
     shotStarts: (measurements.shots ?? []).slice(1).map(({ start }) => start),

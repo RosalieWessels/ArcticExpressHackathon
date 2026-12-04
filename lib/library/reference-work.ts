@@ -8,11 +8,24 @@ import { AppError } from "@/lib/http";
 import { store } from "@/lib/projects/store";
 import { signedMediaUrl } from "@/lib/storage";
 import type { ReferenceWork, User, VideoAsset } from "@/types";
+import { overlayKinds, overlayPositions, overlaySizes } from "@/worker/overlay-timeline";
 import { referenceAnalysisVersion, type ReferenceEvent } from "@/worker/reference-task";
 
 export const hostedReferences = () => dataMode() === "firebase";
 const second = z.number().min(0).max(86_400);
 const note = z.string().max(350);
+const overlayTimeline = z.object({
+  sampledEvery: z.number().positive().max(60), durationSeconds: second,
+  events: z.array(z.object({
+    start: second, end: second, kind: z.enum(overlayKinds), position: z.enum(overlayPositions), size: z.enum(overlaySizes),
+    motion: z.string().max(140), look: z.string().max(160),
+  })).max(60),
+  perMinute: z.number().min(0).max(10_000), averageSeconds: z.number().min(0).max(86_400), coverage: z.number().min(0).max(1),
+  firstAt: second.nullable(),
+  byKind: z.partialRecord(z.enum(overlayKinds), z.number().int().min(0)),
+  byPosition: z.partialRecord(z.enum(overlayPositions), z.number().int().min(0)),
+  punchesPerMinute: z.number().min(0).max(10_000), summary: z.string().max(700),
+});
 export const referenceEventInput = z.object({
   attempt: z.uuid(),
   video: z.object({ filename: z.string().min(1).max(120), durationSeconds: second.optional() }).optional(),
@@ -20,11 +33,14 @@ export const referenceEventInput = z.object({
     durationSeconds: second.positive(), cutsPerMinute: z.number().min(0).max(60_000),
     shotStarts: z.array(second).max(400), frameTimes: z.array(second).min(1).max(9),
     captionStyle: note, motion: note, overlays: note, framing: note,
+    overlayTimeline: overlayTimeline.optional(), overlayCaption: z.string().max(2000).optional(),
   }).optional(),
   error: z.string().max(300).optional(),
 });
 
 const sheetKey = (ownerId: string, id: string, attempt: string) => `users/${ownerId}/reference-style/${id}/${attempt}.jpg`;
+/** The overlay example sheet sits next to the style sheet, so deleting the reference's folder removes both. */
+export const overlaySheetKey = (styleSheetKey: string) => styleSheetKey.replace(/\.jpg$/, "-overlays.jpg");
 const referenceToken = (id: string, attempt: string) => {
   const key = process.env.BOAT_API_KEY?.trim();
   if (!key) throw new AppError(503, "Reference processing is unavailable.");
@@ -90,6 +106,7 @@ async function dispatch(asset: VideoAsset, work: ReferenceWork) {
         ? { inputUrl: await signedMediaUrl(asset, "GET") }
         : { sourceLink: asset.sourceUrl, videoUploadUrl: await signedMediaUrl(asset, "PUT") }),
       sheetUploadUrl: await signedMediaUrl(sheet, "PUT"),
+      overlaySheetUploadUrl: await signedMediaUrl({ ...sheet, objectKey: overlaySheetKey(work.sheetKey) }, "PUT"),
     };
     await startBoatReferenceTask(task, async (executionId) => Boolean(await store().updateAsset(asset.id, (current) =>
       current.referenceWork?.attempt === work.attempt && current.referenceWork.status === "working"

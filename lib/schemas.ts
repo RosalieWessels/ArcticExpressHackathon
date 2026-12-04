@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { creditPackIds } from "@/lib/creem/catalog";
 import { jobStatuses, trendIntervals, trendSources } from "@/types";
-import { captionColor, captionOptions, graphicLayerKinds, graphicLimits, graphicMotions, maxBrollClips, maxCutaways, maxPictures, maxPunches, maxStyleReferences, openingMotions } from "@/worker/caption-plan";
+import { captionColor, captionOptions, graphicLayerKinds, graphicLimits, graphicMotions, maxBrollClips, maxCutaways, maxPictures, maxPunches, maxStyleReferences, openingMotions, pictureShadows } from "@/worker/caption-plan";
 
 export const id = z.string().trim().min(1).max(120);
 export const topic = z.string().trim().min(1).max(300);
@@ -251,6 +251,10 @@ export const jobEventInput = z.object({
         cutaways: z.array(z.object({
           clip: z.string().min(1).max(200), startWord: graphicWord, endWord: graphicWord, from: z.number().min(0).max(3600),
         })).max(maxCutaways).optional(),
+        pictureStyle: z.object({
+          border: z.number().min(0).max(40), borderColor: z.string().regex(captionColor), radius: z.number().min(0).max(120),
+          shadow: z.enum(pictureShadows), tilt: z.number().min(0).max(15),
+        }).optional(),
       }),
       referencesAnalyzed: z.number().int().min(0).max(maxStyleReferences),
       referencesRequested: z.number().int().min(0).max(maxStyleReferences),
