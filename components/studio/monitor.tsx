@@ -116,8 +116,8 @@ function Empty({ hasFootage }: { hasFootage: boolean }) {
       <p className="mt-4 text-[0.9375rem] font-semibold">{hasFootage ? "Ready when you are" : "Start with your footage"}</p>
       <p className="mt-1 text-[0.8125rem] leading-relaxed text-white/60">
         {hasFootage
-          ? "Open AI edit, describe the video and start the edit. Each version plays here."
-          : "Open Media to add your clips, B-roll and a style reference. Then describe the video in AI edit."}
+          ? "Describe the video in AI edit and start the edit. Each version plays here."
+          : "Add your clips, B-roll and a style reference link in Media. Then describe the video in AI edit."}
       </p>
     </div>
   );

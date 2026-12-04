@@ -129,6 +129,8 @@
 /* Element defaults live in the base layer so any Tailwind utility (truncate, outline-none, …) overrides them. */
 @layer base {
 html { scroll-behavior: smooth; scroll-padding-top: 5.5rem; }
+/* Decorative paintings that bleed past the edge must never widen the page (on phones that pushed the fixed header off-screen). */
+html, body { overflow-x: clip; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 
 body {
@@ -230,9 +232,10 @@ small { font-size: 0.8125rem; }
 }
 
 /* Buttons: 8px radius, crisp; the primary has a lit top edge like polished stone. */
+/* display sits in a layer so utilities like hidden / sm:inline-flex can still show or hide a button. */
+@layer components { .studio-button { display: inline-flex; } }
 .studio-button {
   position: relative;
-  display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.45rem;

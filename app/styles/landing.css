@@ -28,6 +28,10 @@
   max-width: 60ch;
 }
 @media (min-width: 640px) { .landing-lede { font-size: 1.125rem; } }
+/* Phones: every section reads down one centred column. */
+@media (max-width: 767px) {
+  .landing-h2, .landing-lede { text-align: center; margin-inline: auto; text-wrap: balance; }
+}
 
 /* A white gallery wall: hairline plus layered shadow. Radius comes from the element's rounded-* class. */
 .gallery-wall {

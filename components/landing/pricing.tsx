@@ -30,9 +30,9 @@ export function Pricing() {
         </p>
       </div>
 
-      <div className="mt-12 grid gap-4 md:grid-cols-2 lg:grid-cols-[minmax(0,1.25fr)_repeat(3,minmax(0,1fr))]">
+      <div className="mt-10 grid grid-cols-3 gap-3 md:mt-12 md:grid-cols-2 md:gap-4 lg:grid-cols-[minmax(0,1.25fr)_repeat(3,minmax(0,1fr))]">
         {/* The way in: welcome credits, highlighted with a gold-leaf hairline. */}
-        <article className="gilt-edge flex flex-col rounded-xl p-6 sm:p-7">
+        <article className="gilt-edge col-span-3 flex flex-col rounded-xl p-6 sm:p-7 md:col-span-1">
           <div className="flex items-center justify-between gap-3">
             <h3 className="text-[1.0625rem] font-semibold tracking-tight">Start free</h3>
             <span className="rounded-sm bg-lamp/15 px-1.5 py-0.5 text-xs font-medium text-ochre">Welcome credits</span>
@@ -56,20 +56,22 @@ export function Pricing() {
         </article>
 
         {packs.map((pack) => (
-          <article key={pack.id} className="gallery-wall flex flex-col rounded-xl p-6">
-            <h3 className="text-[1.0625rem] font-semibold tracking-tight">{pack.name}</h3>
-            <p className="mt-5 text-[2.75rem] font-semibold leading-none tracking-[-0.035em] tabular-nums">{money(pack.price, pack.currency)}</p>
-            <p className="mt-2 text-sm text-muted-foreground">One-time pack</p>
-            <dl className="mt-6 flex flex-col gap-2.5 border-t border-border pt-6 text-[0.9375rem]">
+          // Phones: three compact packs side by side (name, price, credits); the full card from tablets up.
+          <article key={pack.id} className="gallery-wall flex flex-col items-center rounded-xl px-2 py-4 text-center md:items-stretch md:p-6 md:text-left">
+            <h3 className="text-[0.8125rem] font-semibold tracking-tight md:text-[1.0625rem]">{pack.name.replace(/ pack$/i, "")}<span className="hidden md:inline"> pack</span></h3>
+            <p className="mt-2 text-[1.75rem] font-semibold leading-none tracking-[-0.035em] tabular-nums md:mt-5 md:text-[2.75rem]">{money(pack.price, pack.currency)}</p>
+            <p className="mt-1.5 text-xs text-muted-foreground md:hidden">{pack.credits} credits</p>
+            <p className="mt-2 hidden text-sm text-muted-foreground md:block">One-time pack</p>
+            <dl className="mt-6 hidden flex-col gap-2.5 border-t border-border pt-6 text-[0.9375rem] md:flex">
               <PackRow term="Credits" value={String(pack.credits)} />
               <PackRow term="Edits or revisions" value={String(pack.edits)} />
               <PackRow term="Per edit" value={money(pack.pricePerEdit, pack.currency)} />
             </dl>
-            <p className="mt-6 text-sm leading-relaxed text-muted-foreground">{pack.description}</p>
+            <p className="mt-6 hidden text-sm leading-relaxed text-muted-foreground md:block">{pack.description}</p>
           </article>
         ))}
       </div>
-      <p className="mt-6 text-sm text-muted-foreground">Buy packs from your account page whenever your balance runs low. Checkout by Creem.</p>
+      <p className="mt-6 text-balance text-center text-sm text-muted-foreground md:text-left">Buy packs from your account page whenever your balance runs low. Checkout by Creem.</p>
     </section>
   );
 }

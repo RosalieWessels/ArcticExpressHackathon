@@ -14,10 +14,9 @@ import { MediaBin, type PendingUpload } from "./media-bin";
 import { takePrefill, type StudioPrefill } from "./prefill";
 import { isActive, Monitor } from "./monitor";
 import { PlaybackBar, usePlaybackUrl, usePlayer } from "./player";
+import { PanelSection, SidePanel, sectionDomId, type SectionId } from "./side-panel";
 import { SuggestionsPanel } from "./suggestions-panel";
 import { Timeline, type TimelineClip, type TimelineLayer, type TimelineMarker } from "./timeline";
-import { ToolSheet } from "./tool-sheet";
-import { Toolbar, toolTitles, type ToolId } from "./toolbar";
 import { AudioTool, CaptionsTool } from "./tools";
 import { TopBar } from "./top-bar";
 import { versionNumber } from "./versions";
@@ -30,9 +29,9 @@ const unknownClipSeconds = 3;
 const words = (value: string) => value.replace(/-/g, " ").replace(/^./, (first) => first.toUpperCase());
 
 /**
- * The editing studio, laid out like a phone video editor: a top bar, the 9:16 preview, playback, the timeline and a
- * row of tools whose panels open in a sheet. It talks only to the app's API, so it works the same with the mock editor
- * and with Firebase + Boat.
+ * The editing studio: a top bar, the 9:16 preview, playback and the timeline, with one side panel that holds every tool
+ * (media, AI edit, captions, audio, suggestions) as sections you expand. It talks only to the app's API, so it works the
+ * same with the mock editor and with Firebase + Boat.
  */
 export function Studio({ projectId, maxUploadBytes }: {
   projectId: string;
@@ -48,6 +47,8 @@ export function Studio({ projectId, maxUploadBytes }: {
   const [uploads, setUploads] = useState<PendingUpload[]>([]);
   const [selectedId, setSelectedId] = useState<string>();
   const [revisionOf, setRevisionOf] = useState<string>();
+  /** Set by Cancel in AI edit: start a new edit instead of revising the selected version. */
+  const [freshEdit, setFreshEdit] = useState(false);
   const [submission, setSubmission] = useState<EditTimeline>();
   const submittingRef = useRef(false);
   const [libraryCount, setLibraryCount] = useState(0);
@@ -56,8 +57,8 @@ export function Studio({ projectId, maxUploadBytes }: {
   const [addingReference, setAddingReference] = useState(false);
   const [prefill, setPrefill] = useState<StudioPrefill>();
   const [picking, setPicking] = useState(false);
-  const [tool, setTool] = useState<ToolId>();
-  const toolChosen = useRef(false);
+  const [openSections, setOpenSections] = useState<Set<SectionId>>(new Set(["ai"]));
+  const sectionsChosen = useRef(false);
   const [trackId, setTrackId] = useState<string>();
   const [sourceTime, setSourceTime] = useState(0);
   const projectPath = `/api/projects/${encodeURIComponent(projectId)}`;
@@ -135,25 +136,28 @@ export function Studio({ projectId, maxUploadBytes }: {
     if (!selectedId && data?.jobs.length) setSelectedId(activeJob?.id ?? data.jobs[0].id);
   }, [activeJob, data, selectedId]);
 
-  // The first tool to open: Media until there is footage, then AI edit until there is a version, then none.
+  // AI edit is always open to start with; Media too until there is footage.
   useEffect(() => {
-    if (!data || toolChosen.current) return;
-    toolChosen.current = true;
+    if (!data || sectionsChosen.current) return;
+    sectionsChosen.current = true;
     const hasClips = data.assets.some((asset) => asset.ready && asset.kind === "footage" && roleOf(asset, metaRef.current) === "clip");
-    setTool(!hasClips ? "media" : !data.jobs.length ? "ai" : undefined);
+    if (!hasClips) setOpenSections((current) => new Set([...current, "media"]));
   }, [data]);
 
-  // Escape closes the tool sheet, unless a menu or the library picker has it.
-  useEffect(() => {
-    if (!tool || picking) return;
-    const close = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (event.target instanceof Element && event.target.closest("[role='menu'],[role='dialog']")) return;
-      setTool(undefined);
-    };
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, [tool, picking]);
+  function toggleSection(id: SectionId) {
+    setOpenSections((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  /** Opens a section and scrolls the panel to it. */
+  function reveal(id: SectionId) {
+    setOpenSections((current) => (current.has(id) ? current : new Set([...current, id])));
+    setTimeout(() => document.getElementById(sectionDomId(id))?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+  }
 
   const selected = activeJob ?? data?.jobs.find((job) => job.id === selectedId);
   const selectedNumber = selected && data ? versionNumber(data.jobs, selected) : undefined;
@@ -184,7 +188,9 @@ export function Studio({ projectId, maxUploadBytes }: {
     } : draftTimeline;
   }
   const retry = selected?.event.status === "failed" ? selected : undefined;
-  const editTimeline = timelineFor(revisionOf ? data?.jobs.find((job) => job.id === revisionOf) : retry);
+  // AI edit revises the selected finished version unless the creator chose a new edit.
+  const revisingId = revisionOf ?? (completedId && !freshEdit ? completedId : undefined);
+  const editTimeline = timelineFor(revisingId ? data?.jobs.find((job) => job.id === revisingId) : retry);
   const patchUpload = (key: string, patch: Partial<PendingUpload>) =>
     setUploads((current) => current.map((upload) => (upload.key === key ? { ...upload, ...patch } : upload)));
 
@@ -261,8 +267,8 @@ export function Studio({ projectId, maxUploadBytes }: {
     }
   }
 
-  /** Starts an edit, or a revision of `revisionOf` (the panel's choice, or a version the suggestions are fixing). */
-  async function startEdit(input: DirectionInput, revise = revisionOf) {
+  /** Starts an edit, or a revision of `revisingId` (the panel's choice, or a version the suggestions are fixing). */
+  async function startEdit(input: DirectionInput, revise = revisingId) {
     if (!data || submittingRef.current || activeJob) return false;
     const timeline = revise ? timelineFor(data.jobs.find((job) => job.id === revise)) : editTimeline;
     submittingRef.current = true;
@@ -282,8 +288,9 @@ export function Studio({ projectId, maxUploadBytes }: {
       setData((current) => current && { ...current, jobs: [job, ...current.jobs.filter((entry) => entry.id !== job.id)] });
       setSelectedId(job.id);
       setRevisionOf(undefined);
-      // Close the sheet so the live progress in the preview is in view.
-      setTool(undefined);
+      setFreshEdit(false);
+      // On phones the panel is below the editor: scroll up so the live progress in the preview is in view.
+      if (!window.matchMedia("(min-width: 1024px)").matches) window.scrollTo({ top: 0, behavior: "smooth" });
       refreshProject();
       loadBilling();
       return true;
@@ -296,38 +303,36 @@ export function Studio({ projectId, maxUploadBytes }: {
     }
   }
 
-  function openTool(next: ToolId) {
-    // AI edit opened from the toolbar revises the selected finished version; its Cancel starts a fresh edit instead.
-    if (next === "ai" && tool !== "ai" && completedId && !revisionOf) setRevisionOf(completedId);
-    setTool((current) => (current === next ? undefined : next));
-  }
-
   function selectVersion(jobId: string) {
-    if (!editLocked) setSelectedId(jobId);
+    if (editLocked) return;
+    setSelectedId(jobId);
+    setRevisionOf(undefined);
+    setFreshEdit(false);
   }
 
   /** Revise the selected version: AI edit opens with the description focused. */
   function revise(instruction?: string) {
     if (!completedId) return;
     setRevisionOf(completedId);
+    setFreshEdit(false);
     if (instruction) {
       const current = prompt.trim();
       setPrompt((current ? `${current.replace(/[.]?$/, ".")} ${instruction}.` : `${instruction}.`).slice(0, 3500));
     }
-    setTool("ai");
-    setTimeout(() => document.getElementById("studio-prompt")?.focus(), 60);
+    reveal("ai");
+    setTimeout(() => document.getElementById("studio-prompt")?.focus({ preventScroll: true }), 400);
   }
 
   const hasFootage = editTimeline.clipAssetIds.length > 0;
   const busyUploads = uploads.some((upload) => upload.status !== "failed");
-  const revisingNumber = revisionOf && data ? data.jobs.length - data.jobs.findIndex((job) => job.id === revisionOf) : undefined;
+  const revisingNumber = revisingId && data ? data.jobs.length - data.jobs.findIndex((job) => job.id === revisingId) : undefined;
   const blockedReason = !hasFootage ? "Add a talking-head clip first."
     : busyUploads ? "Wait for the uploads to finish."
     : hasImports || addingReference ? "Wait for the project reference to finish importing."
     : editTimeline.brollAssetIds.length > maxBrollClips ? `Use up to ${maxBrollClips} B-roll clips in an edit.`
     : undefined;
 
-  // The AI tool shows the source timeline. The playback timeline shows the selected version's layers.
+  // Before a version finishes (and during an edit) the timeline shows the source clips; after, the version's layers.
   const clipSeconds = (asset: VideoAsset) => meta[asset.id]?.duration ?? asset.durationSeconds ?? unknownClipSeconds;
   const sourceTimeline = submission ?? (activeJob ? timelineFor(activeJob) : editTimeline);
   const assetsById = new Map(footage.map((asset) => [asset.id, asset]));
@@ -341,7 +346,7 @@ export function Studio({ projectId, maxUploadBytes }: {
       thumb: meta[asset.id]?.thumb,
     }];
   });
-  const showSource = editLocked || tool === "ai" || !result;
+  const showSource = editLocked || !result;
   const sourceSeconds = sourceTimeline.clipAssetIds.reduce((total, id) => {
     const asset = assetsById.get(id);
     return total + (asset ? clipSeconds(asset) : unknownClipSeconds);
@@ -378,10 +383,18 @@ export function Studio({ projectId, maxUploadBytes }: {
       if (cutaway) player.seek(cutaway.start);
       return;
     }
-    if (id === "captions") setTool("captions");
-    else if (id === "audio" || id === "music") setTool("audio");
-    else if (id !== "text") setTool("media");
+    if (id === "captions") reveal("captions");
+    else if (id === "audio" || id === "music") reveal("audio");
+    else if (id !== "text") reveal("media");
   }
+
+  const captionPlan = result?.captions?.plan;
+  const afterEdit = "After your first edit";
+  const clipCount = footage.filter((asset) => roleOf(asset, meta) === "clip").length;
+  const brollCount = footage.length - clipCount;
+  const mediaSummary = !clipCount ? "Add your footage" : `${clipCount} ${clipCount === 1 ? "clip" : "clips"}${brollCount ? `, ${brollCount} B-roll` : ""}`;
+  const suggestionCount = selectedId ? reports[selectedId]?.suggestions.length : undefined;
+  const suggestionsSummary = !result ? afterEdit : suggestionCount !== undefined ? `${suggestionCount} for version ${selectedNumber}` : `Review version ${selectedNumber}`;
 
   const exportName = data && selectedNumber
     ? `${data.project.title.replace(/[^\w-]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "video"}-v${selectedNumber}.mp4`
@@ -419,7 +432,7 @@ export function Studio({ projectId, maxUploadBytes }: {
       )}
 
       {data && (
-        <div className="flex flex-1 items-start gap-3 lg:min-h-0 lg:items-stretch lg:px-3 lg:pb-3">
+        <div className="flex flex-1 flex-col gap-3 lg:min-h-0 lg:flex-row lg:items-stretch lg:px-3 lg:pb-3">
           <div className="flex min-w-0 flex-1 flex-col self-stretch lg:min-h-0">
             <section aria-label="Preview" className="lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
               <Monitor
@@ -445,7 +458,7 @@ export function Studio({ projectId, maxUploadBytes }: {
               />
             </section>
 
-            <div inert={editLocked} className="mt-auto border-t border-[var(--studio-line)] bg-[var(--studio-panel)] shadow-card inert:opacity-60 lg:rounded-t-2xl lg:border-x">
+            <div inert={editLocked} className="mt-auto border-t border-[var(--studio-line)] bg-[var(--studio-panel)] shadow-card inert:opacity-60 lg:rounded-2xl lg:border">
               <Timeline
                 videoUrl={!showSource && ready ? playback.url : undefined}
                 duration={showSource ? sourceSeconds : duration}
@@ -458,24 +471,19 @@ export function Studio({ projectId, maxUploadBytes }: {
                 markers={showSource ? [] : markers}
                 onMarker={(marker) => {
                   player.seek(marker.at);
-                  setTool("suggestions");
+                  reveal("suggestions");
                 }}
                 muted={player.state.muted}
                 onToggleMute={() => player.setMuted(!player.state.muted)}
-                onAddMedia={() => setTool("media")}
+                onAddMedia={() => reveal("media")}
                 selectedId={trackId}
                 onSelect={selectTrack}
               />
             </div>
-            {/* On phones the tools stay at the bottom of the screen while the page scrolls. */}
-            <div inert={editLocked} className="sticky bottom-0 z-30 inert:opacity-60 lg:static">
-              <Toolbar active={tool} onOpen={openTool} />
-            </div>
           </div>
 
-          <ToolSheet title={tool ? toolTitles[tool] : undefined} open={Boolean(tool) && !editLocked} onClose={() => setTool(undefined)}>
-            <div hidden={tool !== "media"}>
-              <p className="-mt-1 mb-4 text-[0.8125rem] text-[var(--studio-muted)]">Footage, cutaways, images and style references.</p>
+          <SidePanel inert={editLocked}>
+            <PanelSection id="media" title="Media" summary={mediaSummary} open={openSections.has("media")} onToggle={toggleSection}>
               <MediaBin
                 assets={data.assets.filter((asset) => asset.kind !== "output" && (asset.ready || asset.sourceUrl))}
                 meta={meta}
@@ -489,16 +497,16 @@ export function Studio({ projectId, maxUploadBytes }: {
                   <form className="mt-2 flex items-center gap-2" onSubmit={addReferenceLink}>
                     <div className="studio-field flex h-9 flex-1 items-center gap-2 pl-2.5 pr-1">
                       <Link2 size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                      <input required type="url" name="url" aria-label="Reference video link" placeholder="Or paste a reel link"
+                      <input required type="url" name="url" aria-label="Reference video link" placeholder="Paste a reel or TikTok link"
                         className="min-w-0 flex-1 bg-transparent py-1 text-sm text-ink focus:outline-none" />
                     </div>
                     <Button type="submit" variant="outline" disabled={addingReference} className="min-h-9 px-3">Add</Button>
                   </form>
                 )}
               />
-            </div>
+            </PanelSection>
 
-            <div hidden={tool !== "ai"}>
+            <PanelSection id="ai" title="AI edit" summary={revisingNumber ? `Revising version ${revisingNumber}` : "New edit"} open={openSections.has("ai")} onToggle={toggleSection}>
               <DirectionPanel
                 revising={revisingNumber}
                 styleName={styleName}
@@ -511,15 +519,15 @@ export function Studio({ projectId, maxUploadBytes }: {
                 initial={prefill}
                 styleLibrary={{ count: libraryCount, enabled: useStyleLibrary, onToggle: setUseStyleLibrary }}
                 onSubmit={startEdit}
-                onCancelRevision={() => setRevisionOf(undefined)}
+                onCancelRevision={() => { setRevisionOf(undefined); setFreshEdit(true); }}
               />
-            </div>
+            </PanelSection>
 
-            <div hidden={tool !== "captions"}>
+            <PanelSection id="captions" title="Captions" summary={captionPlan ? words(captionPlan.captions) : afterEdit} open={openSections.has("captions")} onToggle={toggleSection}>
               <CaptionsTool job={selected} version={selectedNumber} onRevise={revise} />
-            </div>
+            </PanelSection>
 
-            <div hidden={tool !== "audio"}>
+            <PanelSection id="audio" title="Audio" summary={ready ? (player.state.muted ? "Muted" : `Preview ${Math.round(player.state.volume * 100)}%`) : afterEdit} open={openSections.has("audio")} onToggle={toggleSection}>
               <AudioTool
                 ready={ready}
                 muted={player.state.muted}
@@ -529,10 +537,10 @@ export function Studio({ projectId, maxUploadBytes }: {
                 report={selectedId ? reports[selectedId] : undefined}
                 job={result ? selected : undefined}
               />
-            </div>
+            </PanelSection>
 
-            {/* Stays mounted while other tools are open, so suggestions being measured or read aloud keep going. */}
-            <div hidden={tool !== "suggestions"}>
+            {/* Stays mounted while collapsed, so suggestions being measured or read aloud keep going. */}
+            <PanelSection id="suggestions" title="Suggestions" summary={suggestionsSummary} open={openSections.has("suggestions")} onToggle={toggleSection}>
               {selected && result ? (
                 <SuggestionsPanel
                   jobId={selected.id}
@@ -550,8 +558,8 @@ export function Studio({ projectId, maxUploadBytes }: {
                   <p className="max-w-[17rem] text-[0.8125rem] leading-relaxed text-[var(--studio-muted)]">Suggestions review a finished version: what to fix, where, and how. Finish or choose a version first.</p>
                 </div>
               )}
-            </div>
-          </ToolSheet>
+            </PanelSection>
+          </SidePanel>
         </div>
       )}
       {picking && data && (

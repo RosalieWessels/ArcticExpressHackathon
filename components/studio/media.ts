@@ -9,7 +9,7 @@ export const roleLabels: Record<Role, string> = {
   clip: "Clips",
   broll: "B-roll",
   image: "Images",
-  reference: "Style references",
+  reference: "Style reference",
 };
 
 const contentTypes: Record<string, string> = { mov: "video/quicktime", mp4: "video/mp4", m4v: "video/mp4", webm: "video/webm" };

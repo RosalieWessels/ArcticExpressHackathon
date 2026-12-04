@@ -22,7 +22,7 @@ const hints: Record<Role, string> = {
   clip: "Your main takes, talking to camera",
   broll: "Upload cutaways here. The editor places them where they fit.",
   image: "Photos, screenshots, and logos for overlays.",
-  reference: "Reels whose editing style you want",
+  reference: "Paste a link to a reel whose editing style you want. We copy its captions, cuts and pacing.",
 };
 
 export function MediaBin({ assets, meta, uploads, maxUploadBytes, onFiles, onRetry, onMove, onBrowseLibrary, referenceLink }: {
@@ -35,7 +35,7 @@ export function MediaBin({ assets, meta, uploads, maxUploadBytes, onFiles, onRet
   onMove: (assetId: string, role: "clip" | "broll") => void;
   /** Opens the content library picker to reuse clips from other projects. */
   onBrowseLibrary: () => void;
-  /** The paste-a-link form, shown under the style references. */
+  /** The paste-a-link form: style references come only from links. */
   referenceLink?: ReactNode;
 }) {
   const limit = maxUploadBytes >= 1024 ** 3 ? `${Math.round(maxUploadBytes / 1024 ** 3)} GB` : `${Math.round(maxUploadBytes / 1024 ** 2)} MB`;
@@ -80,6 +80,8 @@ function DropSection({ role, assets, uploads, meta, onFiles, onRetry, onMove, on
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const empty = !assets.length && !uploads.length;
+  // Style references come from a pasted link, not an upload.
+  const uploadable = role !== "reference";
 
   const drop = (event: DragEvent) => {
     event.preventDefault();
@@ -91,9 +93,9 @@ function DropSection({ role, assets, uploads, meta, onFiles, onRetry, onMove, on
   return (
     <section
       aria-labelledby={`${inputId}-title`}
-      onDragOver={(event) => { event.preventDefault(); setOver(true); }}
-      onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setOver(false); }}
-      onDrop={drop}
+      onDragOver={uploadable ? (event) => { event.preventDefault(); setOver(true); } : undefined}
+      onDragLeave={uploadable ? (event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setOver(false); } : undefined}
+      onDrop={uploadable ? drop : undefined}
       className={cn("-m-1.5 rounded-lg p-1.5 transition-colors", over && "bg-cobalt/[0.05] outline outline-1 outline-offset-0 outline-cobalt/50")}
     >
       <div className="flex items-center justify-between gap-2">
@@ -110,7 +112,7 @@ function DropSection({ role, assets, uploads, meta, onFiles, onRetry, onMove, on
       </div>
       {empty && <p className="text-[0.8125rem] text-muted-foreground">{hints[role]}</p>}
 
-      <input
+      {uploadable && <input
         ref={input}
         id={inputId}
         type="file"
@@ -122,9 +124,9 @@ function DropSection({ role, assets, uploads, meta, onFiles, onRetry, onMove, on
           if (files.length) onFiles(files, role);
           event.target.value = "";
         }}
-      />
+      />}
 
-      {empty ? (
+      {!uploadable && empty ? null : empty ? (
         <label
           htmlFor={inputId}
           className={cn(
@@ -188,7 +190,7 @@ function DropSection({ role, assets, uploads, meta, onFiles, onRetry, onMove, on
               )}
             </motion.li>
           ))}
-          <li className="pt-0.5">
+          {uploadable && <li className="pt-0.5">
             <label htmlFor={inputId} className={cn(
               "flex min-h-9 cursor-pointer items-center gap-2 rounded-md border border-dashed px-2 text-[0.8125rem] transition-colors",
               "[input:focus-visible~ul_&]:border-cobalt [input:focus-visible~ul_&]:text-cobalt",
@@ -196,7 +198,7 @@ function DropSection({ role, assets, uploads, meta, onFiles, onRetry, onMove, on
             )}>
               <Plus size={14} aria-hidden="true" />Add more, or drop here
             </label>
-          </li>
+          </li>}
         </ul>
       )}
       {note && empty && <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{note}</p>}

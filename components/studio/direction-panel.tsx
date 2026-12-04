@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Check, ChevronDown, Loader2, Plus, Search, X } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { Check, Loader2, Plus, Search, X } from "lucide-react";
+import { motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { api, json, message } from "@/components/api";
 import { cn } from "@/lib/utils";
 import type { ResearchContext } from "@/types";
+import { ExampleBrief } from "./example-brief";
 import type { StudioPrefill } from "./prefill";
 
 const editChips = [
@@ -43,8 +44,6 @@ export function DirectionPanel({ revising, styleName, credits, editCost, blocked
   onSubmit: (input: DirectionInput) => Promise<boolean>;
   onCancelRevision: () => void;
 }) {
-  const [script, setScript] = useState("");
-  const [showScript, setShowScript] = useState(false);
   const [topic, setTopic] = useState("");
   const [research, setResearch] = useState<ResearchContext>();
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -61,7 +60,7 @@ export function DirectionPanel({ revising, styleName, credits, editCost, blocked
 
   const addChip = (chip: string) => {
     const current = prompt.trim();
-    onPromptChange((current ? `${current.replace(/[.]?$/, ".")} ${chip}.` : `${chip}.`).slice(0, 3500));
+    onPromptChange((current ? `${current.replace(/[.]?$/, ".")} ${chip}.` : `${chip}.`).slice(0, revising ? 3500 : 4000));
   };
   const short = credits !== undefined && editCost !== undefined && credits < editCost;
 
@@ -86,7 +85,6 @@ export function DirectionPanel({ revising, styleName, credits, editCost, blocked
     const sources = research?.sources.filter((source) => picked.has(source.url)) ?? [];
     const done = await onSubmit({
       prompt,
-      script: script.trim() || undefined,
       researchContext: research && sources.length ? { ...research, sources } : undefined,
     });
     if (done) onPromptChange("");
@@ -103,17 +101,30 @@ export function DirectionPanel({ revising, styleName, credits, editCost, blocked
             <button type="button" onClick={onCancelRevision} className="rounded-sm px-1.5 py-0.5 text-[0.8125rem] text-muted-foreground hover:bg-secondary hover:text-ink">Cancel</button>
           )}
         </div>
+        {!revising && (
+          <div id="studio-prompt-help" className="mt-1.5 rounded-md border border-border bg-[#fbfaf7] px-3 py-2.5 text-[0.8125rem] leading-relaxed text-muted-foreground">
+            <p>Put everything in here:</p>
+            <ul className="mt-1 list-disc pl-4 marker:text-[#c9bfad]">
+              <li>your script, if you have one</li>
+              <li>what should be on screen at each part of the video</li>
+              <li>the look: captions, colours, pace</li>
+            </ul>
+            <p className="mt-1 text-ink/80">The more detail you give, the closer the first cut.</p>
+            <ExampleBrief />
+          </div>
+        )}
         <textarea
           id="studio-prompt"
           value={prompt}
           onChange={(event) => onPromptChange(event.target.value)}
-          rows={6}
-          maxLength={3500}
+          rows={revising ? 6 : 9}
+          maxLength={revising ? 3500 : 4000}
           required
+          aria-describedby={revising ? undefined : "studio-prompt-help"}
           placeholder={revising
             ? "For example: make the captions bigger and use a soft fade."
-            : "For example: match my references, make the captions white, and highlight the spoken word in yellow."}
-          className="studio-field mt-1.5 resize-none px-3 py-2.5 leading-relaxed"
+            : "Your script, beat by beat, and what to show at each one."}
+          className="studio-field mt-2 resize-y px-3 py-2.5 leading-relaxed"
         />
         <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Add to the description">
           {(revising ? revisionChips : editChips).map((chip) => (
@@ -125,40 +136,6 @@ export function DirectionPanel({ revising, styleName, credits, editCost, blocked
           ))}
         </ul>
       </div>
-
-      {!revising && (
-        <div className="border-t border-border pt-3">
-          <button type="button" onClick={() => setShowScript((value) => !value)} aria-expanded={showScript} className="-mx-1.5 flex min-h-9 w-[calc(100%+0.75rem)] items-center justify-between rounded-md px-1.5 text-sm font-semibold transition-colors hover:bg-muted/70">
-            Script
-            <span className="flex items-center gap-2 font-normal">
-              <span className={cn("rounded-sm px-1.5 py-px text-xs", script.trim() ? "bg-aurora/10 text-aurora" : "bg-muted text-muted-foreground")}>{script.trim() ? "Added" : "Optional"}</span>
-              <ChevronDown size={15} className={cn("text-muted-foreground transition-transform duration-200", showScript && "rotate-180")} aria-hidden="true" />
-            </span>
-          </button>
-          <AnimatePresence initial={false}>
-            {showScript && (
-              <motion.div
-                key="script"
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: "auto", opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
-                transition={{ duration: 0.22, ease }}
-                className="-mx-1 overflow-hidden px-1"
-              >
-                <textarea
-                  value={script}
-                  onChange={(event) => setScript(event.target.value)}
-                  rows={4}
-                  maxLength={10000}
-                  aria-label="Script"
-                  placeholder="Paste what you say, so captions and cuts follow it exactly."
-                  className="studio-field mb-1 mt-2 resize-y px-3 py-2.5 leading-relaxed"
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-      )}
 
       {!revising && (
         <div className="border-t border-border pt-3">

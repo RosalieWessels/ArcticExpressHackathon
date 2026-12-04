@@ -67,8 +67,8 @@ export function Closing() {
       <footer className="mt-20 sm:mt-28">
         <Meander className="opacity-60" />
         <div className="mx-auto max-w-6xl px-5 pb-10 pt-12">
-          <div className="grid gap-10 sm:grid-cols-[minmax(0,1.6fr)_repeat(2,minmax(0,1fr))]">
-            <div>
+          <div className="grid grid-cols-2 gap-x-6 gap-y-10 text-center sm:grid-cols-[minmax(0,1.6fr)_repeat(2,minmax(0,1fr))] sm:text-left">
+            <div className="col-span-2 flex flex-col items-center sm:col-span-1 sm:items-start">
               <Logo height={22} className="text-xl text-foreground" />
               <p className="mt-4 max-w-[34ch] text-sm leading-relaxed text-muted-foreground">
                 An editing studio for creators. Your story and your style; the workshop does the production.
@@ -89,7 +89,7 @@ export function Closing() {
               </nav>
             ))}
           </div>
-          <div className="mt-12 flex flex-col gap-3 border-t border-border pt-6 text-[0.8125rem] text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+          <div className="mt-12 flex flex-col items-center gap-3 border-t border-border pt-6 text-center text-[0.8125rem] text-muted-foreground sm:flex-row sm:justify-between sm:text-left">
             <span>Built at Arctic Express, Helsinki to Lapland</span>
             <span>Paintings: Michelangelo, Raphael, Vermeer and Leonardo da Vinci, public domain via Wikimedia Commons.</span>
           </div>
