@@ -85,3 +85,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-04 | [Claude Code writes the whole edit, copying the reference style](2026-12-04-claude-code-creative-edit.md) | Boat worker, edit jobs |
 | 2026-12-04 | [Measured overlay timeline per reference, and photo cards by the head](2026-12-04-overlay-timeline-photo-cards.md) | Boat worker, library evidence, plan schema |
 | 2026-12-04 | [Cut dead air out of talking-head footage](2026-12-04-cut-dead-air.md) | Boat worker |
+| 2026-12-04 | [Launch Creem live payments on Vercel: live key, live webhook, Production variables](2026-12-04-creem-live-launch.md) | Vercel Production, Creem store settings |
