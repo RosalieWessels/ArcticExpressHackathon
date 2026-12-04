@@ -20,7 +20,7 @@ import { ToolSheet } from "./tool-sheet";
 import { Toolbar, toolTitles, type ToolId } from "./toolbar";
 import { AudioTool, CaptionsTool } from "./tools";
 import { TopBar } from "./top-bar";
-import { versionNumber, VersionsPanel } from "./versions";
+import { versionNumber } from "./versions";
 import type { CreativeProfile, EditTimeline, JobRecord, Project, SuggestionReport, VideoAsset } from "@/types";
 
 type ProjectData = { project: Project; assets: VideoAsset[]; jobs: JobRecord[] };
@@ -294,6 +294,8 @@ export function Studio({ projectId, maxUploadBytes }: {
   }
 
   function openTool(next: ToolId) {
+    // AI edit opened from the toolbar revises the selected finished version; its Cancel starts a fresh edit instead.
+    if (next === "ai" && tool !== "ai" && completedId && !revisionOf) setRevisionOf(completedId);
     setTool((current) => (current === next ? undefined : next));
   }
 
@@ -464,7 +466,7 @@ export function Studio({ projectId, maxUploadBytes }: {
             </div>
             {/* On phones the tools stay at the bottom of the screen while the page scrolls. */}
             <div inert={editLocked} className="sticky bottom-0 z-30 inert:opacity-60 lg:static">
-              <Toolbar active={tool} onOpen={openTool} onRevise={() => revise()} canRevise={Boolean(completedId)} />
+              <Toolbar active={tool} onOpen={openTool} />
             </div>
           </div>
 
@@ -545,10 +547,6 @@ export function Studio({ projectId, maxUploadBytes }: {
                   <p className="max-w-[17rem] text-[0.8125rem] leading-relaxed text-[var(--studio-muted)]">Suggestions review a finished version: what to fix, where, and how. Finish or choose a version first.</p>
                 </div>
               )}
-            </div>
-
-            <div hidden={tool !== "versions"}>
-              <VersionsPanel jobs={data.jobs} selectedId={selectedId} onSelect={selectVersion} />
             </div>
           </ToolSheet>
         </div>

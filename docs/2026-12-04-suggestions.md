@@ -127,7 +127,7 @@ The review is a pipeline of separate modules, so each step can be swapped or ext
 - **History.** Suggestions aren't stored. Storing them would let the studio show "fixed 3 of 4" between versions.
 - **Manual fixes Atelier could do.** Trimming needs a render path that cuts time (render-mode `EditPlan`). When Boat supports it, move those checks' fixes to apply.
 - **Christian:** the studio tool, its label and icon, and the panel layout changed.
-- **Not in this change:** someone's uncommitted studio work was in the same checkout: removing the Revise and Versions tools, deleting `VersionsPanel`, and making AI edit open a revision of the selected version. It touches the same files, but it was left out of this commit and stays in the working tree for its author.
+- **Tool bar cleanup** (removing the Revise and Versions tools, deleting `VersionsPanel`, AI edit opening a revision of the selected version) came in a follow-up commit on this branch. See [2026-12-04-studio-toolbar-trim.md](2026-12-04-studio-toolbar-trim.md).
 
 ## Notes for the next agent
 

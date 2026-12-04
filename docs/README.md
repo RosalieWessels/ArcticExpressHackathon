@@ -76,3 +76,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-04 | [Studio laid out like Instagram Edits, in the Atelier theme](2026-12-04-edits-style-studio.md) | Studio |
 | 2026-12-04 | [Creem live payments: real customers can buy credit packs and styles](2026-12-04-creem-live-payments.md) | `lib/creem`, billing UI, starting credits |
 | 2026-12-04 | [Suggestions replace Roast mode: real measurements, pluggable checks, fixes you can apply](2026-12-04-suggestions.md) | `lib/suggestions`, suggestions route, MCP, studio Suggestions tool |
+| 2026-12-04 | [Studio tool bar: remove the Revise and Versions tools](2026-12-04-studio-toolbar-trim.md) | Studio |
