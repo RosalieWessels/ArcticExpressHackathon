@@ -14,7 +14,7 @@ import { appNeedsTunnel, closeBoatTunnel, openBoatTunnel, tunnelTarget } from ".
 import { workerKeys } from "@/lib/anthropic/keys";
 
 const directory = "creator-studio";
-const workerFiles = ["api-keys.ts", "baseline.ts", "boat-entry.ts", "broll.ts", "callback.ts", "caption-plan.ts", "analysis.ts", "claude-code.ts", "claude-preview.ts", "creative-edit.ts", "layout-check.ts", "editing-rules.ts", "graphic-logos.ts", "graphics.ts", "measure.ts", "media.ts", "overlay-timeline.ts", "photo-cli.ts", "silence-cut.ts", "sound-effects.ts", "sfx-library.json", "pictures.ts", "prepare-runtime.sh", "reference-download.ts", "reference-preview.ts", "reference-task.ts", "runtime.ts", "timeline.ts", "skills/animate.md", "skills/creative-edit.md", "skills/motion-kit.js", "skills/reel-editing.md"] as const;
+const workerFiles = ["api-keys.ts", "baseline.ts", "beat-script.ts", "boat-entry.ts", "broll.ts", "callback.ts", "caption-plan.ts", "analysis.ts", "claude-code.ts", "claude-preview.ts", "creative-edit.ts", "layout-check.ts", "editing-rules.ts", "graphic-logos.ts", "graphics.ts", "measure.ts", "media.ts", "overlay-timeline.ts", "photo-cli.ts", "silence-cut.ts", "sound-effects.ts", "sfx-library.json", "pictures.ts", "prepare-runtime.sh", "reference-download.ts", "reference-preview.ts", "reference-task.ts", "runtime.ts", "timeline.ts", "skills/animate.md", "skills/creative-edit.md", "skills/motion-kit.js", "skills/reel-editing.md"] as const;
 const ttlSeconds = vmSeconds;
 const defaultWorkerSize = CreateSandboxRequestTypeEnum.Large;
 const defaultWorkerSnapshot = "atelier-editor-v1-20261204072829";
