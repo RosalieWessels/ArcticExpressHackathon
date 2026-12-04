@@ -28,6 +28,11 @@ export const createProjectInput = z.object({
   creativeProfileId: id.optional(),
   assetIds: clipIds.optional().describe("Clips from the content library to start the project with"),
 });
+
+export const updateProjectInput = z.object({
+  title: z.string().trim().min(1).max(120),
+});
+
 export const addClipsInput = z.object({ assetIds: clipIds });
 export const clipRoleInput = z.object({ role: footageRole });
 export const createProfileInput = z.object({
@@ -230,7 +235,21 @@ export const jobEventInput = z.object({
       referencesRequested: z.number().int().min(0).max(maxStyleReferences),
       broll: z.object({ sent: z.number().int().min(0).max(maxBrollClips), used: z.number().int().min(0).max(maxCutaways) }).optional(),
     }).refine(({ referencesAnalyzed, referencesRequested }) => referencesAnalyzed <= referencesRequested).optional(),
+    // Checked on its own with measuredVideoInput, so a bad measurement is dropped instead of rejecting the completed edit.
+    analysis: z.unknown().optional(),
   }).optional(),
+});
+const measuredSeconds = z.number().min(0).max(3600);
+/** The Boat worker's measurements of a finished edit (worker/measure.ts). Bounds sit above the worker's own caps. */
+export const measuredVideoInput = z.object({
+  durationSeconds: z.number().positive().max(3600),
+  width: z.number().int().positive().max(10000).optional(),
+  height: z.number().int().positive().max(10000).optional(),
+  shots: z.array(z.object({ start: measuredSeconds, end: measuredSeconds })).min(1).max(500),
+  avgShotSeconds: z.number().positive().max(3600),
+  cutsPerMinute: z.number().min(0).max(10000),
+  transcript: z.array(z.object({ start: measuredSeconds, end: measuredSeconds, text: z.string().max(400) })).max(300),
+  loudnessLufs: z.number().min(-100).max(10).optional(),
 });
 export const checkoutInput = z.object({
   packId: z.enum(creditPackIds),

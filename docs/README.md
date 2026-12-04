@@ -47,6 +47,7 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-03 | [Rename to Atelier, with the doorway logo](2026-12-03-atelier-brand.md) | Brand, logo, header, titles |
 | 2026-12-03 | [App home, sidebar shell, unified Ideas and the night theme](2026-12-03-app-home-and-ideas.md) | App shell, home, ideas, account, studio |
 | 2026-12-03 | [Roast mode: a funny, honest review of a video, with a fix for every line](2026-12-03-roast-mode.md) | `lib/roast`, MCP, roast route, credits |
+| 2026-12-03 | [Roast works with the Boat editor: edits are measured when they render](2026-12-03-roast-on-boat.md) | Boat worker, jobs, roast, studio |
 | 2026-12-03 | [Home: content gaps and projects first, one aligned column](2026-12-03-home-projects-first.md) | Home page |
 | 2026-12-03 | [Premium redesign: museum-grade software on the classical brand](2026-12-03-premium-redesign.md) | UI theme, app shell, command palette, every page |
 | 2026-12-03 | [Renaissance redesign: Creation of Adam hero, plaster and ink, classical ornaments](2026-12-03-renaissance-redesign.md) | UI theme, homepage, app, brand |
@@ -67,4 +68,6 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-03 | [Boat edits cut to the creator's B-roll](2026-12-03-broll-cutaways.md) | Edit jobs, Boat worker, studio |
 | 2026-12-03 | [Tidier media panel in the studio](2026-12-03-tidy-media-panel.md) | Studio |
 | 2026-12-03 | [Start Studio edits on click](2026-12-03-manual-studio-edits.md) | Studio, uploads, jobs |
+| 2026-12-04 | [Rename, duplicate and delete projects](2026-12-04-project-actions.md) | Projects API, Projects page, dashboard grid |
+| 2026-12-04 | [Studio laid out like Instagram Edits, in the Atelier theme](2026-12-04-edits-style-studio.md) | Studio |
 | 2026-12-04 | [Creem live payments: real customers can buy credit packs and styles](2026-12-04-creem-live-payments.md) | `lib/creem`, billing UI, starting credits |

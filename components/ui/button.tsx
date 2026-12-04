@@ -10,6 +10,7 @@ export const buttonVariants = cva("studio-button", {
       // For use on the night sky.
       snow: "studio-button-snow",
       glass: "studio-button-glass",
+      destructive: "studio-button-destructive",
     },
   },
   defaultVariants: { variant: "default" },

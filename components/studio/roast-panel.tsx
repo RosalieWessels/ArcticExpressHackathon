@@ -1,6 +1,6 @@
 "use client";
 
-import { Flame, Loader2, Play, Square, Wrench } from "lucide-react";
+import { Flame, Info, Loader2, Play, Square, Wrench } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, json, message } from "@/components/api";
 import { Laurel } from "@/components/brand/ornaments";
@@ -43,6 +43,19 @@ export function RoastPanel({ jobId, version, editCost, roast, onRoast, onSeek, o
   const [reading, setReading] = useState<number | null>(null);
   const [canSpeak, setCanSpeak] = useState(false);
   const request = useRef<AbortController | null>(null);
+  /** Whether this version can be roasted: undefined while checking. Versions edited before measuring was added can't be. */
+  const [availability, setAvailability] = useState<{ available: boolean; reason?: string }>();
+
+  useEffect(() => {
+    let cancelled = false;
+    setAvailability(undefined);
+    // A failed check leaves the button on; the roast itself then explains any problem.
+    api<{ available: boolean; reason?: string }>(`/api/roast?assetId=${encodeURIComponent(jobId)}`)
+      .then((result) => { if (!cancelled) setAvailability(result); })
+      .catch(() => { if (!cancelled) setAvailability({ available: true }); });
+    return () => { cancelled = true; };
+  }, [jobId]);
+  const unavailable = !roast && availability?.available === false;
 
   useEffect(() => setCanSpeak(typeof window !== "undefined" && "speechSynthesis" in window), []);
 
@@ -123,13 +136,13 @@ export function RoastPanel({ jobId, version, editCost, roast, onRoast, onSeek, o
   return (
     <section aria-labelledby="roast-title">
       <div className="flex flex-col gap-3">
-        <div className="pr-9">
+        <div>
           <h2 id="roast-title" className="flex items-center gap-2 font-semibold">
             <Flame size={16} className="text-ochre" aria-hidden="true" />Roast version {version}
           </h2>
           <p className="mt-0.5 text-sm text-muted-foreground">A brutally honest review of the edit, with a fix for every line.</p>
         </div>
-        <fieldset className="flex self-start rounded-full border border-border p-0.5">
+        {!unavailable && <fieldset className="flex self-start rounded-full border border-border p-0.5">
           <legend className="sr-only">Heat</legend>
           {roastHeats.map((level, index) => (
             <label key={level} className={cn(
@@ -143,12 +156,19 @@ export function RoastPanel({ jobId, version, editCost, roast, onRoast, onSeek, o
               {heatLabels[level]}
             </label>
           ))}
-        </fieldset>
+        </fieldset>}
       </div>
 
-      {!roast && !loading && (
+      {unavailable && (
+        <p className="mt-4 flex gap-2.5 rounded-md border border-border bg-muted px-3 py-2.5 text-sm text-muted-foreground">
+          <Info size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+          {availability?.reason}
+        </p>
+      )}
+
+      {!roast && !loading && !unavailable && (
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button type="button" onClick={roastIt} className="flex items-center gap-1.5 rounded-full bg-lamp px-4 py-2 text-sm font-semibold text-ink hover:bg-[#d8b468]">
+          <button type="button" onClick={roastIt} disabled={!availability} className="flex items-center gap-1.5 rounded-full bg-lamp disabled:opacity-60 px-4 py-2 text-sm font-semibold text-ink hover:bg-[#d8b468]">
             <Flame size={14} aria-hidden="true" />Roast it
           </button>
           <span className="text-xs text-muted-foreground" title="Measuring a video for the first time costs 1 credit, and a roast written by Claude costs 1.">Up to 2 credits</span>

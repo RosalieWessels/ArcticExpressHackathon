@@ -12,9 +12,9 @@ import { store, type StoredJob } from "@/lib/projects/store";
 import { confirmUploaded, objectKeyFor, signedMediaUrl, signedPreviewUrl } from "@/lib/storage";
 import { maxBrollClips, maxStyleReferences } from "@/worker/caption-plan";
 import {
-  jobStatuses, type CreativeProfile, type EditJob, type EditMode, type EditPlan, type JobEvent, type JobRecord, type User, type VideoAsset,
+  jobStatuses, type CreativeProfile, type EditJob, type EditMode, type EditPlan, type EditResult, type JobEvent, type JobRecord, type User, type VideoAsset,
 } from "@/types";
-import { jobEventInput } from "@/lib/schemas";
+import { jobEventInput, measuredVideoInput } from "@/lib/schemas";
 import type { editInput } from "@/lib/schemas";
 
 function hash(token: string) {
@@ -256,7 +256,12 @@ async function recordJobEvent(job: StoredJob, input: z.infer<typeof jobEventInpu
 
   const state = store();
   const jobId = job.record.id;
-  const { status, result, preview, ...eventFields } = input;
+  const { status, result: reported, preview, ...eventFields } = input;
+  // The worker's measurements become the version's analysis (for roasts); they are not kept on the job event.
+  const result = reported && { ...reported };
+  if (result) delete result.analysis;
+  const measured = status === "completed" && reported?.analysis !== undefined ? measuredVideoInput.safeParse(reported.analysis) : undefined;
+  if (measured && !measured.success) console.warn(`Job ${job.record.id}: ignored invalid measurements from the worker.`);
   if ((preview === "source" && status !== "transcribing") || (preview === "styled" && status !== "rendering")) {
     throw new AppError(400, "The preview does not match the job stage.");
   }
@@ -281,7 +286,7 @@ async function recordJobEvent(job: StoredJob, input: z.infer<typeof jobEventInpu
       input.progress < record.event.progress || jobStatuses.indexOf(status) < jobStatuses.indexOf(record.event.status)
     )) return undefined;
     const event: JobEvent = status === "completed"
-      ? { ...eventFields, status, result: { ...result!, creativeProfile } }
+      ? { ...eventFields, status, result: { ...result!, creativeProfile } as EditResult }
       : status === "failed"
         ? { ...eventFields, status, progress: Math.max(input.progress, record.event.progress) }
         : { ...eventFields, status, preview: preview ?? ("preview" in record.event ? record.event.preview : undefined) };
@@ -291,9 +296,13 @@ async function recordJobEvent(job: StoredJob, input: z.infer<typeof jobEventInpu
 
   // Side effects run once: only the request that moved the job to a terminal state gets here.
   if (status === "completed") {
+    const now = new Date().toISOString();
     await Promise.all([
       creativeProfile && state.saveProfile(creativeProfile),
       state.saveAsset({ ...output!, durationSeconds: result!.durationSeconds }, ownerId),
+      measured?.success && state.saveAnalysis({
+        ...measured.data, assetId: jobId, projectId: output!.projectId, status: "ready", source: "worker", createdAt: now, updatedAt: now,
+      }),
     ]);
   } else if (status === "failed") {
     await restoreCredits(ownerId, after.credits, jobId, after.creditTransactionId);
