@@ -354,8 +354,8 @@
 }
 .style-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 1rem; }
 .style-card {
-  display: grid;
-  grid-template-rows: auto auto auto 1fr auto;
+  display: flex;
+  flex-direction: column;
   gap: 0.75rem;
   min-width: 0;
   padding: 1.15rem 1.15rem 1.2rem;
@@ -367,7 +367,30 @@
 }
 .style-card:hover { border-color: #d6ccbb; box-shadow: var(--shadow-card); }
 .style-card.is-unlocked { border-color: rgb(94 127 91 / 0.35); }
-.style-card-skeleton { grid-template-rows: none; }
+.style-sample {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 22rem;
+  border-radius: calc(var(--radius) - 2px);
+  background: #17140f;
+  object-fit: contain;
+}
+.style-sample-missing {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  background: #faf8f4;
+  border: 1px dashed var(--border);
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+.style-learned { display: grid; gap: 0.5rem; }
+.style-learned-badge { display: inline-flex; align-items: center; gap: 0.35rem; width: fit-content; font-size: 0.75rem; font-weight: 500; color: var(--ochre); }
+.style-learned dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.35rem 0.75rem; font-size: 0.75rem; }
+.style-learned dl div { display: flex; justify-content: space-between; gap: 0.5rem; min-width: 0; }
+.style-learned dt { color: var(--muted-foreground); }
+.style-learned dd { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; text-align: right; }
 .style-card-skeleton:hover { border-color: var(--border); box-shadow: var(--shadow-xs); }
 .style-card > p { font-size: 0.875rem; line-height: 1.55; color: #3d372e; overflow-wrap: anywhere; }
 .style-card .traits { margin-top: 0; gap: 0.3rem; }
@@ -381,7 +404,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.45rem 0.6rem;
-  align-self: end;
+  margin-top: auto;
   padding-top: 0.75rem;
   border-top: 1px solid var(--border);
 }
@@ -408,18 +431,22 @@
 .earnings-panel a:hover { text-decoration-color: currentColor; }
 .inline-icon { display: inline; vertical-align: -0.1em; margin-left: 0.2rem; }
 
-/* ---------- Sell this style (Creative profiles; markup in components/onboarding/profiles.tsx) ---------- */
+/* ---------- Sell a style (components/marketplace/sell-style-form.tsx, on Creative profiles and the marketplace dialog) ---------- */
 .sell-style { display: grid; gap: 0.6rem; margin-top: 0.75rem; }
 .listing-state { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; font-size: 0.875rem; }
 .listing-state svg { color: var(--aurora); flex: none; }
 .sell-style summary { cursor: pointer; color: var(--foreground); font-weight: 500; font-size: 0.875rem; width: fit-content; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border); }
 .sell-style summary:hover { text-decoration-color: currentColor; }
 .sell-form { margin-top: 0.75rem; }
-.sell-form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; width: 100%; }
-.payout-choice { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; width: 100%; }
-.payout-choice legend { font-size: 0.8125rem; font-weight: 500; margin-bottom: 0.35rem; }
-.form-stack .payout-choice label { display: inline-flex; align-items: center; gap: 0.4rem; width: auto; font-size: 0.875rem; font-weight: 400; }
-.form-stack .payout-choice input { width: auto; min-height: 0; box-shadow: none; accent-color: var(--ink); }
+.sell-hint { font-size: 0.8125rem; line-height: 1.5; color: var(--muted-foreground); }
+.sell-advanced { width: 100%; }
+.sell-style .sell-advanced summary, .sell-advanced summary { cursor: pointer; font-size: 0.8125rem; font-weight: 400; color: var(--muted-foreground); width: fit-content; text-decoration: none; }
+.sell-advanced summary:hover { color: var(--foreground); }
+.sell-advanced[open] summary { margin-bottom: 0.6rem; }
+.sell-empty { display: grid; gap: 0.5rem; justify-items: start; width: 100%; padding: 1rem; border: 1px dashed var(--border); border-radius: var(--radius); background: #faf8f4; font-size: 0.875rem; }
+.sell-empty p { color: var(--muted-foreground); line-height: 1.5; }
+.sell-empty a:not(.studio-button), .sell-hint a { text-decoration: underline; text-underline-offset: 2px; color: var(--cobalt); }
+.sell-dialog { max-height: calc(100dvh - 2rem); overflow-y: auto; }
 .sell-form .error, .sell-form .notice { margin-bottom: 0; width: 100%; }
 
 /* ---------- Small screens ---------- */
@@ -430,7 +457,6 @@
   .discount-field { width: 100%; }
   .billing-actions .billing-buy { width: 100%; margin-left: 0; }
   .style-grid { grid-template-columns: 1fr; }
-  .sell-form-row { grid-template-columns: 1fr; }
   .connect-actions, .connect-actions .studio-button { width: 100%; }
   .connect-actions .studio-button { flex: 1; min-height: 2.5rem; }
   .earnings-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { appUrl } from "@/lib/config";
 import { AppError } from "@/lib/http";
-import { demoStyleId, store } from "@/lib/projects/store";
-import type { CheckoutSource, CreativeProfile, CreditCheckout, StyleLicense, StylePayout, User } from "@/types";
+import { libraryId } from "@/lib/library";
+import { demoStyleId, sampleVideo, store } from "@/lib/projects/store";
+import { signedMediaUrl } from "@/lib/storage";
+import type { CheckoutSource, CreativeProfile, CreditCheckout, StyleLicense, StylePayout, User, VideoAsset } from "@/types";
 import { packCurrency } from "./catalog";
 import { creemApiBase, CreemApiError, creemMode, creemRequest, productEntity, productList, type CreemCheckout } from "./client";
 import { startCreemCheckout } from "./index";
@@ -13,6 +16,33 @@ import { startCreemCheckout } from "./index";
  * author `sharePercent` of every sale. Splits never appear in checkout, order or webhook payloads, so
  * author earnings shown here are estimates; real payouts are only visible in the Creem dashboard.
  */
+
+/** Atelier's fixed author share of every style sale, paid by the Creem split. Sellers only set the price. */
+export const authorSharePercent = 70;
+
+/** A short-lived link to the seller's sample reel. */
+export interface StyleSample {
+  url: string;
+  durationSeconds?: number;
+}
+
+/** What Atelier measured when the style was learned from the creator's own videos. */
+export interface LearnedStyle {
+  videos: number;
+  avgShotSeconds: number;
+  cutsPerMinute: number;
+  hookSeconds: number;
+  captionStyle: string;
+  aspect: string;
+}
+
+/** A video the seller may use as a sample: one of their finished edits or their own style library upload. */
+export interface SampleOption {
+  id: string;
+  label: string;
+  kind: "edit" | "upload";
+  createdAt?: string;
+}
 
 /** Public view of a style for the marketplace and MCP. */
 export interface StyleView {
@@ -32,6 +62,11 @@ export interface StyleView {
   splitStatus: "active" | "pending" | "not_configured";
   /** Payout recipient, only shown to the author. */
   payout?: StylePayout | null;
+  /** False until the author's payout is live, so no sale goes unpaid. */
+  purchasable: boolean;
+  sample?: StyleSample;
+  sampleAssetId?: string;
+  learned?: LearnedStyle;
   publishedAt: string;
 }
 
@@ -44,6 +79,7 @@ const platformFeeFixed = 40;
 /** Creem's 2% split fee, taken from the net before the shares are calculated. */
 const splitFee = 0.02;
 const splitCacheMs = 60_000;
+const splitRetryMs = 10_000;
 
 export const styleExternalId = (profileId: string) => `creator-studio-style-${profileId}`;
 
@@ -254,7 +290,9 @@ export async function refreshStyleSplits(): Promise<void> {
       splitCache = { at: Date.now(), splits: await listAllSplits() };
     } catch (error) {
       console.error(error instanceof Error ? error.message : "Creem split lookup failed.");
-      splitCache = undefined;
+      // Keep the last good list and retry soon: a slow Creem response must not hide live splits, because
+      // split status now decides whether a style can be bought.
+      splitCache = splitCache && { ...splitCache, at: Date.now() - splitCacheMs + splitRetryMs };
     } finally {
       splitRefresh = undefined;
     }
@@ -274,6 +312,10 @@ function splitStatus(profile: ListedProfile): SplitStatus {
     return split ? splitState(split) : "not_configured";
   }
   if (profile.listing.splitId) return profile.listing.splitEnabled ? "active" : "pending";
+  // Creem's split list has not loaded since start-up. In test mode the demo style's split comes from
+  // `npm run creem:setup` and is not stored on the listing, so trust its configured store until Creem answers.
+  // Live mode has no demo split, so it never gets this benefit of the doubt.
+  if (safeMode() === "test" && profile.id === demoStyleId && payout?.type === "store") return "active";
   return "not_configured";
 }
 
@@ -307,9 +349,41 @@ async function syncSplit(profile: ListedProfile, productId: string): Promise<{ s
 
 /* ---------- Views and access ---------- */
 
+/**
+ * Whether a buyer may pay for the style now. With a Creem key (test or live) the split must be live, because
+ * Creem cannot pay an author for a sale made before the split existed. In demo mode a configured payout is enough.
+ */
+function isPurchasable(profile: ListedProfile, status: SplitStatus) {
+  return safeMode() === "mock" ? effectivePayout(profile) !== null : status === "active";
+}
+
+/** The sample reel's playable link. The seeded demo style uses the bundled sample video. */
+async function sampleFor(profile: ListedProfile): Promise<StyleSample | undefined> {
+  const assetId = profile.listing.sampleAssetId;
+  if (!assetId) return profile.id === demoStyleId ? { url: appUrl(sampleVideo), durationSeconds: 4 } : undefined;
+  const asset = await store().getAsset(assetId);
+  if (!asset?.ready) return undefined;
+  try {
+    return { url: await signedMediaUrl(asset, "GET"), durationSeconds: asset.durationSeconds };
+  } catch (error) {
+    console.error(`Could not sign the sample for style ${profile.id}:`, error instanceof Error ? error.message : error);
+    return undefined;
+  }
+}
+
+function learnedFrom(profile: CreativeProfile): LearnedStyle | undefined {
+  const style = profile.style;
+  if (!style) return undefined;
+  return {
+    videos: style.sourceAssetIds.length, avgShotSeconds: style.avgShotSeconds, cutsPerMinute: style.cutsPerMinute,
+    hookSeconds: style.hookSeconds, captionStyle: style.captionStyle, aspect: style.aspect,
+  };
+}
+
 /** `license` is the user's active license for this style, if any. */
-function toView(user: User, profile: ListedProfile, license: StyleLicense | undefined): StyleView {
+function toView(user: User, profile: ListedProfile, license: StyleLicense | undefined, sample: StyleSample | undefined): StyleView {
   const isAuthor = profile.ownerId === user.id;
+  const status = splitStatus(profile);
   return {
     id: profile.id,
     name: profile.name,
@@ -322,8 +396,12 @@ function toView(user: User, profile: ListedProfile, license: StyleLicense | unde
     unlocked: isAuthor || !!license,
     isAuthor,
     licenseKey: license?.licenseKey,
-    splitStatus: splitStatus(profile),
+    splitStatus: status,
     payout: isAuthor ? profile.listing.payout : undefined,
+    purchasable: isPurchasable(profile, status),
+    sample,
+    sampleAssetId: isAuthor ? profile.listing.sampleAssetId : undefined,
+    learned: learnedFrom(profile),
     publishedAt: profile.listing.publishedAt,
   };
 }
@@ -331,9 +409,10 @@ function toView(user: User, profile: ListedProfile, license: StyleLicense | unde
 /** All listed styles. Call `refreshStyleSplits()` first for fresh Creem split status. */
 export async function listStyles(user: User): Promise<StyleView[]> {
   const [profiles, licenses] = await Promise.all([store().listListedProfiles(), store().listStyleLicenses({ userId: user.id })]);
-  return profiles.filter(isListed)
-    .sort((a, b) => b.listing.publishedAt.localeCompare(a.listing.publishedAt))
-    .map((profile) => toView(user, profile, licenses.find((license) => license.profileId === profile.id && !license.revokedAt)));
+  const listed = profiles.filter(isListed).sort((a, b) => b.listing.publishedAt.localeCompare(a.listing.publishedAt));
+  const samples = await Promise.all(listed.map(sampleFor));
+  return listed.map((profile, index) =>
+    toView(user, profile, licenses.find((license) => license.profileId === profile.id && !license.revokedAt), samples[index]));
 }
 
 export async function hasStyleAccess(user: User, profileId: string): Promise<boolean> {
@@ -351,10 +430,44 @@ export async function assertStyleAccess(user: User, profile: CreativeProfile | u
 
 /* ---------- Publishing ---------- */
 
-export async function publishStyle(user: User, profileId: string, input: { price: number; sharePercent: number; payout: StylePayout | null }): Promise<StyleView> {
+const newestFirst = (a: { createdAt?: string }, b: { createdAt?: string }) => (b.createdAt ?? "").localeCompare(a.createdAt ?? "");
+const maxSampleOptions = 30;
+
+/** An imported link is someone else's post, so only the creator's own uploads count as samples. */
+const isOwnUpload = (user: User, asset: VideoAsset) => asset.projectId === libraryId(user.id) && !asset.sourceUrl;
+
+/** Videos the seller can show buyers: finished edits from their projects and their own style library uploads. */
+export async function listSampleOptions(user: User): Promise<SampleOption[]> {
+  const projects = await store().listProjects(user.id);
+  const [outputs, library] = await Promise.all([
+    Promise.all(projects.map(async (project) => (await store().listAssets(project.id))
+      .filter((asset) => asset.kind === "output" && asset.ready)
+      .map((asset): SampleOption => ({ id: asset.id, label: `Edit from “${project.title}”`, kind: "edit", createdAt: asset.createdAt })))),
+    store().listAssets(libraryId(user.id)),
+  ]);
+  const uploads = library.filter((asset) => asset.ready && isOwnUpload(user, asset))
+    .map((asset): SampleOption => ({ id: asset.id, label: asset.filename, kind: "upload", createdAt: asset.createdAt }));
+  return [...outputs.flat(), ...uploads].sort(newestFirst).slice(0, maxSampleOptions);
+}
+
+async function assertSample(user: User, assetId: string) {
+  const asset = await store().getAsset(assetId);
+  const message = "Pick one of your finished edits or your own style library uploads as the sample reel.";
+  if (!asset || !asset.ready) throw new AppError(400, message);
+  if (asset.kind === "output") {
+    const project = await store().getProject(asset.projectId);
+    if (project?.ownerId === user.id) return;
+  } else if (isOwnUpload(user, asset)) {
+    return;
+  }
+  throw new AppError(400, message);
+}
+
+export async function publishStyle(user: User, profileId: string, input: { price: number; payout: StylePayout; sampleAssetId: string }): Promise<StyleView> {
   const profile = await store().getProfile(profileId);
   if (!profile) throw new AppError(404, "Creative profile not found.");
   if (profile.ownerId !== user.id) throw new AppError(403, "Only the creator of this style can publish it.");
+  await assertSample(user, input.sampleAssetId);
   const previous = profile.listing;
   const draft: ListedProfile = {
     ...profile,
@@ -362,8 +475,9 @@ export async function publishStyle(user: User, profileId: string, input: { price
     listing: {
       price: input.price,
       currency: previous?.currency ?? packCurrency(),
-      sharePercent: input.sharePercent,
+      sharePercent: authorSharePercent,
       payout: input.payout,
+      sampleAssetId: input.sampleAssetId,
       publishedAt: previous?.publishedAt ?? new Date().toISOString(),
       splitEnabled: false,
     },
@@ -384,7 +498,7 @@ export async function publishStyle(user: User, profileId: string, input: { price
   }
 
   await store().saveProfile(draft);
-  return toView(user, draft, undefined);
+  return toView(user, draft, undefined, await sampleFor(draft));
 }
 
 /* ---------- Licenses ---------- */
@@ -402,7 +516,12 @@ export async function createStyleCheckout(user: User, styleId: string, source: C
   const profile = await listedStyle(styleId);
   if (profile.ownerId === user.id) throw new AppError(409, "This is your own style; it is already unlocked.");
   if (await activeLicense(user.id, profile.id)) throw new AppError(409, "You already unlocked this style.");
+  await refreshStyleSplits();
+  if (!isPurchasable(profile, splitStatus(profile))) {
+    throw new AppError(409, `${authorOf(profile)} hasn't finished setting up payouts for "${profile.name}" yet, so it can't be bought. Try again later.`);
+  }
   const { price, currency, sharePercent } = profile.listing;
+  const sample = await sampleFor(profile);
 
   if (creemMode() === "mock") {
     const license = await issueLicense({
@@ -410,7 +529,7 @@ export async function createStyleCheckout(user: User, styleId: string, source: C
       licenseKey: `DEMO-${randomUUID().slice(0, 8).toUpperCase()}`,
       amountPaid: price, currency, taxAmount: 0, sharePercent, authorShare: estimateAuthorShare(price, 0, sharePercent),
     });
-    return { mode: "mock", style: toView(user, profile, license) };
+    return { mode: "mock", style: toView(user, profile, license, sample) };
   }
 
   const productId = await resolveStyleProductId(profile);
@@ -418,7 +537,7 @@ export async function createStyleCheckout(user: User, styleId: string, source: C
     kind: "style", productId, credits: 0, styleId: profile.id, source,
     metadata: { style_id: profile.id, author: authorOf(profile) },
   });
-  return { mode: creemMode() as "test" | "live", requestId, checkoutUrl, style: toView(user, profile, undefined) };
+  return { mode: creemMode() as "test" | "live", requestId, checkoutUrl, style: toView(user, profile, undefined, sample) };
 }
 
 /** Called once when a style-license checkout is paid. Must be idempotent per checkout. */

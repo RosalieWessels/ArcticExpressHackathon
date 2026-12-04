@@ -25,7 +25,7 @@ async function mirror(userId: string, kind: CreditTransactionKind, credits: numb
 
 export async function getCreditBalance(user: User): Promise<{ credits: number; source: "creem" | "local" }> {
   if (!walletEnabled()) return { credits: await store().getBalance(user.id), source: "local" };
-  const credits = await walletBalance(user.id);
+  const credits = await walletBalance(user.id, user.email);
   await store().setBalance(user.id, credits);
   return { credits, source: "creem" };
 }
@@ -50,7 +50,7 @@ export async function spendCredits(user: User, credits: number, budget: Producti
     });
     return undefined;
   }
-  const transactionId = await walletDebit(user.id, credits, `job:${jobId}`, `edit:${jobId}`);
+  const transactionId = await walletDebit(user.id, credits, `job:${jobId}`, `edit:${jobId}`, user.email);
   await mirror(user.id, "edit", -credits, description, jobId, transactionId);
   return transactionId;
 }

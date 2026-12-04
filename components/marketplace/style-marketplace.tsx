@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Check, Copy, Info, Lock, LoaderCircle, LockOpen, Store } from "lucide-react";
+import { Check, Clock, Copy, Info, Lock, LoaderCircle, LockOpen, Sparkles, Store } from "lucide-react";
 import { api, message } from "@/components/api";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -27,7 +27,17 @@ export interface StyleView {
   splitStatus: SplitStatus;
   /** Only sent to the style's author. */
   payout?: StylePayout | null;
+  /** False until the author's Creem payout is live. */
+  purchasable: boolean;
+  /** Short-lived link to the seller's sample reel. */
+  sample?: { url: string; durationSeconds?: number };
+  /** Only sent to the style's author. */
+  sampleAssetId?: string;
+  /** Measured when the style was learned from the creator's own videos. */
+  learned?: { videos: number; avgShotSeconds: number; cutsPerMinute: number; hookSeconds: number; captionStyle: string; aspect: string };
 }
+
+const seconds = (value: number) => `${Number(value.toFixed(1))} s`;
 
 interface StylesResponse {
   mode: "mock" | "test" | "live";
@@ -149,6 +159,10 @@ export function StyleMarketplace({ onStylesChange }: { onStylesChange?: (styles:
       {data && data.styles.length > 0 && <ul className="style-grid">
         {data.styles.map((style) => (
           <li key={style.id} className={cn("style-card", style.unlocked && !style.isAuthor && "is-unlocked")}>
+            {style.sample ? (
+              <video className="style-sample" src={style.sample.url} controls muted playsInline preload="metadata"
+                aria-label={`Sample reel for ${style.name}`} />
+            ) : <div className="style-sample style-sample-missing">No sample reel yet</div>}
             <div className="style-card-head">
               <div className="min-w-0">
                 <h3>{style.name}</h3>
@@ -160,6 +174,17 @@ export function StyleMarketplace({ onStylesChange }: { onStylesChange?: (styles:
             {style.traits.length > 0 && <ul className="traits">
               {style.traits.map((trait, index) => <li key={`${trait}-${index}`}>{trait}</li>)}
             </ul>}
+            {style.learned && <div className="style-learned">
+              <span className="style-learned-badge">
+                <Sparkles size={13} aria-hidden="true" /> Learned from {style.learned.videos} {style.learned.videos === 1 ? "video" : "videos"}
+              </span>
+              <dl>
+                <div><dt>Shot</dt><dd>{seconds(style.learned.avgShotSeconds)}</dd></div>
+                <div><dt>Hook</dt><dd>{seconds(style.learned.hookSeconds)}</dd></div>
+                <div><dt>Captions</dt><dd>{style.learned.captionStyle}</dd></div>
+                <div><dt>Format</dt><dd>{style.learned.aspect}</dd></div>
+              </dl>
+            </div>}
             <p className="style-split">
               <small>{style.sharePercent}% of every sale goes to {style.authorName} through a Creem split</small>
               <SplitBadge status={style.splitStatus} />
@@ -172,6 +197,10 @@ export function StyleMarketplace({ onStylesChange }: { onStylesChange?: (styles:
                   <span className="style-state style-unlocked"><LockOpen size={16} aria-hidden="true" /> Unlocked</span>
                   {style.licenseKey && <LicenseKey value={style.licenseKey} />}
                 </>
+              ) : !style.purchasable ? (
+                <span className="style-state" title="The author has not finished setting up Creem payouts, so the style can't be bought yet.">
+                  <Clock size={16} aria-hidden="true" /> Author payout pending
+                </span>
               ) : (
                 <Button type="button" disabled={pendingId !== undefined} onClick={() => unlock(style)}>
                   {pendingId === style.id ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> : <Lock size={15} aria-hidden="true" />}
