@@ -3,11 +3,12 @@
 import type { VideoAsset } from "@/types";
 
 /** Clip roles in the studio. B-roll is stored as footage with `role: "broll"` on the server and is named in the brief. */
-export type Role = "clip" | "broll" | "reference";
+export type Role = "clip" | "broll" | "image" | "reference";
 
 export const roleLabels: Record<Role, string> = {
   clip: "Clips",
   broll: "B-roll",
+  image: "Images",
   reference: "Style references",
 };
 
@@ -18,6 +19,31 @@ export function videoContentType(file: File) {
   const extension = file.name.split(".").at(-1)?.toLowerCase();
   const type = (extension && contentTypes[extension]) || file.type;
   return ["video/mp4", "video/webm", "video/quicktime"].includes(type) ? type : undefined;
+}
+
+export function imageContentType(file: File) {
+  const extension = file.name.split(".").at(-1)?.toLowerCase() ?? "";
+  const types: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
+  const type = types[extension] ?? file.type;
+  return ["image/jpeg", "image/png", "image/webp"].includes(type) ? type : undefined;
+}
+
+export async function captureImageThumbnail(file: File): Promise<{ thumb?: string }> {
+  try {
+    const image = await createImageBitmap(file);
+    try {
+      const canvas = document.createElement("canvas");
+      const scale = Math.min(1, 220 / Math.max(image.width, image.height));
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
+      return { thumb: canvas.toDataURL("image/webp", 0.75) };
+    } finally {
+      image.close();
+    }
+  } catch {
+    return {};
+  }
 }
 
 /** PUT a file to a signed URL, reporting progress (fetch cannot report upload progress). */
@@ -72,6 +98,7 @@ export interface ClipMeta { role?: Role; thumb?: string; duration?: number }
 /** A clip's role: this browser's choice first, then the role saved on the server, then a main clip. */
 export function roleOf(asset: VideoAsset, meta: Record<string, ClipMeta>): Role {
   if (asset.kind === "reference") return "reference";
+  if (asset.kind === "image") return "image";
   return (meta[asset.id]?.role ?? asset.role) === "broll" ? "broll" : "clip";
 }
 

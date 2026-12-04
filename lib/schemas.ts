@@ -50,14 +50,19 @@ export const researchContext = z.object({
   })).max(10),
   provider: z.enum(["mock", "keenable"]),
 });
-export const uploadInput = z.object({
+const videoContentTypes = ["video/mp4", "video/webm", "video/quicktime"] as const;
+const imageContentTypes = ["image/jpeg", "image/png", "image/webp"] as const;
+const uploadFields = {
   projectId: id,
   filename: z.string().trim().min(1).max(200),
-  contentType: z.enum(["video/mp4", "video/webm", "video/quicktime"]),
-  kind: z.enum(["footage", "reference"]),
-  /** Footage only; ignored for references. */
+};
+export const uploadInput = z.object({
+  ...uploadFields,
+  contentType: z.enum([...videoContentTypes, ...imageContentTypes]),
+  kind: z.enum(["footage", "reference", "image"]),
+  /** Footage only. */
   role: footageRole.optional(),
-});
+}).refine(({ kind, contentType }) => (kind === "image") === contentType.startsWith("image/"), "The file type must match the media category.");
 export const referenceLinkHosts = ["instagram.com", "tiktok.com", "youtube.com", "youtu.be"] as const;
 export const referenceLinkInput = z.object({
   projectId: id,
@@ -67,7 +72,7 @@ export const referenceLinkInput = z.object({
   }, "Paste an Instagram, TikTok or YouTube link."),
 });
 export const libraryLinkInput = referenceLinkInput.omit({ projectId: true });
-export const libraryUploadInput = uploadInput.pick({ filename: true, contentType: true });
+export const libraryUploadInput = z.object({ filename: uploadFields.filename, contentType: z.enum(videoContentTypes) });
 export const editInput = z.object({
   projectId: id,
   instructions: z.string().trim().min(1).max(4000),
@@ -231,7 +236,9 @@ export const jobEventInput = z.object({
         wordsPerLine: z.number().int().min(1).max(3),
         openingLabel: z.string().max(36),
         openingMotion: z.enum(openingMotions).optional(),
-        pictures: z.array(z.object({ word: z.string().max(60), query: z.string().max(100) })).max(maxPictures),
+        pictures: z.array(z.object({
+          word: z.string().max(60), query: z.string().max(100), assetId: id.optional(), at: seconds.optional(),
+        })).max(maxPictures),
         graphics: z.array(graphicCue).max(graphicLimits.cues).optional(),
         punches: z.array(graphicWord).max(maxPunches).optional(),
         cutaways: z.array(z.object({

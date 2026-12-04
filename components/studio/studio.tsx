@@ -7,9 +7,9 @@ import { api, json, mediaUrl, message } from "@/components/api";
 import { ClipPicker } from "@/components/content/clip-picker";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { maxBrollClips } from "@/worker/caption-plan";
+import { maxBrollClips, maxOverlayImageBytes } from "@/worker/caption-plan";
 import { DirectionPanel, type DirectionInput } from "./direction-panel";
-import { captureThumbnail, loadClipMeta, putWithProgress, roleOf, saveClipMeta, videoContentType, type ClipMeta, type Role } from "./media";
+import { captureImageThumbnail, captureThumbnail, imageContentType, loadClipMeta, putWithProgress, roleOf, saveClipMeta, videoContentType, type ClipMeta, type Role } from "./media";
 import { MediaBin, type PendingUpload } from "./media-bin";
 import { takePrefill, type StudioPrefill } from "./prefill";
 import { isActive, Monitor } from "./monitor";
@@ -186,17 +186,19 @@ export function Studio({ projectId, maxUploadBytes }: {
     setUploads((current) => current.map((upload) => (upload.key === key ? { ...upload, ...patch } : upload)));
 
   async function uploadOne(file: File, role: Role, key = crypto.randomUUID()) {
-    const type = videoContentType(file);
+    const isImage = role === "image";
+    const type = isImage ? imageContentType(file) : videoContentType(file);
+    const limit = isImage ? maxOverlayImageBytes : maxUploadBytes;
     const base: PendingUpload = { key, name: file.name, role, progress: 0, status: "uploading", file };
     setUploads((current) => [...current.filter((upload) => upload.key !== key), base]);
-    if (!type) return patchUpload(key, { status: "failed", error: "Use MP4, MOV or WebM." });
-    if (file.size > maxUploadBytes) return patchUpload(key, { status: "failed", error: `Larger than ${Math.round(maxUploadBytes / 1024 ** 2)} MB.` });
+    if (!type) return patchUpload(key, { status: "failed", error: isImage ? "Use JPEG, PNG or WebP." : "Use MP4, MOV or WebM." });
+    if (file.size > limit) return patchUpload(key, { status: "failed", error: `Larger than ${Math.round(limit / 1024 ** 2)} MiB.` });
 
-    const preview = captureThumbnail(file);
+    const preview = isImage ? captureImageThumbnail(file) : captureThumbnail(file);
     try {
       const ticket = await api<{ asset: VideoAsset; uploadUrl: string; headers: Record<string, string> }>("/api/uploads", json({
         projectId, filename: file.name, contentType: type,
-        ...(role === "reference" ? { kind: "reference" } : { kind: "footage", role }),
+        ...(role === "image" || role === "reference" ? { kind: role } : { kind: "footage", role }),
       }));
       await putWithProgress(mediaUrl(ticket.uploadUrl), ticket.headers, file, (progress) => patchUpload(key, { progress }));
       patchUpload(key, { status: "processing", progress: 1 });
@@ -468,7 +470,7 @@ export function Studio({ projectId, maxUploadBytes }: {
 
           <ToolSheet title={tool ? toolTitles[tool] : undefined} open={Boolean(tool) && !editLocked} onClose={() => setTool(undefined)}>
             <div hidden={tool !== "media"}>
-              <p className="-mt-1 mb-4 text-[0.8125rem] text-[var(--studio-muted)]">Footage, cutaways and style references.</p>
+              <p className="-mt-1 mb-4 text-[0.8125rem] text-[var(--studio-muted)]">Footage, cutaways, images and style references.</p>
               <MediaBin
                 assets={data.assets.filter((asset) => asset.kind !== "output" && (asset.ready || asset.sourceUrl))}
                 meta={meta}

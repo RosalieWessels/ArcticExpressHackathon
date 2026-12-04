@@ -48,7 +48,7 @@ export type CaptionPlan = {
   wordsPerLine: number;
   openingLabel: string;
   openingMotion?: typeof openingMotions[number];
-  pictures: { word: string; query: string }[];
+  pictures: PictureCue[];
   graphics?: GraphicCue[];
   /**
    * Transcript word indices where the footage punches in (a quick 1.07x zoom that eases back), to keep the
@@ -63,8 +63,11 @@ export type CaptionPlan = {
 };
 
 export interface Cutaway { clip: string; startWord: number; endWord: number; from: number }
+export interface PictureCue { word: string; query: string; assetId?: string; at?: number }
 
 export const maxStyleReferences = 5;
+export const maxOverlayImages = 8;
+export const maxOverlayImageBytes = 12 * 1024 * 1024;
 /** Photo pop-ups per edit. Shared with the callback validation in lib/schemas.ts. */
 export const maxPictures = 6;
 /** Punch-ins per edit, shared with the callback validation in lib/schemas.ts. */

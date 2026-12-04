@@ -20,7 +20,7 @@ Atelier is a short-form video production studio. Find your next story, bring you
 | **Ideas and research** | Find sources for a brief, search for recent stories, and follow niches with saved watches. Choose from web news, research, Instagram, TikTok, X, and YouTube Shorts. Turn a story into a project with a starter brief and sources. |
 | **Content gaps** | Enter an Instagram handle to map its topics against similar creators, see gaps backed by peer reels, and start a project from a suggested hook. |
 | **Content and style libraries** | Reuse clips and B-roll across projects. Upload references or import public Instagram, TikTok, and YouTube links. Keep references on a project or save them to your account so future edits can match them. |
-| **Editing Studio** | Drop in footage and references, write direction, and attach a script or research. Click **Start edit** when you're ready. Follow job progress and live preview frames, then play, download, or revise the exported MP4. |
+| **Editing Studio** | Drop in footage, B-roll, images, and references, then write direction and click **Start edit**. Follow job progress and live preview frames, then play, download, or revise the exported MP4. |
 | **Video editing** | Boat edits add face-aware captions with active-word highlighting, opening hooks, motion graphics, and optional image or B-roll cutaways. The worker uses reference videos and your brief to guide the styling. |
 | **Roast mode** | Get timestamped feedback on a video’s hook, framing, pacing, and audio. Play the roast aloud while the player jumps to each moment, or start a revision with the suggested fixes. |
 | **Credits and style marketplace** | See your balance and activity, buy credit packs, license another creator’s style, or publish your own and track earnings. Creem test mode supports checkout, style licenses, and author revenue splits. |
@@ -73,7 +73,7 @@ claude mcp add --transport http atelier http://localhost:3000/api/mcp
 
 For a remote connector, use a public HTTPS deployment or tunnel and set `APP_BASE_URL` to that URL and `CONNECTOR_KEY_REQUIRED=true`. Open **Account → Connect Claude** to generate a personal key and copy the setup instructions. The server accepts the key in the `x-api-key` header. Regenerating it revokes the previous key. Use MCP tool discovery or the `create_reel` prompt to explore the workflow. [Connector setup](docs/2026-12-03-mcp-connector-keys.md) · [MCP tool definitions](lib/mcp/index.ts)
 
-Claude can analyze footage for shots, pacing, transcript, loudness, and contact sheets, then save what it learns as a style profile. The custom `EditPlan` workflow is available as a mock demonstration. Boat currently renders Studio edits from a single primary clip with optional B-roll. [Media analysis and style learning](docs/2026-12-03-agent-mcp-tools.md)
+Claude can analyze footage for shots, pacing, transcript, loudness, and contact sheets, then save what it learns as a style profile. The custom `EditPlan` workflow is available as a mock demonstration. Boat renders the Studio timeline with optional B-roll and image overlays. [Media analysis and style learning](docs/2026-12-03-agent-mcp-tools.md) · [Studio image overlays](docs/2026-12-04-studio-image-overlays.md)
 
 ## Enable live integrations
 

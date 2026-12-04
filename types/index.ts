@@ -19,7 +19,7 @@ export interface Project {
 export interface VideoAsset {
   id: string;
   projectId: string;
-  kind: "footage" | "reference" | "output";
+  kind: "footage" | "reference" | "image" | "output";
   filename: string;
   contentType: string;
   objectKey: string;
@@ -249,6 +249,7 @@ export interface EditJob {
   referenceVideoUrls: string[];
   /** The project's B-roll: signed download URLs and file names, which the plan uses to name a clip. */
   brollUrls?: { name: string; url: string }[];
+  imageUrls?: { id: string; name: string; url: string }[];
   captionRevision?: { plan: CaptionPlan } | { videoUrl: string };
   instructions: string;
   script?: string;
