@@ -7,7 +7,8 @@ import type { EditPlanner } from "./claude-code.ts";
 import { runClaudePreview } from "./claude-preview.ts";
 import { measureVideo } from "./measure.ts";
 import { downloadMedia, uploadMedia } from "./media.ts";
-import { renderCaptionedEdit, runReferencePreview } from "./reference-preview.ts";
+import { maxEditSeconds, renderCaptionedEdit, runReferencePreview } from "./reference-preview.ts";
+import { downloadTimeline } from "./timeline.ts";
 
 async function runJob(jobPath: string) {
   const text = await readFile(jobPath, "utf8");
@@ -28,10 +29,9 @@ async function runJob(jobPath: string) {
   };
   const workspace = await mkdtemp(join(process.cwd(), ".edit-"));
   try {
-    const input = join(workspace, "source.mp4");
     const output = join(workspace, "result.mp4");
-    await report("initializing", 10, "Downloading source footage.");
-    await downloadMedia(job.footageUrls[0], input);
+    await report("initializing", 10, "Preparing the source timeline.");
+    const input = await downloadTimeline(job.footageUrls, workspace, maxEditSeconds);
     const stages = {
       transcribing: [25, "Transcribing speech and tracking the face."],
       editing: [50, planner === "claude-code" ? "Planning and reviewing the edit with Claude Code." : "Planning the edit with Claude."],
@@ -64,7 +64,7 @@ async function runJob(jobPath: string) {
     };
     await publishEvent(completed);
   } catch (error) {
-    const message = error instanceof Error && /^(Could not analyze|The revision produced|Claude )/.test(error.message)
+    const message = error instanceof Error && /^(Could not analyze|The revision produced|Claude |Captioned edits|Timeline clips)/.test(error.message)
       ? error.message : "The Boat editor could not finish this edit.";
     await publishEvent({
       jobId: job.jobId, status: "failed", progress, message,

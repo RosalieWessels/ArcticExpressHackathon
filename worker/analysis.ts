@@ -99,6 +99,10 @@ export async function pythonEnvironment(workspace: string) {
 }
 
 export async function transcribe(python: string, video: string, workspace: string): Promise<Word[]> {
+  const audio = await exec("ffprobe", [
+    "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=index", "-of", "csv=p=0", video,
+  ], { timeout: 20_000 });
+  if (!audio.stdout.trim()) return [];
   const wav = join(workspace, "speech.wav");
   await exec("ffmpeg", ["-v", "error", "-nostdin", "-y", "-i", video, "-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav], { timeout: 120_000 });
   const env = await hasPreparedRuntime()

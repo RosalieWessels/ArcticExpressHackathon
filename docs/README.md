@@ -24,6 +24,7 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 
 | Date | Doc | Area |
 | --- | --- | --- |
+| 2026-12-04 | [Start Studio edits from the source timeline](2026-12-04-studio-timeline-edits.md) | Studio timeline, jobs, Boat multi-clip intake |
 | 2026-12-04 | [Claude Code editing and a preloaded Boat runtime](2026-12-04-boat-claude-code.md) | Boat provisioning, edit planning, render setup |
 | 2026-12-03 | [Atelier README and Main Track overview](2026-12-03-atelier-readme.md) | Repository overview, sponsors, team ownership |
 | 2026-12-03 | [Creem payments: credit packs and agent payments](2026-12-03-creem-payments.md) | Creem, billing, MCP |

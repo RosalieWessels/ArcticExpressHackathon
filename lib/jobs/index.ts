@@ -45,7 +45,7 @@ export async function getVideo(user: User, jobId: string) {
   const { record } = await scopedJob(user, jobId);
   const asset = await store().getAsset(jobId);
   if (record.event.status !== "completed" || !asset?.ready) throw new AppError(409, "The video is not ready.");
-  return { asset, result: record.event.result, url: await signedMediaUrl(asset, "GET"), sourceAssetId: record.sourceAssetId };
+  return { asset, result: record.event.result, url: await signedMediaUrl(asset, "GET"), sourceAssetId: record.sourceAssetId, timeline: record.timeline };
 }
 
 const tolerance = 0.05;
@@ -92,21 +92,30 @@ export async function submitEdit(
   }
   const requestedSource = input.sourceAssetId ?? previous?.sourceAssetId;
   const allFootage = assets.filter((asset) => asset.ready && asset.kind === "footage");
+  const timeline = input.plan ? undefined : input.timeline ?? (input.sourceAssetId ? undefined : previous?.timeline);
+  const footageById = new Map(allFootage.map((asset) => [asset.id, asset]));
+  const timelineAssets = (ids: string[]) => ids.map((id) => {
+    const asset = footageById.get(id);
+    if (!asset) throw new AppError(409, "A video in this timeline is no longer available in the project.");
+    return asset;
+  });
   // B-roll is a clip saved with that role or one the studio shows as B-roll. It is cut in over the main clip,
   // so it never counts as the clip being edited unless it was chosen.
   const isBroll = (asset: VideoAsset) => asset.role === "broll" || Boolean(input.brollAssetIds?.includes(asset.id));
   const mainFootage = allFootage.some((asset) => !isBroll(asset)) ? allFootage.filter((asset) => !isBroll(asset)) : allFootage;
-  const footage = requestedSource ? allFootage.filter((asset) => asset.id === requestedSource) : mainFootage;
-  const broll = input.plan ? [] : allFootage
+  const footage = timeline ? timelineAssets(timeline.clipAssetIds)
+    : requestedSource ? allFootage.filter((asset) => asset.id === requestedSource) : mainFootage;
+  const broll = timeline ? timelineAssets(timeline.brollAssetIds) : input.plan ? [] : allFootage
     .filter((asset) => isBroll(asset) && !footage.some((main) => main.id === asset.id))
     .slice(0, maxBrollClips);
-  const sourceAssetId = requestedSource ?? (footage.length === 1 ? footage[0].id : undefined);
+  const sourceAssetId = timeline ? (footage.length === 1 ? footage[0].id : undefined)
+    : requestedSource ?? (footage.length === 1 ? footage[0].id : undefined);
   const references = assets.filter((asset) => asset.ready && asset.kind === "reference");
   const planAssets = input.plan ? await planMedia(input.plan, assets) : [];
   if (!input.plan && !footage.length) {
     throw new AppError(409, requestedSource ? "This clip is no longer available in the project." : "Upload footage before starting an edit.");
   }
-  if (!input.plan && editorMode() === "boat" && footage.length > 1) {
+  if (!input.plan && !timeline && editorMode() === "boat" && footage.length > 1) {
     throw new AppError(409, "Choose one clip to edit.");
   }
   // The creator's saved style library applies to autonomous edits unless they turn it off.
@@ -154,7 +163,7 @@ export async function submitEdit(
   const { credits } = estimateCost(mode);
   const timestamp = new Date().toISOString();
   const record: JobRecord = {
-    id: jobId, projectId: project.id, sourceAssetId, revisionOf: input.revisionOf, credits, mode, plan: input.plan,
+    id: jobId, projectId: project.id, sourceAssetId, timeline, revisionOf: input.revisionOf, credits, mode, plan: input.plan,
     event: { jobId, status: "queued", progress: 0 }, createdAt: timestamp, updatedAt: timestamp,
   };
   const stored = { record, ownerId: user.id, callbackHash: hash(callbackToken).toString("hex"), outputObjectKey: output.objectKey };

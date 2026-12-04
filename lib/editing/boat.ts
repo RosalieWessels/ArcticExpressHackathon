@@ -11,7 +11,7 @@ import { downloadMedia, uploadMedia } from "../../worker/media";
 import { appNeedsTunnel, closeBoatTunnel, openBoatTunnel, tunnelTarget } from "./boat-tunnel";
 
 const directory = "creator-studio";
-const workerFiles = ["baseline.ts", "boat-entry.ts", "broll.ts", "callback.ts", "caption-plan.ts", "analysis.ts", "claude-code.ts", "claude-preview.ts", "editing-rules.ts", "graphic-logos.ts", "graphics.ts", "measure.ts", "media.ts", "pictures.ts", "prepare-runtime.sh", "reference-preview.ts", "runtime.ts", "skills/animate.md"] as const;
+const workerFiles = ["baseline.ts", "boat-entry.ts", "broll.ts", "callback.ts", "caption-plan.ts", "analysis.ts", "claude-code.ts", "claude-preview.ts", "editing-rules.ts", "graphic-logos.ts", "graphics.ts", "measure.ts", "media.ts", "pictures.ts", "prepare-runtime.sh", "reference-preview.ts", "runtime.ts", "timeline.ts", "skills/animate.md"] as const;
 const ttlSeconds = 1800;
 const defaultWorkerSize = CreateSandboxRequestTypeEnum.Large;
 const defaultWorkerSnapshot = "atelier-editor-v1-20261204072829";
@@ -134,8 +134,8 @@ function requireRemoteUrl(rawUrl: string) {
 
 export async function startBoatEditingJob(job: EditJob): Promise<string> {
   if (job.plan) throw new Error("Boat cannot render a custom EditPlan yet.");
-  if (job.footageUrls.length !== 1) {
-    throw new Error("Boat edits accept one footage clip.");
+  if (!job.footageUrls.length) {
+    throw new Error("Boat edits require at least one footage clip.");
   }
   const planner = boatPlanner();
   const needsClaude = planner === "claude-code" || Boolean(job.instructions.trim() || job.referenceVideoUrls.length || job.creativeProfile?.style || job.captionRevision);
