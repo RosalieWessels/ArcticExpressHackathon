@@ -65,6 +65,7 @@ export function Studio({ projectId, maxUploadBytes }: {
   const hasActive = Boolean(activeJob);
   const editLocked = Boolean(submission || activeJob);
   const hasImports = data?.assets.some((asset) => asset.sourceUrl && !asset.ready && !asset.error) ?? false;
+  const hasReferenceAnalysis = data?.assets.some((asset) => asset.referenceWork?.status === "working") ?? false;
   const metaRef = useRef(meta);
   const player = usePlayer();
   const [reports, setReports] = useState<Record<string, SuggestionReport>>({});
@@ -106,17 +107,19 @@ export function Studio({ projectId, maxUploadBytes }: {
         const next = await api<ProjectData>(projectPath);
         if (cancelled || refreshKey !== refreshSequence.current) return;
         setData(next);
-        if (next.jobs.some(isActive) || next.assets.some((asset) => asset.sourceUrl && !asset.ready && !asset.error)) timer = setTimeout(refresh, 1000);
+        if (next.jobs.some(isActive) || next.assets.some((asset) => (asset.sourceUrl && !asset.ready && !asset.error) || asset.referenceWork?.status === "working")) {
+          timer = setTimeout(refresh, 1000);
+        }
         else loadBilling();
       } catch (failure) {
         if (cancelled || refreshKey !== refreshSequence.current) return;
         setError(message(failure));
-        if (hasActive || hasImports) timer = setTimeout(refresh, 2500);
+        if (hasActive || hasImports || hasReferenceAnalysis) timer = setTimeout(refresh, 2500);
       }
     }
     void refresh();
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [projectPath, refreshKey, hasActive, hasImports, loadBilling]);
+  }, [projectPath, refreshKey, hasActive, hasImports, hasReferenceAnalysis, loadBilling]);
 
   // The project's style, by name.
   const profileId = data?.project.creativeProfileId;

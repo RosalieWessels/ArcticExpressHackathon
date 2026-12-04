@@ -70,7 +70,7 @@ ${projectId ? `Use project ${projectId}.` : "Start with create_project, or use a
 Work in this order and keep the user informed in one short line per step:
 1. get_project: see the footage and style references, with asset IDs and durations. If there is no footage, call get_upload_link and ask the user to add their videos there, then wait.
 2. list_style_library: the reels the creator saved to their account as their style. Use them as references alongside the project's own.
-3. analyze_media on the reference videos (project and style library) and the footage (one batch of up to 10 videos). Poll get_analysis until each is ready. Look at each contact sheet.
+3. Use saved referenceStyle observations from list_style_library where available. For footage or references that still need analysis, call analyze_media if supported, then poll get_analysis until ready and look at any contact sheets.
 4. Learn the style from the references: pacing (avgShotSeconds, cutsPerMinute), hook length, captions, text density, music energy, palette, and how the story is built. Save it with save_style_profile (pass the projectId) and tell the user the 3–4 signature moves you found.
 5. Plan the cut of the footage in that style as an EditPlan: strong hook in the first seconds, clips with exact in/out times inside each video's duration, captions and overlays, transitions, audio. Prefer the transcript's best lines.
 6. Check the cost with estimate_cost (kind "render") and the balance with get_credit_balance. Ask the user for a credit limit if they have not given one. Then render_edit_plan with that maxCredits.
@@ -133,14 +133,16 @@ export function createMcpServer(user: User) {
   }, tool((input) => addReferenceLink(user, input)));
   server.registerTool("list_style_library", {
     description: "List the creator's saved style references (asset IDs, readiness, durations, source links) and whether each "
-      + "is analyzed. The newest ready ones are added to every autonomous edit. Pass their IDs to analyze_media to learn the style.",
+      + "is analyzed. Autonomous edits use the saved style evidence and selected visual examples when the library is enabled.",
   }, tool(async () => {
     const assets = await listStyleLibrary(user);
     const analyses = await Promise.all(assets.map((asset) => store().getAnalysis(asset.id)));
     return assets.map((asset, index) => ({
       ...asset,
       durationSeconds: asset.durationSeconds ?? analyses[index]?.durationSeconds,
-      analysis: analyses[index]?.status ?? "not_analyzed",
+      analysis: asset.referenceStyle ? "ready"
+        : asset.referenceWork?.status === "working" ? "pending"
+        : asset.referenceWork?.status === "failed" ? "failed" : analyses[index]?.status ?? "not_analyzed",
     }));
   }));
   server.registerTool("save_style_reference", {

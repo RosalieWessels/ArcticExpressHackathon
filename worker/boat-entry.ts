@@ -9,6 +9,7 @@ import { measureVideo } from "./measure.ts";
 import { downloadMedia, uploadMedia } from "./media.ts";
 import { maxEditSeconds, renderCaptionedEdit, runReferencePreview } from "./reference-preview.ts";
 import { downloadTimeline } from "./timeline.ts";
+import { runReferenceTask } from "./reference-task.ts";
 
 async function runJob(jobPath: string) {
   const text = await readFile(jobPath, "utf8");
@@ -42,6 +43,7 @@ async function runJob(jobPath: string) {
       return report(stage, percent, message);
     }, {
       apiKey: styleApiKey, planner, instructions: job.instructions, referenceUrls: job.referenceVideoUrls, fingerprint: job.creativeProfile?.style,
+      projectStyle: job.projectStyle, libraryStyle: job.libraryStyle,
       revision: job.captionRevision, broll: job.brollUrls, images: job.imageUrls,
     }, previewUploadUrls && (async (preview, jpeg) => {
       await uploadMedia(previewUploadUrls[preview], jpeg, "PUT", "image/jpeg", 8000);
@@ -77,6 +79,10 @@ async function runJob(jobPath: string) {
 
 async function main() {
   const [mode, input, output, option] = process.argv.slice(2);
+  if (mode === "reference-task" && input) {
+    await runReferenceTask(input);
+    return;
+  }
   const preset = option === "animate" ? "animate" : "baseline";
   if (mode === "claude-preview" && input && output) {
     const envelope = await readFile(input, "utf8");

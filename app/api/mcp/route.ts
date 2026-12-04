@@ -4,6 +4,7 @@ import { route } from "@/lib/http";
 import { createMcpServer } from "@/lib/mcp";
 
 export const runtime = "nodejs";
+export const maxDuration = 120;
 
 export const POST = route(async (request: Request) => {
   // A connector key (x-api-key) identifies the creator's Claude; without one, the web sign-in applies.

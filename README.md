@@ -83,7 +83,7 @@ Claude can analyze footage for shots, pacing, transcript, loudness, and contact 
 | **Boat** | Set `EDITOR_MODE=boat` and `BOAT_API_KEY`. Set `ANTHROPIC_API_KEY` for prompt- or reference-driven edits. Use a public HTTPS app URL or Boat’s reverse SSH tunnel for local callbacks. [Studio edit submission](docs/2026-12-03-manual-studio-edits.md) · [Local Boat tunnel](docs/2026-12-03-boat-pictures-and-tunnel.md) |
 | **Keenable** | Set `KEENABLE_API_KEY` for live source research, content-gap analysis, and trend searches and watches. [Trend radar](docs/2026-12-03-keenable-trend-radar.md) · [Content gaps](docs/2026-12-03-content-gaps.md) |
 | **Creem** | Set a test-mode `CREEM_API_KEY` and run `npm run creem:setup` to create the credit packs and demo discount. The app can confirm pending checkouts through the API or a configured webhook. [Payments setup](docs/2026-12-03-creem-payments.md) · [Wallet and marketplace](docs/2026-12-03-creem-wallet-and-style-marketplace.md) |
-| **Reference imports** | Install `yt-dlp` on the app server to import supported social video URLs. Some formats also require FFmpeg. [Reference link setup](docs/2026-12-03-reference-links.md) |
+| **Reference imports** | Live Firebase deployments dispatch social links to Boat. The worker downloads the file and analyzes Style Library references for reuse. Local memory mode uses `yt-dlp` on the app server. [Reference analysis setup](docs/2026-12-04-library-analysis.md) |
 
 ## Development
 

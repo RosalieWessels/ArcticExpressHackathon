@@ -10,11 +10,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { VideoAsset } from "@/types";
 
-/** Only link imports finish on the server, so only they are worth polling for. */
 const isImporting = (asset: VideoAsset) => !asset.ready && !asset.error && Boolean(asset.sourceUrl);
+const isProcessing = (asset: VideoAsset) => isImporting(asset) || asset.referenceWork?.status === "working";
 /** A file upload whose bytes never arrived (failed, or the tab closed mid-upload). It will not finish by itself. */
 const isIncomplete = (asset: VideoAsset) => !asset.ready && !asset.error && !asset.sourceUrl;
-const perEdit = 5;
 
 export function StyleLibrary() {
   const [items, setItems] = useState<VideoAsset[]>();
@@ -22,7 +21,7 @@ export function StyleLibrary() {
   const [pending, setPending] = useState(false);
   /** The asset whose file this tab is uploading right now, so polling doesn't call it incomplete. */
   const [uploadingId, setUploadingId] = useState<string>();
-  const importing = items?.some(isImporting) ?? false;
+  const importing = items?.some(isProcessing) ?? false;
   const reduce = useReducedMotion();
 
   useEffect(() => {
@@ -33,7 +32,7 @@ export function StyleLibrary() {
         const next = await api<VideoAsset[]>("/api/library");
         if (cancelled) return;
         setItems(next);
-        if (next.some(isImporting)) timer = setTimeout(refresh, 1500);
+        if (next.some(isProcessing)) timer = setTimeout(refresh, 2500);
       } catch (failure) {
         if (!cancelled) setError(message(failure));
       }
@@ -90,6 +89,7 @@ export function StyleLibrary() {
       } finally {
         setUploadingId(undefined);
       }
+      await api<VideoAsset>(`/api/library/${encodeURIComponent(ticket.asset.id)}`, { method: "POST" });
       setItems(await api<VideoAsset[]>("/api/library"));
       form.reset();
     });
@@ -102,7 +102,12 @@ export function StyleLibrary() {
     });
   }
 
-  const ready = items?.filter((asset) => asset.ready) ?? [];
+  function retry(asset: VideoAsset) {
+    void action(async () => {
+      const updated = await api<VideoAsset>(`/api/library/${encodeURIComponent(asset.id)}`, { method: "POST" });
+      setItems((current) => current?.map((item) => item.id === updated.id ? updated : item));
+    });
+  }
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -114,7 +119,7 @@ export function StyleLibrary() {
             <SectionHeader
               id="saved-styles-title"
               title="Your saved styles"
-              description={ready.length > perEdit ? `Edits use your ${perEdit} newest saved videos.` : "Atelier studies these for pacing, captions and look."}
+              description="Edits can use the style learned across your library, with a few visual examples."
               actions={items && items.length > 0 && <span className="text-[0.8125rem] tabular-nums text-muted-foreground">{items.length} saved</span>}
             />
           </div>
@@ -164,8 +169,15 @@ export function StyleLibrary() {
                         <StatusChip asset={asset} uploading={asset.id === uploadingId} />
                       </div>
                       {asset.error && <small className="mt-1.5 block text-[0.8125rem] text-destructive" role="status">{asset.error}</small>}
+                      {asset.ready && asset.referenceWork?.error && <small className="mt-1.5 block text-[0.8125rem] text-destructive" role="status">{asset.referenceWork.error}</small>}
                       {isIncomplete(asset) && asset.id !== uploadingId && <small className="mt-1.5 block text-[0.8125rem] text-destructive" role="status">This upload didn&rsquo;t finish. Remove it and upload the file again.</small>}
                     </div>
+                    {asset.referenceWork?.status === "failed" && (
+                      <button type="button" disabled={pending} onClick={() => retry(asset)}
+                        className="h-8 shrink-0 rounded-md px-2 text-[0.8125rem] text-muted-foreground hover:text-ink">
+                        Retry
+                      </button>
+                    )}
                     <button type="button" disabled={pending} onClick={() => remove(asset)}
                       aria-label={`Remove ${asset.filename}`}
                       className="h-8 shrink-0 rounded-md px-2.5 text-[0.8125rem] font-medium text-muted-foreground transition-colors hover:bg-destructive/[0.07] hover:text-destructive disabled:cursor-not-allowed disabled:opacity-45">
@@ -205,12 +217,15 @@ export function StyleLibrary() {
 }
 
 function StatusChip({ asset, uploading }: { asset: VideoAsset; uploading: boolean }) {
-  const state = isImporting(asset) || uploading ? "importing" : asset.error || isIncomplete(asset) ? "failed" : "saved";
+  const state = isProcessing(asset) || uploading ? "importing" : asset.error || asset.referenceWork?.status === "failed" || isIncomplete(asset) ? "failed" : "saved";
+  const label = state === "importing" ? (uploading ? "Uploading…" : asset.ready ? "Analyzing…" : "Importing…")
+    : state === "failed" ? (isIncomplete(asset) ? "Incomplete" : asset.ready ? "Analysis failed" : "Failed")
+    : asset.referenceStyle ? "Style analyzed" : "Saved";
   return (
     <span className={cn("inline-flex items-center gap-1.5 rounded-sm px-1.5 py-0.5 text-[0.75rem] font-medium",
       state === "importing" ? "bg-lamp/15 text-ochre" : state === "failed" ? "bg-destructive/10 text-destructive" : "bg-aurora/12 text-aurora")}>
       <span className={cn("size-1.5 rounded-full", state === "importing" ? "animate-pulse bg-lamp" : state === "failed" ? "bg-destructive" : "bg-aurora")} aria-hidden="true" />
-      {state === "importing" ? (uploading ? "Uploading…" : "Downloading…") : state === "failed" ? (isIncomplete(asset) ? "Incomplete" : "Failed") : "Saved"}
+      {label}
     </span>
   );
 }

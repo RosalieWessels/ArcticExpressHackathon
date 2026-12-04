@@ -29,6 +29,8 @@ export interface VideoAsset {
   sourceUrl?: string;
   /** Set when importing from `sourceUrl` failed. */
   error?: string;
+  referenceWork?: ReferenceWork;
+  referenceStyle?: ReferenceStyle;
   createdAt?: string;
   /** Footage only: a main take or a B-roll cutaway. Unset means a main clip. */
   role?: FootageRole;
@@ -40,6 +42,33 @@ export interface VideoAsset {
 }
 
 export type FootageRole = "clip" | "broll";
+
+export interface ReferenceWork {
+  attempt: string;
+  sheetKey: string;
+  startedAt: string;
+  status: "working" | "failed";
+  executionId?: string;
+  error?: string;
+}
+
+export interface ReferenceStyle {
+  version: number;
+  durationSeconds: number;
+  cutsPerMinute: number;
+  shotStarts: number[];
+  frameTimes: number[];
+  captionStyle: string;
+  motion: string;
+  overlays: string;
+  framing: string;
+  sheetKey: string;
+}
+
+export interface ReferenceStyleEvidence {
+  notes: Omit<ReferenceStyle, "sheetKey" | "version" | "frameTimes">[];
+  examples: { url: string; durationSeconds: number; frameTimes: number[] }[];
+}
 
 /** One uploaded clip in the creator's content library, with the projects it is used in. */
 export interface ContentLibraryItem {
@@ -290,6 +319,8 @@ export interface EditJob {
   mediaUrls?: Record<string, string>;
   footageUrls: string[];
   referenceVideoUrls: string[];
+  projectStyle?: ReferenceStyleEvidence;
+  libraryStyle?: ReferenceStyleEvidence;
   /** The project's B-roll: signed download URLs and file names, which the plan uses to name a clip. */
   brollUrls?: { name: string; url: string }[];
   imageUrls?: { id: string; name: string; url: string }[];

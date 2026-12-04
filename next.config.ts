@@ -6,8 +6,12 @@ const nextConfig: NextConfig = {
   // Lets the dev server serve its pages through a Cloudflare quick tunnel, for the claude.ai connector demo.
   allowedDevOrigins: ["*.trycloudflare.com"],
   outputFileTracingIncludes: {
-    "/api/uploads/*/complete": ["./worker/*.ts"],
+    "/api/uploads/*/complete": workerFiles,
+    "/api/projects/*": workerFiles,
     "/api/jobs": workerFiles,
+    "/api/library": workerFiles,
+    "/api/library/*": workerFiles,
+    "/api/references": workerFiles,
     "/api/mcp": workerFiles,
   },
 };

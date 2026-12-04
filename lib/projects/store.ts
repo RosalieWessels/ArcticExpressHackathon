@@ -106,6 +106,7 @@ export interface Store {
   getAsset(id: string): Promise<VideoAsset | undefined>;
   listAssets(projectId: string): Promise<VideoAsset[]>;
   saveAsset(asset: VideoAsset, ownerId: string): Promise<void>;
+  updateAsset(id: string, change: (asset: VideoAsset) => VideoAsset | undefined): Promise<VideoAsset | undefined>;
   deleteAsset(id: string): Promise<void>;
   getJob(id: string): Promise<StoredJob | undefined>;
   listJobs(projectId: string): Promise<JobRecord[]>;
@@ -284,6 +285,13 @@ const memoryStore: Store = {
   async getAsset(id) { return memory().assets.get(id); },
   async listAssets(projectId) { return [...memory().assets.values()].filter((a) => a.projectId === projectId); },
   async saveAsset(asset) { memory().assets.set(asset.id, { ...asset }); },
+  async updateAsset(id, change) {
+    const current = memory().assets.get(id);
+    if (!current) return;
+    const next = change(structuredClone(current));
+    if (next) memory().assets.set(id, next);
+    return next;
+  },
   async deleteAsset(id) { memory().assets.delete(id); },
   async getJob(id) {
     const job = memory().jobs.get(id);
@@ -489,6 +497,17 @@ const firestoreStore: Store = {
     return (await query<VideoAsset & { ownerId?: string }>("assets", "projectId", projectId)).map(stripOwner);
   },
   async saveAsset(asset, ownerId) { await db().collection("assets").doc(asset.id).set({ ...asset, ownerId }); },
+  async updateAsset(id, change) {
+    const ref = db().collection("assets").doc(id);
+    return db().runTransaction(async (tx) => {
+      const snapshot = await tx.get(ref);
+      const asset = snapshot.data() as (VideoAsset & { ownerId: string }) | undefined;
+      if (!asset) return;
+      const next = change(stripOwner(asset));
+      if (next) tx.set(ref, { ...next, ownerId: asset.ownerId });
+      return next;
+    });
+  },
   async deleteAsset(id) { await db().collection("assets").doc(id).delete(); },
   async getJob(id) {
     const doc = await read<JobRecord & Omit<StoredJob, "record">>("jobs", id);

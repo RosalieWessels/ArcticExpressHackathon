@@ -6,7 +6,7 @@ import { assertStyleAccess } from "@/lib/creem/styles";
 import { startEditingJob } from "@/lib/editing";
 import { inspectBoatExecution, stopBoatExecution } from "@/lib/editing/boat";
 import { AppError } from "@/lib/http";
-import { libraryReferencesForEdit } from "@/lib/library";
+import { libraryReferencesForEdit, styleEvidenceForEdit } from "@/lib/library";
 import { getProject, requireProject } from "@/lib/projects";
 import { store, type StoredJob } from "@/lib/projects/store";
 import { confirmUploaded, objectKeyFor, signedMediaUrl, signedPreviewUrl } from "@/lib/storage";
@@ -111,7 +111,6 @@ export async function submitEdit(
     .slice(0, maxBrollClips);
   const sourceAssetId = timeline ? (footage.length === 1 ? footage[0].id : undefined)
     : requestedSource ?? (footage.length === 1 ? footage[0].id : undefined);
-  const references = assets.filter((asset) => asset.ready && asset.kind === "reference");
   const planAssets = input.plan ? await planMedia(input.plan, assets) : [];
   if (!input.plan && !footage.length) {
     throw new AppError(409, requestedSource ? "This clip is no longer available in the project." : "Upload footage before starting an edit.");
@@ -121,11 +120,15 @@ export async function submitEdit(
   }
   // The creator's saved style library applies to autonomous edits unless they turn it off.
   // Plan renders use only the clips their plan names.
-  if (!input.plan && input.useStyleLibrary !== false) {
-    const library = await libraryReferencesForEdit(user);
-    references.push(...library);
-  }
-  const styleReferences = references.slice(0, maxStyleReferences);
+  const projectStyle = !input.plan
+    ? await styleEvidenceForEdit(assets.filter((asset) => asset.kind === "reference"), maxStyleReferences, maxStyleReferences)
+    : undefined;
+  const styleReferences = projectStyle?.raw ?? [];
+  const projectVisuals = styleReferences.length + (projectStyle?.evidence?.examples.length ?? 0);
+  const library = !input.plan && input.useStyleLibrary !== false
+    ? await libraryReferencesForEdit(user, maxStyleReferences - projectVisuals)
+    : undefined;
+  if (library) styleReferences.push(...library.raw);
   const previousImages = new Set(previous?.result?.captions?.plan.pictures.map(({ assetId }) => assetId) ?? []);
   const images = input.plan ? [] : assets.filter((asset) => asset.ready && asset.kind === "image")
     .sort((a, b) => Number(previousImages.has(b.id)) - Number(previousImages.has(a.id)) ||
@@ -161,6 +164,8 @@ export async function submitEdit(
     jobId, projectId: project.id, mode, plan: input.plan,
     mediaUrls: input.plan ? Object.fromEntries(planUrls) : undefined,
     footageUrls, referenceVideoUrls, brollUrls: brollUrls.length ? brollUrls : undefined,
+    projectStyle: projectStyle?.evidence,
+    libraryStyle: library?.evidence,
     imageUrls: imageUrls.length ? imageUrls : undefined,
     captionRevision: !input.plan && previous
       ? previous.result?.captions ? { plan: previous.result.captions.plan } : { videoUrl: previous.url }
