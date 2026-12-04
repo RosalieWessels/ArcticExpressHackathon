@@ -8,7 +8,7 @@ import { AppError } from "@/lib/http";
 import { libraryReferencesForEdit, styleEvidenceForEdit } from "@/lib/library";
 import { getProject, requireProject } from "@/lib/projects";
 import { store, type StoredJob } from "@/lib/projects/store";
-import { confirmUploaded, objectKeyFor, signedMediaUrl, signedPreviewUrl } from "@/lib/storage";
+import { confirmUploaded, objectKeyFor, signedMediaUrl, signedPreviewUrl, workerUrlLifetimeMs } from "@/lib/storage";
 import { maxBrollClips, maxOverlayImages, maxStyleReferences } from "@/worker/caption-plan";
 import {
   jobStatuses, type CreativeProfile, type EditJob, type EditMode, type EditPlan, type EditResult, type JobEvent, type JobRecord, type User, type VideoAsset,
@@ -138,11 +138,13 @@ export async function submitEdit(
     id: jobId, projectId: project.id, kind: "output", filename: "Edit.mp4",
     contentType: "video/mp4", objectKey: objectKeyFor(user.id, "output", jobId, "video/mp4"), ready: false,
   };
+  // The worker uses these for the whole edit, the output upload last of all.
+  const forWorker = { lifetimeMs: workerUrlLifetimeMs };
   const [footageUrls, referenceVideoUrls, outputUploadUrl, planUrls, previewUrls, brollUrls, imageUrls] = await Promise.all([
-    Promise.all(footage.map((asset) => signedMediaUrl(asset, "GET"))),
-    Promise.all(styleReferences.map((asset) => signedMediaUrl(asset, "GET"))),
-    signedMediaUrl(output, "PUT"),
-    Promise.all(planAssets.map(async (asset) => [asset.id, await signedMediaUrl(asset, "GET")] as const)),
+    Promise.all(footage.map((asset) => signedMediaUrl(asset, "GET", forWorker))),
+    Promise.all(styleReferences.map((asset) => signedMediaUrl(asset, "GET", forWorker))),
+    signedMediaUrl(output, "PUT", forWorker),
+    Promise.all(planAssets.map(async (asset) => [asset.id, await signedMediaUrl(asset, "GET", forWorker)] as const)),
     mode === "autonomous" && editorMode() === "boat" && dataMode() === "firebase"
       ? Promise.all([
           signedPreviewUrl(user.id, jobId, "source", "PUT"),
@@ -152,10 +154,10 @@ export async function submitEdit(
     // The planner names clips by file name, so two clips never share one.
     Promise.all(broll.map(async (asset, index) => ({
       name: broll.slice(0, index).some((other) => other.filename === asset.filename) ? `${index + 1}-${asset.filename}` : asset.filename,
-      url: await signedMediaUrl(asset, "GET"),
+      url: await signedMediaUrl(asset, "GET", forWorker),
     }))),
     Promise.all(images.map(async (asset) => ({
-      id: asset.id, name: asset.filename, url: await signedMediaUrl(asset, "GET"),
+      id: asset.id, name: asset.filename, url: await signedMediaUrl(asset, "GET", forWorker),
     }))),
   ]);
   const job: EditJob = {

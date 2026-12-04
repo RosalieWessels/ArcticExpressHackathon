@@ -128,11 +128,13 @@ async function prepareWorkspace(input: CreativeInput) {
     writeFile(join(workspace, "faces.json"), JSON.stringify(input.faces)),
   ]);
   const hf = shellCommand(input.hyperframes);
-  await writeFile(join(workspace, "bin", "hf"), `#!/usr/bin/env bash\ncd "$(dirname "$0")/.."\nexec ${hf} "$@"\n`);
+  // HyperFrames' frame cache stays in the workspace (removed with it), not in /tmp.
+  await writeFile(join(workspace, "bin", "hf"), `#!/usr/bin/env bash\ncd "$(dirname "$0")/.."\nexport HYPERFRAMES_EXTRACT_CACHE_DIR="$PWD/.hf-cache"\nexec ${hf} "$@"\n`);
   await writeFile(join(workspace, "bin", "snap"), `#!/usr/bin/env bash
 # Usage: bin/snap 0.4,2.1,5.8  Renders those exact frames of index.html into review/ (one PNG each and a contact sheet).
 set -uo pipefail
 cd "$(dirname "$0")/.."
+export HYPERFRAMES_EXTRACT_CACHE_DIR="$PWD/.hf-cache"
 times="$(echo "$*" | tr ' ' ',' | sed 's/,,*/,/g; s/^,//; s/,$//')"
 rm -rf review
 ${hf} snapshot --at "$times" --no-end --output review --timeout 20000 > review.log 2>&1 || { tail -20 review.log; exit 1; }
@@ -260,7 +262,7 @@ export async function runCreativeEdit(input: CreativeInput): Promise<string> {
     "--permission-mode", "bypassPermissions",
     "--append-system-prompt", "You are working on a disposable video-editing VM with no human in the loop. Never ask questions; make the best editing decisions yourself and finish the edit before the deadline in EDIT.md.",
     "--output-format", "stream-json", "--verbose",
-    "--max-turns", "150", "--max-budget-usd", "15",
+    "--max-turns", "300", "--max-budget-usd", "30",
   ];
   let summary = "";
   const ran = new Promise<void>((resolve, reject) => {

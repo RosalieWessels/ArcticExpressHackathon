@@ -8,9 +8,12 @@ import type { EditPreview, User, VideoAsset } from "@/types";
 import type { z } from "zod";
 import type { uploadInput } from "@/lib/schemas";
 import { maxOverlayImageBytes } from "@/worker/caption-plan";
+import { vmSeconds } from "@/worker/runtime";
 
 const scope = globalThis as typeof globalThis & { creatorStudioStorageKey?: Buffer };
 const lifetimeMs = 30 * 60 * 1000;
+/** URLs handed to a Boat edit stay valid as long as its VM can run, plus a margin for the final upload. */
+export const workerUrlLifetimeMs = (vmSeconds + 15 * 60) * 1000;
 // Demo mode keeps uploads in the server's memory; Firebase Storage takes creators' full-length footage.
 const memoryMaxBytes = 256 * 1024 * 1024;
 const storageMaxBytes = 2 * 1024 * 1024 * 1024;
@@ -42,17 +45,18 @@ function signature(assetId: string, method: string, expiry: string) {
  * A short-lived URL the browser or worker can use without Firebase credentials.
  * `sizeLimited` adds a length-range header that the uploader must send (browser uploads only).
  */
-export async function signedMediaUrl(asset: Pick<VideoAsset, "id" | "objectKey" | "contentType">, method: "GET" | "PUT", options: { sizeLimited?: boolean } = {}) {
+export async function signedMediaUrl(asset: Pick<VideoAsset, "id" | "objectKey" | "contentType">, method: "GET" | "PUT", options: { sizeLimited?: boolean; lifetimeMs?: number } = {}) {
+  const lifetime = options.lifetimeMs ?? lifetimeMs;
   if (dataMode() === "memory") {
     if (asset.objectKey === sampleObjectKey && method === "GET") return appUrl(sampleVideo);
-    const expiry = String(Date.now() + lifetimeMs);
+    const expiry = String(Date.now() + lifetime);
     const token = signature(asset.id, method, expiry).toString("hex");
     return appUrl(`/api/uploads/${asset.id}?expiry=${expiry}&token=${token}`);
   }
   const [url] = await bucket().file(asset.objectKey).getSignedUrl({
     version: "v4",
     action: method === "GET" ? "read" : "write",
-    expires: Date.now() + lifetimeMs,
+    expires: Date.now() + lifetime,
     ...(method === "PUT" && {
       contentType: asset.contentType,
       ...(options.sizeLimited && { extensionHeaders: { "x-goog-content-length-range": `1,${asset.contentType.startsWith("image/") ? maxOverlayImageBytes : storageMaxBytes}` } }),
@@ -66,7 +70,7 @@ export function signedPreviewUrl(ownerId: string, jobId: string, preview: EditPr
     id: jobId,
     objectKey: `users/${ownerId}/previews/${jobId}/${preview}.jpg`,
     contentType: "image/jpeg",
-  }, method);
+  }, method, { lifetimeMs: workerUrlLifetimeMs });
 }
 
 export async function createUpload(user: User, input: z.infer<typeof uploadInput>) {

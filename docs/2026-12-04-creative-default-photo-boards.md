@@ -109,3 +109,44 @@ If Vercel has `BOAT_EDIT_PLANNER=api` set explicitly, remove it or change it to 
 - `bin/time-left` and `bin/photo` work from the workspace.
 
 **Not tested:** `--workers auto` on the Boat VM. HyperFrames sizes workers to cores and memory, and drops to one worker on machines with 8 GB or less. The new "Rendered N s in M s" log line shows the speed-up.
+
+## Follow-up: Boat VMs live 60 minutes
+
+**Why:** Claude Code only got about 17 minutes inside the 30-minute VM. The creator's hand-run edits on the VPS took about 30 minutes.
+
+**Changes:**
+- **`vmSeconds = 3600`** in `worker/runtime.ts`, the single source for:
+  - the VM TTL (`ttlSeconds` in `lib/editing/boat.ts`);
+  - the worker's budget (`jobSeconds = vmSeconds − 180 − 90 = 3330 s`);
+  - the signed URLs a job uses.
+- **`lib/storage`:**
+  - `signedMediaUrl` takes a `lifetimeMs` option.
+  - Job URLs use `workerUrlLifetimeMs`: the VM's life plus 15 minutes. That covers the footage, references, B-roll, images and plan media (`lib/jobs`), the output upload, and the preview uploads (`signedPreviewUrl`).
+  - Browser upload URLs keep 30 minutes.
+  - Without this, an edit past 30 minutes would fail at the final upload.
+- **Claude Code:** caps raised from 150 turns and $15 to 300 turns and $30, so the time isn't cut short by the turn or budget limit.
+
+**What Claude Code gets now:** about 39–44 minutes for a 30–90 s video, after about 3 minutes of preparation. The render and a fallback planned edit are still reserved.
+
+**Cost:** unchanged for jobs that finish, because the app stops the VM on the job's done or failed event (`lib/jobs` `stopBoatExecution`). A stuck job now runs up to 60 minutes of large-VM time instead of 30, and a creative edit can spend up to $30.
+
+**Setup:** Boat may cap the TTL on some accounts (the SDK has a `giftLimit.maxTtlSeconds`). If `create` refuses 3600 s, lower `vmSeconds`.
+
+## Follow-up: finding why renders quit
+
+**Report:** edits still failed right after "Motion graphics placed", which is where the final render starts. The VM is `large` (8 vCPU, 16 GB).
+
+**What we know:** only the generic Studio message was available. The old worker logged nothing about failures, and a failed HyperFrames render only kept stderr, while HyperFrames prints its reasons on stdout.
+
+**One real failure mode, found here:** HyperFrames 0.10.8 refuses to render with less than 1 GB free in the project folder or in `/tmp` ("Low disk space", `RENDER_FAILED`). An edit writes references, B-roll, cutaways, overlay sheets, review snapshots and HyperFrames' extracted-frame cache (by default in `/tmp`, kept between snapshots). The VM's disk size isn't documented in the Boat SDK.
+
+**Changes (`worker/reference-preview.ts`, `worker/creative-edit.ts`):**
+- **Failure output:** `hyperframesCli` errors now include the last 25 lines of HyperFrames' stdout and stderr, and say whether the command was stopped by its timeout. Together with the "Edit failed:" log from the previous follow-up, the Boat log will show the real reason.
+- **`logDisk`:** logs the free space in the workspace and in `/tmp` at the start of the job and before the render.
+- **`freeSpace` (before the final render):** removes `reference-N.mp4`, `previous.mp4`, `speech.wav`, `review/`, `footage/` sheets, `.hf-cache` and the reference copies in `references/`. The composition only uses the footage, B-roll, images, photos and fonts.
+- **`HYPERFRAMES_EXTRACT_CACHE_DIR`:** set to `<workspace>/.hf-cache` for the worker's own HyperFrames calls and in `bin/hf` and `bin/snap`, so the frame cache is removed with the job.
+- **`renderPage`** is exported, for tests.
+
+**Tested:** on this server, with 0.9 GB free, `renderPage` failed with "HyperFrames render failed: … ✗ Low disk space 0.9 GB free at /tmp …", and the disk line was logged first. Typecheck and build pass.
+
+**Still unknown:** whether disk is the cause on Boat. The next failed run's log will say.

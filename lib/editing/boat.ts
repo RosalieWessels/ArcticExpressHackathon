@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { vmSeconds } from "@/worker/runtime";
 import { link, lstat, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { isIP } from "node:net";
 import { dirname, join, resolve } from "node:path";
@@ -13,7 +14,7 @@ import { appNeedsTunnel, closeBoatTunnel, openBoatTunnel, tunnelTarget } from ".
 
 const directory = "creator-studio";
 const workerFiles = ["baseline.ts", "boat-entry.ts", "broll.ts", "callback.ts", "caption-plan.ts", "analysis.ts", "claude-code.ts", "claude-preview.ts", "creative-edit.ts", "editing-rules.ts", "graphic-logos.ts", "graphics.ts", "measure.ts", "media.ts", "overlay-timeline.ts", "photo-cli.ts", "silence-cut.ts", "pictures.ts", "prepare-runtime.sh", "reference-download.ts", "reference-preview.ts", "reference-task.ts", "runtime.ts", "timeline.ts", "skills/animate.md", "skills/creative-edit.md", "skills/motion-kit.js", "skills/reel-editing.md"] as const;
-const ttlSeconds = 1800;
+const ttlSeconds = vmSeconds;
 const defaultWorkerSize = CreateSandboxRequestTypeEnum.Large;
 const defaultWorkerSnapshot = "atelier-editor-v1-20261204072829";
 const nodeCommand = "node --experimental-strip-types boat-entry.ts";

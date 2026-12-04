@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual, promisify } from "node:util";
 import type { ReferenceStyleEvidence, StyleFingerprint } from "../types";
 import { prepareClaudeCode, runClaudeCode, type EditPlanner, type PlannerBlock } from "./claude-code.ts";
-import { hasPreparedRuntime, runtimeHome } from "./runtime.ts";
+import { hasPreparedRuntime, runtimeHome, vmSeconds } from "./runtime.ts";
 import { runCreativeEdit, type HyperframesCommand } from "./creative-edit.ts";
 import { analyzeOverlays, describeTarget, describeTimeline, overlayTarget, type OverlayTimeline } from "./overlay-timeline.ts";
 import { sampleFrame } from "./claude-preview.ts";
@@ -589,7 +589,38 @@ async function hyperframesCommand(): Promise<HyperframesCommand> {
 
 async function hyperframesCli(workspace: string, args: string[], timeout = 5 * 60 * 1000) {
   const command = await hyperframesCommand();
-  return exec(command.file, [...command.args, ...args], { cwd: workspace, timeout, env: { ...quietEnv, ...command.env }, maxBuffer: 3 * 1024 * 1024 });
+  // The extracted-frame cache lives in the job's workspace, so it is removed with it instead of filling /tmp.
+  const env = { ...quietEnv, ...command.env, HYPERFRAMES_EXTRACT_CACHE_DIR: join(workspace, ".hf-cache") };
+  try {
+    return await exec(command.file, [...command.args, ...args], { cwd: workspace, timeout, env, maxBuffer: 16 * 1024 * 1024 });
+  } catch (error) {
+    // HyperFrames prints its reasons on stdout; keep the tail of both streams in the error for the Boat log.
+    const failure = error as Error & { stdout?: string; stderr?: string; killed?: boolean; signal?: string };
+    const output = `${failure.stdout ?? ""}\n${failure.stderr ?? ""}`.split("\n").map((line) => line.trimEnd()).filter(Boolean).slice(-25).join("\n");
+    const how = failure.killed ? ` (stopped after ${Math.round(timeout / 1000)} s${failure.signal ? `, ${failure.signal}` : ""})` : "";
+    throw new Error(`HyperFrames ${args[0]} failed${how}:\n${output || failure.message}`);
+  }
+}
+
+/** Free disk where the edit writes, for the Boat log: HyperFrames refuses to render below 1 GB free. */
+async function logDisk(workspace: string, when: string) {
+  const { stdout } = await exec("df", ["-Pk", workspace, "/tmp"], { timeout: 10_000 }).catch(() => ({ stdout: "" }));
+  const free = stdout.trim().split("\n").slice(1).map((line) => {
+    const [filesystem, , , available, , mounted] = line.split(/\s+/);
+    return `${mounted} (${filesystem}) ${(Number(available) / 1024 / 1024).toFixed(1)} GB free`;
+  });
+  if (free.length) console.log(`Disk ${when}: ${[...new Set(free)].join(", ")}.`);
+}
+
+/** Before the final render: drop large files nothing reads any more (the composition only uses footage, B-roll, images and fonts). */
+async function freeSpace(workspace: string) {
+  const files = await readdir(workspace).catch(() => [] as string[]);
+  const references = await readdir(join(workspace, "references")).catch(() => [] as string[]);
+  await Promise.all([
+    ...files.filter((file) => /^(reference-\d+\.mp4|previous\.mp4|speech\.wav)$/.test(file) || ["review", ".hf-cache", "footage"].includes(file))
+      .map((file) => rm(join(workspace, file), { recursive: true, force: true })),
+    ...references.filter((file) => file.endsWith(".mp4")).map((file) => rm(join(workspace, "references", file), { force: true })),
+  ]);
 }
 
 async function prepareRenderer(workspace: string) {
@@ -641,11 +672,13 @@ async function reviewDraft(workspace: string, duration: number, page: ReturnType
 }
 
 /** Renders index.html in the workspace over opening.mp4 and muxes the original audio back in. */
-async function renderPage(workspace: string, html: string, duration: number, output: string,
+export async function renderPage(workspace: string, html: string, duration: number, output: string,
   preview?: { timestamp: number; publish: PublishPreview },
   secondsLeft?: number,
 ) {
   const visual = join(workspace, "visual.mp4");
+  await freeSpace(workspace);
+  await logDisk(workspace, "before the render");
   const started = Date.now();
   await writeFile(join(workspace, "index.html"), html);
   if (preview) {
@@ -735,10 +768,10 @@ function jumpCutWords(jumpCuts: number[], words: Word[]) {
 }
 
 /**
- * Seconds the edit itself may take, counted from when this worker process started. The Boat VM lives 30 minutes
- * (ttlSeconds in lib/editing/boat.ts) from creation; provisioning comes before this process and the upload after.
+ * Seconds the edit itself may take, counted from when this worker process started. The Boat VM lives `vmSeconds`
+ * from creation; provisioning comes before this process and the upload after.
  */
-export const jobSeconds = 1800 - 180 - 90;
+export const jobSeconds = vmSeconds - 180 - 90;
 /** Rough wall time of the final HyperFrames render plus the audio mux. */
 const renderEstimate = (duration: number) => 60 + duration * 5;
 /** Rough wall time of one planned edit from scratch: footage stills, one planning request, photos and cutaways. */
@@ -770,6 +803,7 @@ export async function renderCaptionedEdit(source: string, output: string,
     const { stdout } = await exec("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", source], { timeout: 20_000 });
     if (Number(stdout) > maxEditSeconds + 0.5) throw new Error(`Captioned edits support clips up to ${maxEditSeconds} seconds.`);
     const opening = join(workspace, "opening.mp4");
+    await logDisk(workspace, "at the start");
     const { width, height, duration: sourceDuration } = await prepareOpening(source, opening, maxEditSeconds);
     let duration = sourceDuration;
     await onStage("transcribing");
