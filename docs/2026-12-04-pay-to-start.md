@@ -3,7 +3,7 @@
 - **Date:** 2026-12-04
 - **Author:** Oljen
 - **Written with:** Claude Code
-- **Branch / PR:** `oljen/pay-to-start`
+- **Branch / PR:** `oljen/pay-to-start`, fix in `oljen/paywall-credits`
 - **Area:** `lib/creem` (Sangeeths), `lib/jobs/index.ts` (Oljen), `components/page-shell.tsx`, `components/paywall-gate.tsx`, `components/dashboard/billing-panel.tsx` (Christian)
 
 ## Summary
@@ -31,9 +31,14 @@ Creem's `success_url` sent buyers to `/dashboard?checkout=…`, but only the bil
 - `components/dashboard/billing-panel.tsx`: `needsPurchase` on the `Billing` type.
 - `.env.example`: `REQUIRE_PURCHASE` and `PAYWALL_EXEMPT_EMAILS`.
 
+## Fix: accounts with credits were locked out
+
+After the deploy, signed-in accounts that still had credits saw "Choose a pack to start" on every page and couldn't edit. They had welcome credits from before the paywall, but no `purchase` entry in their ledger. `needsPurchase` now lets an account through when its balance is above 0 **or** it has bought a pack. New accounts start with 0 credits (`NEXT_PUBLIC_STARTING_CREDITS=0` in Vercel), so they still see the packs first.
+
 ## How to run and test
 
-- `npm run typecheck` passes.
+- `npm run typecheck` passes (also after the credits fix).
+- The credits fix was not clicked through: after deploy, open the app with an old account that has credits and check the studio shows.
 - Locally, with the live Creem key and `REQUIRE_PURCHASE=true`, Projects showed "Choose a pack to start" with the three packs (€5 / €12 / €25, 2 / 6 / 15 edits) and "Buy … with Creem". No purchase was made. The lock was switched off again in `.env.local` afterwards.
 - **Not tested:**
   - A real purchase going through the gate and unlocking the app.
@@ -54,7 +59,7 @@ Creem's `success_url` sent buyers to `/dashboard?checkout=…`, but only the bil
 
 ## Decisions and trade-offs
 
-- **Purchase check from the ledger.** A positive `purchase` entry is the same record the webhook and the read-back create. Refunded accounts keep access; that's acceptable for today.
+- **Credits or a purchase open the app.** The balance comes from `store().getBalance`. A positive `purchase` entry is the same record the webhook and the read-back create. Refunded accounts keep access; that's acceptable for today. An account that never bought and has used up its free credits sees the packs again, which is intended.
 - **The gate is a page wrapper.** The server only enforces edits. Keenable research and content gaps aren't blocked server-side.
 - **Off by default**, so local demos and test mode don't change until Vercel sets the variable.
 - **Exempt list by email**, so the team can demo without buying and refunding.
