@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { FieldValue, type Firestore, type Query } from "firebase-admin/firestore";
+import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { dataMode, startingCredits } from "@/lib/config";
 import { firestore } from "@/lib/firebase/admin";
 import { AppError } from "@/lib/http";
 import type {
-  BrandLead, BrandScan, CreativeProfile, CreditCheckout, CreditTransaction, CreditTransactionKind, GapAnalysis, JobRecord, MediaAnalysis, Project, StyleLicense, TrendItem, TrendSettings, TrendWatch, User, VideoAsset,
+  BrandLead, BrandScan, CreativeProfile, CreditCheckout, CreditTransaction, CreditTransactionKind, GapAnalysis, JobRecord, MediaAnalysis, Project, TrendItem, TrendSettings, TrendWatch, User, VideoAsset,
 } from "@/types";
 
 export const sampleVideo = "/demo/sample.mp4";
@@ -53,22 +53,6 @@ export interface CreemWallet {
   accountId: string;
 }
 
-/** A fictional second creator whose style is listed in the marketplace for the demo. */
-export const demoAuthor = { id: "creator-mira", displayName: "Mira Lind" };
-export const demoStyleId = "arctic-cold-open";
-
-function demoListedStyle(): CreativeProfile {
-  return {
-    id: demoStyleId,
-    ownerId: demoAuthor.id,
-    authorName: demoAuthor.displayName,
-    name: "Arctic Cold Open",
-    description: "Hard cut into the coldest frame, breath-held silence, then a slow push-in as the title lands.",
-    traits: ["Cold open in the first 2 seconds", "Silence before the title", "Blue-hour colour", "Slow push-ins"],
-    listing: { price: 900, currency: "EUR", sharePercent: 70, payout: null, publishedAt: new Date().toISOString() },
-  };
-}
-
 /**
  * Persistence boundary. The memory store backs the no-credentials demo; the
  * Firestore store backs real users. Both behave the same to callers.
@@ -82,7 +66,6 @@ function demoListedStyle(): CreativeProfile {
  *   users/{uid}/ledger/{id} CreditTransaction history (welcome, purchase, edit, restore, refund).
  *                         Entries mirrored from the Creem wallet use the Creem transaction ID as doc ID.
  *   users/{uid}.creemWallet Creem customer and credit account (Creem wallet mode)
- *   styleLicenses/{id}    StyleLicense (marketplace purchases)
  *   analyses/{assetId}    MediaAnalysis (shots, pacing, transcript, contact sheet) for one asset
  *   connectorKeys/{hash}  ConnectorKeyRecord; users/{uid}.connectorKeyHash points at the user's one key
  *   jobs/{id}             JobRecord (+ ownerId, callbackHash, outputObjectKey)
@@ -131,11 +114,6 @@ export interface Store {
   claimEvent(id: string): Promise<boolean>;
   /** Caches the balance read from the Creem wallet, without a ledger entry. */
   setBalance(userId: string, credits: number): Promise<void>;
-  /** Every profile with a marketplace listing, from any owner, including the demo listed style. */
-  listListedProfiles(): Promise<CreativeProfile[]>;
-  saveStyleLicense(license: StyleLicense): Promise<void>;
-  /** Licenses matching every given field. */
-  listStyleLicenses(match: { userId?: string; profileId?: string; checkoutRequestId?: string }): Promise<StyleLicense[]>;
   getWallet(userId: string): Promise<CreemWallet | undefined>;
   saveWallet(userId: string, wallet: CreemWallet): Promise<void>;
   getAnalysis(assetId: string): Promise<MediaAnalysis | undefined>;
@@ -176,9 +154,6 @@ export interface Store {
   /** Newest first by `createdAt`. */
   listBrandScans(ownerId: string, limit: number): Promise<BrandScan[]>;
 }
-
-const matches = (license: StyleLicense, match: Partial<Record<"userId" | "profileId" | "checkoutRequestId", string>>) =>
-  Object.entries(match).every(([field, value]) => value === undefined || license[field as keyof StyleLicense] === value);
 
 function insufficient(needed: number, balance: number) {
   return new AppError(402, `Insufficient production credits: this edit needs ${needed} and the balance is ${balance}. Buy a credit pack to continue.`);
@@ -232,7 +207,6 @@ interface MemoryState {
   media: Map<string, Uint8Array<ArrayBuffer>>;
   checkouts: Map<string, CreditCheckout>;
   creemEvents: Set<string>;
-  styleLicenses: Map<string, StyleLicense>;
   wallets: Map<string, CreemWallet>;
   analyses: Map<string, MediaAnalysis>;
   connectorKeys: Map<string, ConnectorKeyRecord>;
@@ -250,14 +224,13 @@ function memory(): MemoryState {
   const state = processScope.creatorStudioV0 ??= {
     users: new Set(), projects: new Map(), profiles: new Map(), assets: new Map(),
     jobs: new Map(), balances: new Map(), ledger: [], media: new Map(), checkouts: new Map(), creemEvents: new Set(),
-    styleLicenses: new Map(), wallets: new Map(), analyses: new Map(), connectorKeys: new Map(),
+    wallets: new Map(), analyses: new Map(), connectorKeys: new Map(),
     trendWatches: new Map(), trendItems: new Map(), trendSettings: new Map(), gapAnalyses: new Map(), brandLeads: new Map(), brandScans: new Map(),
   };
   // Hot reload keeps state created by older code; add fields introduced since then.
   state.users ??= new Set();
   state.ledger ??= [];
   state.creemEvents ??= new Set();
-  state.styleLicenses ??= new Map();
   state.wallets ??= new Map();
   state.analyses ??= new Map();
   state.connectorKeys ??= new Map();
@@ -267,7 +240,6 @@ function memory(): MemoryState {
   state.gapAnalyses ??= new Map();
   state.brandLeads ??= new Map();
   state.brandScans ??= new Map();
-  if (!state.profiles.has(demoStyleId)) state.profiles.set(demoStyleId, demoListedStyle());
   return state;
 }
 
@@ -365,11 +337,6 @@ const memoryStore: Store = {
     return true;
   },
   async setBalance(userId, credits) { memory().balances.set(userId, credits); },
-  async listListedProfiles() { return [...memory().profiles.values()].filter((profile) => profile.listing); },
-  async saveStyleLicense(license) { memory().styleLicenses.set(license.id, { ...license }); },
-  async listStyleLicenses(match) {
-    return [...memory().styleLicenses.values()].filter((license) => matches(license, match)).map((license) => ({ ...license }));
-  },
   async getWallet(userId) { return memory().wallets.get(userId); },
   async saveWallet(userId, wallet) { memory().wallets.set(userId, wallet); },
   async getAnalysis(assetId) {
@@ -513,10 +480,7 @@ const firestoreStore: Store = {
     }
     await db().collection("projects").doc(id).delete();
   },
-  async getProfile(id) {
-    if (id === demoStyleId) await seedDemoStyle();
-    return read<CreativeProfile>("profiles", id);
-  },
+  getProfile: (id) => read<CreativeProfile>("profiles", id),
   listProfiles: (ownerId) => query<CreativeProfile>("profiles", "ownerId", ownerId),
   async saveProfile(profile) { await db().collection("profiles").doc(profile.id).set(profile); },
   async getAsset(id) {
@@ -611,18 +575,6 @@ const firestoreStore: Store = {
     });
   },
   async setBalance(userId, credits) { await db().collection("users").doc(userId).set({ credits }, { merge: true }); },
-  async listListedProfiles() {
-    await seedDemoStyle();
-    // Profiles without a listing have no `listing.publishedAt`, so the range filter skips them.
-    const snapshot = await db().collection("profiles").where("listing.publishedAt", ">", "").get();
-    return snapshot.docs.map((doc) => doc.data() as CreativeProfile);
-  },
-  async saveStyleLicense(license) { await db().collection("styleLicenses").doc(license.id).set(license); },
-  async listStyleLicenses(match) {
-    let ref: Query = db().collection("styleLicenses");
-    for (const [field, value] of Object.entries(match)) if (value !== undefined) ref = ref.where(field, "==", value);
-    return (await ref.get()).docs.map((doc) => doc.data() as StyleLicense);
-  },
   async getWallet(userId) { return (await read<{ creemWallet?: CreemWallet }>("users", userId))?.creemWallet; },
   async saveWallet(userId, wallet) { await db().collection("users").doc(userId).set({ creemWallet: wallet }, { merge: true }); },
   getAnalysis: (assetId) => read<MediaAnalysis>("analyses", assetId),
@@ -712,20 +664,6 @@ const firestoreStore: Store = {
 };
 
 const withoutSecret = ({ webhookSecret: _s, ...watch }: TrendWatch & { webhookSecret?: string }) => watch as TrendWatch;
-
-let demoStyleSeeded: Promise<void> | undefined;
-
-/** Creates the demo listed style in Firestore once per process if it is missing. */
-function seedDemoStyle() {
-  demoStyleSeeded ??= (async () => {
-    const ref = db().collection("profiles").doc(demoStyleId);
-    if (!(await ref.get()).exists) await ref.set(demoListedStyle());
-  })().catch((error) => {
-    demoStyleSeeded = undefined;
-    throw error;
-  });
-  return demoStyleSeeded;
-}
 
 export function store(): Store {
   return dataMode() === "firebase" ? firestoreStore : memoryStore;

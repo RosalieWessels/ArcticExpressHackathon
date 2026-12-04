@@ -6,7 +6,6 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { api, json, message } from "@/components/api";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { billingUpdatedEvent, LicenseKey } from "@/components/marketplace/style-marketplace";
 import type { CreditTransaction } from "@/types";
 
 export interface CreditPackView {
@@ -32,18 +31,14 @@ export interface Billing {
 
 interface CheckoutStatus {
   requestId: string;
-  kind?: "credits" | "style";
   packId?: string;
-  styleId?: string;
   credits: number;
   status: "pending" | "paid" | "refunded";
-  licenseKey?: string;
 }
 
 type Confirmation =
   | { state: "waiting" }
-  | { state: "paid"; kind: "credits"; credits: number }
-  | { state: "paid"; kind: "style"; licenseKey?: string }
+  | { state: "paid"; credits: number }
   | { state: "timeout" };
 
 const pollMs = 3000;
@@ -73,11 +68,8 @@ export function BillingPanel({ billing, onRefresh }: { billing: Billing; onRefre
         try {
           const status = await api<CheckoutStatus>(`/api/billing/checkouts/${encodeURIComponent(requestId)}`);
           if (status.status !== "pending") {
-            setConfirmation(status.kind === "style"
-              ? { state: "paid", kind: "style", licenseKey: status.licenseKey }
-              : { state: "paid", kind: "credits", credits: status.credits });
+            setConfirmation({ state: "paid", credits: status.credits });
             await onRefresh();
-            window.dispatchEvent(new Event(billingUpdatedEvent));
             return;
           }
         } catch (failure) {
@@ -130,7 +122,7 @@ export function BillingPanel({ billing, onRefresh }: { billing: Billing; onRefre
       <AnimatePresence initial={false}>
         {(confirmation || error) && (
           <motion.div
-            key={confirmation?.state === "paid" ? `paid-${confirmation.kind}` : confirmation?.state ?? "error"}
+            key={confirmation?.state ?? "error"}
             className="billing-messages"
             initial={reduceMotion ? false : { opacity: 0, y: -4 }}
             animate={{ opacity: 1, y: 0 }}
@@ -138,11 +130,7 @@ export function BillingPanel({ billing, onRefresh }: { billing: Billing; onRefre
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
           >
             {confirmation?.state === "waiting" && <p role="status" className="notice"><LoaderCircle className="animate-spin" size={18} aria-hidden="true" /> Confirming your payment with Creem…</p>}
-            {confirmation?.state === "paid" && confirmation.kind === "credits" && <p role="status" className="notice notice-success"><CircleCheck size={18} aria-hidden="true" /> Payment confirmed. {confirmation.credits} credits were added.</p>}
-            {confirmation?.state === "paid" && confirmation.kind === "style" && <div role="status" className="notice notice-success notice-stack">
-              <span className="notice-line"><CircleCheck size={18} aria-hidden="true" /> Style unlocked.</span>
-              {confirmation.licenseKey && <LicenseKey value={confirmation.licenseKey} />}
-            </div>}
+            {confirmation?.state === "paid" && <p role="status" className="notice notice-success"><CircleCheck size={18} aria-hidden="true" /> Payment confirmed. {confirmation.credits} credits were added.</p>}
             {confirmation?.state === "timeout" && <p role="status" className="notice">Creem has not confirmed the payment yet. Refresh this page in a moment.</p>}
             {error && <p role="alert" className="error">{error}</p>}
           </motion.div>

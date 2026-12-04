@@ -310,7 +310,6 @@ small { font-size: 0.8125rem; }
   border-radius: calc(var(--radius) - 4px); padding: 0.65rem 0.85rem; font-size: 0.875rem;
 }
 .notice-success { border-color: rgb(94 127 91 / 0.35); background: #f1f5ef; color: #3f5d3c; }
-.split-pending { border-color: rgb(196 154 72 / 0.55); color: #7a5a1c; }
 
 /* Keyboard key, used in the command palette hint and tooltips. */
 .kbd {

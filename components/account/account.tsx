@@ -3,20 +3,16 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { motion, useReducedMotion } from "motion/react";
-import { ArrowUpRight, Coins, PlugZap, Store, TrendingUp, UserRound } from "lucide-react";
+import { ArrowUpRight, Coins, PlugZap, UserRound } from "lucide-react";
 import { api, message } from "@/components/api";
 import { Meander } from "@/components/brand/ornaments";
 import { BillingPanel, type Billing } from "@/components/dashboard/billing-panel";
 import { ConnectClaude } from "@/components/dashboard/connect-claude";
-import { EarningsPanel } from "@/components/marketplace/earnings-panel";
-import { StyleMarketplace } from "@/components/marketplace/style-marketplace";
 import { cn } from "@/lib/utils";
 
 const sections = [
   { id: "billing", label: "Credits", icon: Coins },
   { id: "connect-claude", label: "Connect Claude", icon: PlugZap },
-  { id: "marketplace", label: "Style marketplace", icon: Store },
-  { id: "earnings", label: "Earnings", icon: TrendingUp },
 ] as const;
 
 /** Highlights the settings-nav entry for the section under the top of the viewport. Visual only. */
@@ -56,7 +52,7 @@ function useActiveSection() {
   return [active, setActive] as const;
 }
 
-/** Everything that isn't day-to-day creating: credits, Claude, the style marketplace and earnings. */
+/** Everything that isn't day-to-day creating: credits and the Claude connector. */
 export function Account() {
   const [billing, setBilling] = useState<Billing>();
   const [error, setError] = useState("");
@@ -75,7 +71,7 @@ export function Account() {
     <div className="account-page mx-auto max-w-6xl">
       <header className="account-header">
         <h1 className="font-display text-[clamp(2rem,4vw,2.75rem)] leading-[1.05] tracking-[-0.005em]">Account</h1>
-        <p className="mt-2 text-[0.9375rem] text-muted-foreground">Credits, your Claude connector, the style marketplace and what your styles earn.</p>
+        <p className="mt-2 text-[0.9375rem] text-muted-foreground">Your credits and your Claude connector.</p>
         <Meander className="mt-5 w-24 opacity-60" />
       </header>
 
@@ -121,8 +117,6 @@ export function Account() {
           {error && <p role="alert" className="error">{error}</p>}
           {billing && <BillingPanel billing={billing} onRefresh={refresh} />}
           <div id="connect-claude"><ConnectClaude /></div>
-          <div id="marketplace"><StyleMarketplace /></div>
-          <div id="earnings"><EarningsPanel /></div>
         </div>
       </div>
     </div>

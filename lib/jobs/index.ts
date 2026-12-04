@@ -2,7 +2,6 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import type { z } from "zod";
 import { appUrl, dataMode, editorMode } from "@/lib/config";
 import { estimateCost, restoreCredits, spendCredits } from "@/lib/creem/credits";
-import { assertStyleAccess } from "@/lib/creem/styles";
 import { startEditingJob } from "@/lib/editing";
 import { inspectBoatExecution, stopBoatExecution } from "@/lib/editing/boat";
 import { AppError } from "@/lib/http";
@@ -84,7 +83,6 @@ export async function submitEdit(
   const jobId = randomUUID();
   const { project, assets } = await getProject(user, input.projectId);
   const creativeProfile = project.creativeProfileId ? await state.getProfile(project.creativeProfileId) : undefined;
-  await assertStyleAccess(user, creativeProfile);
   const mode: EditMode = input.plan ? "render" : "autonomous";
   let previous: Awaited<ReturnType<typeof getVideo>> | undefined;
   if (input.revisionOf) {

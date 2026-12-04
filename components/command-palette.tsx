@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Clapperboard, CreditCard, Film, Handshake, House, Library, Lightbulb, Network, PlugZap, Store, UserRound } from "lucide-react";
+import { Clapperboard, CreditCard, Film, Handshake, House, Library, Lightbulb, Network, PlugZap, UserRound } from "lucide-react";
 import { api } from "@/components/api";
 import {
   CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut,
@@ -23,7 +23,6 @@ const account = [
   { href: "/account#billing", label: "Buy credits", icon: CreditCard },
   { href: "/account", label: "Account", icon: UserRound },
   { href: "/account#connect-claude", label: "Connect Claude", icon: PlugZap },
-  { href: "/marketplace", label: "Style marketplace", icon: Store },
 ];
 
 /** ⌘K / Ctrl+K: jump to any page or project. Navigation only; it never changes data. */
