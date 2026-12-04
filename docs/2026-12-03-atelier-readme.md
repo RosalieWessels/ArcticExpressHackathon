@@ -18,10 +18,11 @@ Judges and new contributors need to understand the product and sponsor integrati
 
 - Updated the README header with the entry track, creator background, and a link to each sponsor integration.
 - Added a feature overview and concise tables for the tech stack and team ownership. Kept the quickstart and linked to the existing guides for provider setup and Claude integration.
+- On 2026-12-04, added the public Vercel link and the supplied Studio screenshot near the top. Updated the overview for multi-clip Studio edits, Creem checkout, and the Boat connector workflow.
 
 ## How to run and test
 
-`npm run typecheck` and `git diff --check` passed. Repository links and npm script names were checked against the current tree. The documentation update did not include a live provider run.
+`npm run typecheck` and `git diff --check` passed for the original overview. For the 2026-12-04 refresh, the Vercel homepage returned HTTP 200 and the screenshot and repository links were checked. Live editing and checkout were outside the scope of the refresh.
 
 ## Setup outside the repo
 
@@ -37,4 +38,4 @@ None for this documentation update.
 
 ## Notes for the next agent
 
-Use the feature and setup docs indexed here when refreshing the README. In particular, the mock editor demonstrates custom edit plans, and the Boat adapter currently accepts a single primary clip with optional B-roll.
+Use the feature and setup docs indexed here when refreshing the README. The Studio can submit multiple ordered clips to Boat. The production Claude connector starts from one source clip, and the mock connector demonstrates custom edit plans. The README screenshot lives at `docs/assets/atelier-studio.png`.
