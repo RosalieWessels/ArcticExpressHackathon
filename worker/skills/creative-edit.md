@@ -33,7 +33,8 @@ Follow these steps in order, and keep going until the review passes. Use your ti
    - Fix anything that does not look like the reference: size, font, weight, color, position, density or motion.
    - Check every overlay against the face box in `faces.json` at that time.
    - Do at least two review rounds. Check motion by snapping 3–4 times through one entrance.
-7. **Run `bin/check`, then `bin/hf lint`.** `bin/check` must report no overlapping or unreadable text and lint no errors; fix and re-run until they do. Leave the final `index.html` in this folder, then reply with a short summary of the style you matched.
+7. **Write `sfx.json`** (unless `EDIT.md` says no sound effects): one short sound on each visible action, timed to the frame it lands, from the list in `EDIT.md`. A pop for a photo or card popping in, a woosh for a fly-in or cut, a ding for a reveal, and so on, like the creator's own edits. Keep gains 0.3–0.5 so the voice stays on top.
+8. **Run `bin/check`, then `bin/hf lint`.** `bin/check` must report no overlapping or unreadable text and lint no errors; fix and re-run until they do. Leave the final `index.html` in this folder, then reply with a short summary of the style you matched.
 
 ## Composition contract (HyperFrames 0.10.8; breaking it fails the render)
 

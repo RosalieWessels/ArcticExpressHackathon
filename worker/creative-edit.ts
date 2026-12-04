@@ -8,6 +8,7 @@ import type { Word } from "./analysis.ts";
 import type { BrollClip } from "./broll.ts";
 import type { FaceSample } from "./editing-rules.ts";
 import { describeFindings, layoutCheck } from "./layout-check.ts";
+import { soundEffects } from "./sound-effects.ts";
 import type { OverlayTimeline } from "./overlay-timeline.ts";
 import type { OverlayImage } from "./pictures.ts";
 import { runtimeHome } from "./runtime.ts";
@@ -54,6 +55,8 @@ export interface CreativeInput {
   overlays?: { target?: string; timelines: OverlayTimeline[]; examples: { data: string; caption: string }[] };
   /** Times in opening.mp4 where the worker already cut out dead air (jump cuts). */
   jumpCuts?: number[];
+  /** The creator asked for no sound effects. */
+  noSounds?: boolean;
 }
 
 /** Fonts fetched for each edit (Google Fonts, OFL), so compositions can match common reel typography offline. */
@@ -231,6 +234,9 @@ ls review
 - **Tools:** \`bin/hf\` is the HyperFrames CLI (\`bin/hf lint\`, \`bin/hf snapshot\`, \`bin/hf measure …\`, \`bin/hf docs\`). \`bin/snap\` renders review frames. \`bin/check\` lists overlapping text and text that can't be read against what's behind it, across the whole edit; it must report no problems before you finish. \`bin/photo "neural network diagram" 4\` downloads up to 4 public-domain photos or diagrams for a query into \`photos/\` and lists them: look at them and use the ones that fit (or draw the diagram yourself in SVG). ffmpeg and ffprobe are installed.
 - **Starting point:** \`starter.html\`, a working composition (captions, face-safe placement, punch-ins). \`motion-kit.js\` has GSAP helpers. GSAP is \`gsap.min.js\`.
 - **Rules and craft:** \`skills/creative-edit.md\` (read it first and follow it), \`skills/graphics-notes.md\` and \`skills/reel-editing.md\`.
+
+## Sound effects
+${input.noSounds ? "The creator asked for no sound effects: do not write sfx.json." : `Write \`sfx.json\`: a JSON array of \`{"t": seconds, "sound": name, "gain": 0.3–0.5}\`, one sound on each visible action as it happens (the frame the card lands, the cut, the reveal). The worker mixes them under the voice. Sounds: ${Object.entries(soundEffects).map(([name, use]) => `\`${name}\` (${use})`).join("; ")}. Use about as many as you have animated overlays, at least 0.25 s apart; never under speech-only stretches with nothing moving.`}
 
 ## Creator's brief
 ${input.instructions?.trim() ? input.instructions.trim() : "(none: match the references and the house style)"}
