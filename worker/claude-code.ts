@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { runtimeHome } from "./runtime.ts";
+import { keyProblemText, liveKey, retireKey } from "./api-keys.ts";
 
 export type EditPlanner = "api" | "claude-code";
 export type PlannerBlock =
@@ -35,12 +36,13 @@ export async function runClaudeCode(input: {
   const message = JSON.stringify({
     type: "user", parent_tool_use_id: null, message: { role: "user", content: input.content },
   });
-  const output = await new Promise<string>((resolve, reject) => {
+  // Claude Code takes one key: the first working one of the job's keys, then the next if that one is refused.
+  const attempt = (key: string) => new Promise<string>((resolve, reject) => {
     const child = spawn(join(runtimeHome, "claude/node_modules/.bin/claude"), args, {
       cwd: input.workspace,
       env: {
         HOME: process.env.HOME, PATH: process.env.PATH, LANG: process.env.LANG, NODE_ENV: "production",
-        ANTHROPIC_API_KEY: input.key, CLAUDE_CONFIG_DIR: config, DISABLE_AUTOUPDATER: "1",
+        ANTHROPIC_API_KEY: key, CLAUDE_CONFIG_DIR: config, DISABLE_AUTOUPDATER: "1",
       },
       stdio: ["pipe", "pipe", "ignore"],
       signal: AbortSignal.timeout(input.review ? 150_000 : 240_000),
@@ -51,12 +53,22 @@ export async function runClaudeCode(input: {
       stdout += chunk;
       if (stdout.length > 2 * 1024 * 1024) child.kill("SIGKILL");
     });
-    const failure = () => new Error("Claude Code could not finish the edit plan. Check the VM install and Anthropic access.");
+    const failure = () => Object.assign(new Error("Claude Code could not finish the edit plan. Check the VM install and Anthropic access."), { output: stdout });
     child.stdin.on("error", () => reject(failure()));
     child.once("error", () => reject(failure()));
     child.once("close", (code) => code === 0 ? resolve(stdout) : reject(failure()));
     child.stdin.end(message + "\n");
   });
+  let key = liveKey(input.key);
+  let output: string;
+  try {
+    output = await attempt(key);
+  } catch (error) {
+    if (!keyProblemText((error as { output?: string }).output ?? "") || !retireKey(input.key, key)) throw error;
+    console.warn("Claude Code's API key was refused; trying the next key.");
+    key = liveKey(input.key);
+    output = await attempt(key);
+  }
   for (const line of output.trim().split("\n").reverse()) {
     let event: { type?: string; subtype?: string; is_error?: boolean; structured_output?: unknown };
     try {

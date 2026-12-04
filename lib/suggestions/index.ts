@@ -15,6 +15,7 @@ import { buildSignals } from "@/lib/suggestions/signals";
 import { synthesize } from "@/lib/suggestions/synthesize";
 import type { suggestionsInput } from "@/lib/schemas";
 import type { EditResult, MediaAnalysis, SuggestionReport, StyleFingerprint, User, VideoAsset } from "@/types";
+import { hasAnthropicKey } from "@/lib/anthropic/keys";
 
 /*
  * Suggestions: a review of a video built in four steps.
@@ -38,7 +39,7 @@ const notMeasured = "Atelier hasn't measured this video, so it can't be reviewed
 /** Whether a review can run on this video now, why not, and what it will cost. Spends nothing. */
 export async function suggestionsAvailability(user: User, assetId: string): Promise<{ available: boolean; reason?: string; credits: number }> {
   const asset = await ownedAsset(user, assetId);
-  const credits = Boolean(process.env.ANTHROPIC_API_KEY) ? estimateCost("suggestions").credits : 0;
+  const credits = hasAnthropicKey() ? estimateCost("suggestions").credits : 0;
   if (!asset.ready) return { available: false, reason: "This video has not finished uploading or rendering.", credits };
   const analysis = await store().getAnalysis(assetId);
   if (analysis?.status === "ready" && analysis.source !== "mock") return { available: true, credits };
@@ -122,7 +123,7 @@ export async function suggestionsFor(user: User, input: z.infer<typeof suggestio
     ...plainSummary(findings, strengths, scoreFor(findings)),
   };
   let credits = 0;
-  const useClaude = Boolean(process.env.ANTHROPIC_API_KEY);
+  const useClaude = hasAnthropicKey();
   if (useClaude) {
     credits = estimateCost("suggestions").credits;
     const reference = `suggestions-${randomUUID()}`;

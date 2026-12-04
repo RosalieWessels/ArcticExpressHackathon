@@ -12,6 +12,7 @@ import { store } from "@/lib/projects/store";
 import type {
   BrandChannel, BrandEvidence, BrandIdea, BrandLead, BrandLeadStatus, BrandScan, BrandSignal, GapAnalysis, Project, ResearchContext, User,
 } from "@/types";
+import { anthropicClient, hasAnthropicKey } from "@/lib/anthropic/keys";
 
 /**
  * Brand deals: finds brands that repeatedly pay for sponsorships in a creator's niche, and keeps them as leads.
@@ -48,7 +49,7 @@ function client() {
   return apiKey ? new Keenable({ apiKey, timeoutMs: 20_000, maxRetries: 1, clientSource: "Atelier brand deals" }) : undefined;
 }
 
-const claudeReady = () => Boolean(process.env.ANTHROPIC_API_KEY);
+const claudeReady = hasAnthropicKey;
 
 function keenableError(error: unknown): never {
   if (error instanceof AppError) throw error;
@@ -311,7 +312,7 @@ const nicheSchema = z.object({
 
 async function claudeJson<T extends z.ZodType>(schema: T, system: string, text: string, effort: "low" | "medium", timeoutMs = 45_000, useModel = model): Promise<z.infer<T>> {
   if (timeoutMs < 8_000) throw new Error("No time left for Claude");
-  const anthropic = new Anthropic({ timeout: timeoutMs, maxRetries: 0 });
+  const anthropic = anthropicClient({ timeout: timeoutMs, maxRetries: 0 });
   const response = await anthropic.beta.messages.parse({
     model: useModel,
     max_tokens: 16000,

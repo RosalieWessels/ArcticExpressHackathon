@@ -18,6 +18,7 @@ import { autoCutaways, cleanCutaways, cutawayClips, cutawayStyles, cutawayTimeli
 import { cleanSoundCues, muxWithSounds, plannedSoundCues, wantsNoSfx, type SoundCue } from "./sound-effects.ts";
 import { cutDeadAir, isTalkingHead, keepsPauses, remapFaces, remapWords } from "./silence-cut.ts";
 import { cleanCues, fetchPictures, loadOverlayImages, pictureClips, pictureStyles, pictureTimeline, type OverlayImage, type Picture } from "./pictures.ts";
+import { postMessages } from "./api-keys.ts";
 
 const exec = promisify(execFile);
 const seconds = 5;
@@ -202,14 +203,10 @@ export async function readStyle(key: string, reference: SampledVideo[], raw: Sam
 }
 
 export async function requestStyle(key: string, system: string, schema: object, content: PlannerBlock[]): Promise<unknown> {
-  const send = (body: object) => fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    redirect: "error",
+  // `key` may hold several keys (worker/api-keys.ts): a rejected or exhausted one hands over to the next.
+  const send = (body: object) => postMessages(key, {
     signal: AbortSignal.timeout(240_000),
-    headers: {
-      "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json",
-      "anthropic-beta": "server-side-fallback-2026-07-01",
-    },
+    headers: { "anthropic-beta": "server-side-fallback-2026-07-01" },
     body: JSON.stringify({ model: planningModel, max_tokens: 16000, fallbacks: "default", messages: [{ role: "user", content }], ...body }),
   }).catch(() => undefined);
   let response = await send({ system, output_config: { effort: "high", format: { type: "json_schema", schema } } });
