@@ -75,3 +75,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-04 | [Rename, duplicate and delete projects](2026-12-04-project-actions.md) | Projects API, Projects page, dashboard grid |
 | 2026-12-04 | [Studio laid out like Instagram Edits, in the Atelier theme](2026-12-04-edits-style-studio.md) | Studio |
 | 2026-12-04 | [Creem live payments: real customers can buy credit packs and styles](2026-12-04-creem-live-payments.md) | `lib/creem`, billing UI, starting credits |
+| 2026-12-04 | [An edit or revision now costs 10 credits](2026-12-04-edit-10-credits.md) | Credits, pricing texts |

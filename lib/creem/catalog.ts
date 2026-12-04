@@ -1,7 +1,7 @@
 import { AppError } from "@/lib/http";
 
 /** Credits one autonomous edit or revision costs: worker compute plus our Claude tokens. */
-export const editCredits = 5;
+export const editCredits = 10;
 /** Credits to render an EditPlan the creator's own Claude wrote: worker compute only. */
 export const renderCredits = 2;
 /** Credits to analyze up to 10 videos in one batch. */
@@ -18,9 +18,9 @@ export const jobCosts = { autonomousEdit: editCredits, renderPlan: renderCredits
  * product, which `npm run creem:setup` creates.
  */
 export const creditPacks = [
-  { id: "starter", name: "Starter pack", credits: 20, price: 500, description: "4 edits or revisions. Enough to try a style." },
-  { id: "creator", name: "Creator pack", credits: 60, price: 1200, description: "12 edits or revisions for a weekly posting rhythm." },
-  { id: "studio", name: "Studio pack", credits: 150, price: 2500, description: "30 edits or revisions for series and client work." },
+  { id: "starter", name: "Starter pack", credits: 20, price: 500, description: "2 edits or revisions. Enough to try a style." },
+  { id: "creator", name: "Creator pack", credits: 60, price: 1200, description: "6 edits or revisions for a weekly posting rhythm." },
+  { id: "studio", name: "Studio pack", credits: 150, price: 2500, description: "15 edits or revisions for series and client work." },
 ] as const;
 
 export type CreditPack = typeof creditPacks[number];

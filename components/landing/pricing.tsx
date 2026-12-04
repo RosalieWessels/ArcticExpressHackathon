@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 
 const included = [
   `${startingCredits} credits to start`,
-  "5 credits per edit or revision",
+  `${editCredits} credits per edit or revision`,
   "Credits come back if an edit fails",
   "Spending limits for agents",
 ];
@@ -26,7 +26,7 @@ export function Pricing() {
       <div className="max-w-2xl">
         <h2 className="landing-h2">Pay per edit</h2>
         <p className="landing-lede mt-5 max-w-[52ch]">
-          No subscription. Every edit and every revision costs 5 credits. When you need more, buy a pack: 20 credits for €5, up to 150 for €25.
+          No subscription. Every edit and every revision costs {editCredits} credits. When you need more, buy a pack: 20 credits for €5, up to 150 for €25.
         </p>
       </div>
 

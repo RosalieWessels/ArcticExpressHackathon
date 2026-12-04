@@ -37,7 +37,7 @@ npm run dev
 
 Open the [dashboard](http://localhost:3000/dashboard), select **Arctic field notes**, enter editing direction, and click **Start edit**. Follow progress in the Studio, then play the sample result or queue a revision. You can also create a project and upload an MP4, WebM, or MOV.
 
-The default demo runs without provider credentials or FFmpeg. It uses one demo identity, starts with 500 credits, and charges 5 per edit or revision. The mock editor returns a four-second sample MP4 and mock media analysis. In-memory projects, uploads, and billing records reset when the app restarts. The per-file upload limit is 256 MiB in the demo and 2 GiB with Firebase Storage.
+The default demo runs without provider credentials or FFmpeg. It uses one demo identity, starts with 500 credits, and charges 10 per edit or revision. The mock editor returns a four-second sample MP4 and mock media analysis. In-memory projects, uploads, and billing records reset when the app restarts. The per-file upload limit is 256 MiB in the demo and 2 GiB with Firebase Storage.
 
 Use [`.env.example`](.env.example) as the template for `.env.local`. The dev and start commands bind to loopback. If you change ports, set `APP_BASE_URL` to the address the worker can reach.
 

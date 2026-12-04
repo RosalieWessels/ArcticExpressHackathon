@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { editCredits } from "@/lib/creem/catalog";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -143,7 +144,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       <span className="ml-auto text-[0.75rem] font-medium text-ochre opacity-80 group-hover:opacity-100">Top up</span>
                     </Link>
                   </TooltipTrigger>
-                  <TooltipContent side="right">One edit or revision uses 5 credits</TooltipContent>
+                  <TooltipContent side="right">One edit or revision uses {editCredits} credits</TooltipContent>
                 </Tooltip>
               </motion.div>
             )}
