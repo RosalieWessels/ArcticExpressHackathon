@@ -11,9 +11,10 @@ import type { EditPlanner } from "../../worker/claude-code";
 import type { ReferenceTask } from "../../worker/reference-task";
 import { downloadMedia, uploadMedia } from "../../worker/media";
 import { appNeedsTunnel, closeBoatTunnel, openBoatTunnel, tunnelTarget } from "./boat-tunnel";
+import { workerKeys } from "@/lib/anthropic/keys";
 
 const directory = "creator-studio";
-const workerFiles = ["baseline.ts", "boat-entry.ts", "broll.ts", "callback.ts", "caption-plan.ts", "analysis.ts", "claude-code.ts", "claude-preview.ts", "creative-edit.ts", "layout-check.ts", "editing-rules.ts", "graphic-logos.ts", "graphics.ts", "measure.ts", "media.ts", "overlay-timeline.ts", "photo-cli.ts", "silence-cut.ts", "sound-effects.ts", "sfx-library.json", "pictures.ts", "prepare-runtime.sh", "reference-download.ts", "reference-preview.ts", "reference-task.ts", "runtime.ts", "timeline.ts", "skills/animate.md", "skills/creative-edit.md", "skills/motion-kit.js", "skills/reel-editing.md"] as const;
+const workerFiles = ["api-keys.ts", "baseline.ts", "boat-entry.ts", "broll.ts", "callback.ts", "caption-plan.ts", "analysis.ts", "claude-code.ts", "claude-preview.ts", "creative-edit.ts", "layout-check.ts", "editing-rules.ts", "graphic-logos.ts", "graphics.ts", "measure.ts", "media.ts", "overlay-timeline.ts", "photo-cli.ts", "silence-cut.ts", "sound-effects.ts", "sfx-library.json", "pictures.ts", "prepare-runtime.sh", "reference-download.ts", "reference-preview.ts", "reference-task.ts", "runtime.ts", "timeline.ts", "skills/animate.md", "skills/creative-edit.md", "skills/motion-kit.js", "skills/reel-editing.md"] as const;
 const ttlSeconds = vmSeconds;
 const defaultWorkerSize = CreateSandboxRequestTypeEnum.Large;
 const defaultWorkerSnapshot = "atelier-editor-v1-20261204072829";
@@ -167,9 +168,10 @@ export async function startBoatEditingJob(job: EditJob): Promise<string> {
   }
   const planner = boatPlanner();
   const needsClaude = planner === "claude-code" || Boolean(job.instructions.trim() || job.referenceVideoUrls.length || job.projectStyle || job.libraryStyle || job.imageUrls?.length || job.creativeProfile?.style || job.captionRevision);
-  const styleApiKey = needsClaude ? process.env.ANTHROPIC_API_KEY : undefined;
+  // All of the deployment's keys, starting at a random one; the worker moves to the next when one fails.
+  const styleApiKey = needsClaude ? workerKeys() : undefined;
   if (needsClaude && !styleApiKey) {
-    throw new Error("Set ANTHROPIC_API_KEY to plan edits with Claude on Boat.");
+    throw new Error("Set ANTHROPIC_API_KEY or ANTHROPIC_API_KEYS to plan edits with Claude on Boat.");
   }
   // On a dev machine (APP_BASE_URL on localhost), the sandbox reaches the app's own URLs (callback,
   // and media in demo memory mode) through a reverse SSH tunnel instead of a public HTTPS address.
@@ -225,16 +227,16 @@ export async function startBoatEditingJob(job: EditJob): Promise<string> {
 export async function runBoatFile(source: { path: string } | { url: string; referenceUrl?: string }, outputPath: string, preset: RenderPreset | "claude" = "baseline") {
   const output = resolve(outputPath);
   const planner = preset === "claude" && "url" in source && source.referenceUrl ? boatPlanner() : undefined;
-  const claudeKey = preset === "claude" ? process.env.ANTHROPIC_API_KEY : undefined;
+  const claudeKey = preset === "claude" ? workerKeys() : undefined;
   if (preset === "claude" && (!claudeKey || !("url" in source))) {
-    throw new Error("A Claude preview requires ANTHROPIC_API_KEY and an HTTPS input URL.");
+    throw new Error("A Claude preview requires ANTHROPIC_API_KEY (or ANTHROPIC_API_KEYS) and an HTTPS input URL.");
   }
   if ("path" in source) {
     if (!(await stat(source.path)).isFile()) throw new Error("The input must be a video file.");
   } else {
     requireRemoteUrl(source.url);
     if (source.referenceUrl) {
-      if (!claudeKey) throw new Error("A reference preview requires the Claude preset and ANTHROPIC_API_KEY.");
+      if (!claudeKey) throw new Error("A reference preview requires the Claude preset and ANTHROPIC_API_KEY (or ANTHROPIC_API_KEYS).");
       requireRemoteUrl(source.referenceUrl);
     }
   }

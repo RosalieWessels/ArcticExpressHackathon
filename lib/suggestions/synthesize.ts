@@ -6,6 +6,7 @@ import { bySeverity, canApply, capabilityNotes } from "@/lib/suggestions/engine"
 import type { VideoSignals } from "@/lib/suggestions/signals";
 import { changesPerMinute, longestStatic } from "@/lib/suggestions/signals";
 import { editorCapabilities, suggestionTargets, type Suggestion } from "@/types";
+import { anthropicClient } from "@/lib/anthropic/keys";
 
 /*
  * Claude's part of a review. The checks find and measure the problems; Claude turns them into specific advice
@@ -119,7 +120,7 @@ export async function synthesize(input: {
   signals: VideoSignals;
   contactSheet?: string;
 }) {
-  const client = new Anthropic();
+  const client = anthropicClient();
   const findings = input.findings.map(({ id, target, severity, at, end, title, detail, evidence, fix }) => ({
     id, target, severity, at, end, title, detail, evidence, fix,
   }));

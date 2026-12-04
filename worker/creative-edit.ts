@@ -7,6 +7,7 @@ import type { StyleFingerprint } from "../types";
 import type { Word } from "./analysis.ts";
 import type { BrollClip } from "./broll.ts";
 import type { FaceSample } from "./editing-rules.ts";
+import { keyProblemText, liveKey, retireKey } from "./api-keys.ts";
 import { describeFindings, layoutCheck } from "./layout-check.ts";
 import { soundEffects } from "./sound-effects.ts";
 import type { OverlayTimeline } from "./overlay-timeline.ts";
@@ -328,12 +329,14 @@ async function runClaude(input: CreativeInput, config: string, prompt: string, d
     "--max-turns", String(limits.turns), "--max-budget-usd", String(limits.budget),
   ];
   let summary = "";
-  await new Promise<void>((resolve, reject) => {
+  // Claude Code takes one key: the first working one of the job's keys, then the next if that one is refused.
+  const key = liveKey(input.key);
+  const session = new Promise<void>((resolve, reject) => {
     const child = spawn(join(runtimeHome, "claude/node_modules/.bin/claude"), args, {
       cwd: input.workspace,
       env: {
         HOME: process.env.HOME, PATH: process.env.PATH, LANG: process.env.LANG || "C.UTF-8", NODE_ENV: "production",
-        ANTHROPIC_API_KEY: input.key, CLAUDE_CONFIG_DIR: config, DISABLE_AUTOUPDATER: "1", IS_SANDBOX: "1",
+        ANTHROPIC_API_KEY: key, CLAUDE_CONFIG_DIR: config, DISABLE_AUTOUPDATER: "1", IS_SANDBOX: "1",
         BASH_DEFAULT_TIMEOUT_MS: "300000", BASH_MAX_TIMEOUT_MS: "600000",
       },
       stdio: ["ignore", "pipe", "pipe"],
@@ -373,6 +376,14 @@ async function runClaude(input: CreativeInput, config: string, prompt: string, d
       else reject(new Error(`Claude Code stopped (exit ${code ?? "killed"}). ${errors.split("\n").slice(-3).join(" ")}`.trim()));
     });
   });
+  try {
+    await session;
+  } catch (error) {
+    const text = `${error instanceof Error ? error.message : error} ${summary}`;
+    if (!keyProblemText(text) || !retireKey(input.key, key) || deadline - Date.now() < 3 * 60_000) throw error;
+    console.warn("Claude Code's API key was refused or exhausted; continuing with the next key.");
+    return runClaude(input, config, prompt, deadline, limits);
+  }
   if (summary) console.log(`Claude Code summary: ${summary.replace(/\s+/g, " ").slice(0, 1200)}`);
 }
 

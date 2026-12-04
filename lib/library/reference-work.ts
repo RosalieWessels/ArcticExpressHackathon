@@ -10,6 +10,7 @@ import { signedMediaUrl } from "@/lib/storage";
 import type { ReferenceWork, User, VideoAsset } from "@/types";
 import { overlayKinds, overlayPositions, overlaySizes } from "@/worker/overlay-timeline";
 import { referenceAnalysisVersion, type ReferenceEvent } from "@/worker/reference-task";
+import { workerKeys } from "@/lib/anthropic/keys";
 
 export const hostedReferences = () => dataMode() === "firebase";
 const second = z.number().min(0).max(86_400);
@@ -101,7 +102,7 @@ async function dispatch(asset: VideoAsset, work: ReferenceWork) {
     const sheet = { id: asset.id, objectKey: work.sheetKey, contentType: "image/jpeg" };
     const task = {
       attempt: work.attempt, callbackUrl: callbackUrl(asset.id), callbackToken: referenceToken(asset.id, work.attempt),
-      apiKey: process.env.ANTHROPIC_API_KEY,
+      apiKey: workerKeys(),
       ...(asset.ready
         ? { inputUrl: await signedMediaUrl(asset, "GET") }
         : { sourceLink: asset.sourceUrl, videoUploadUrl: await signedMediaUrl(asset, "PUT") }),
