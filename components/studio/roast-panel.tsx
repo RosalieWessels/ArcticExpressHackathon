@@ -136,7 +136,7 @@ export function RoastPanel({ jobId, version, editCost, roast, onRoast, onSeek, o
   return (
     <section aria-labelledby="roast-title">
       <div className="flex flex-col gap-3">
-        <div className="pr-9">
+        <div>
           <h2 id="roast-title" className="flex items-center gap-2 font-semibold">
             <Flame size={16} className="text-ochre" aria-hidden="true" />Roast version {version}
           </h2>
