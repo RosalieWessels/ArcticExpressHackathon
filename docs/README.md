@@ -24,6 +24,7 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 
 | Date | Doc | Area |
 | --- | --- | --- |
+| 2026-12-04 | [MCP offers only the tools Boat can run](2026-12-04-mcp-boat-mode.md) | MCP tools, create_reel prompt |
 | 2026-12-04 | [Use integer timeouts in the Boat editor](2026-12-04-boat-integer-timeouts.md) | Claude Code startup, HyperFrames render |
 | 2026-12-04 | [Import and analyze style references on Boat](2026-12-04-library-analysis.md) | Vercel reference dispatch, Firebase style evidence, Boat |
 | 2026-12-04 | [Use images and logos in Studio edits](2026-12-04-studio-image-overlays.md) | Studio Media, uploads, Boat overlays |
