@@ -33,7 +33,7 @@ Follow these steps in order, and keep going until the review passes. Use your ti
    - Fix anything that does not look like the reference: size, font, weight, color, position, density or motion.
    - Check every overlay against the face box in `faces.json` at that time.
    - Do at least two review rounds. Check motion by snapping 3–4 times through one entrance.
-7. **Run `bin/hf lint`.** It must report no errors. Leave the final `index.html` in this folder, then reply with a short summary of the style you matched.
+7. **Run `bin/check`, then `bin/hf lint`.** `bin/check` must report no overlapping or unreadable text and lint no errors; fix and re-run until they do. Leave the final `index.html` in this folder, then reply with a short summary of the style you matched.
 
 ## Composition contract (HyperFrames 0.10.8; breaking it fails the render)
 
@@ -60,6 +60,13 @@ Follow these steps in order, and keep going until the review passes. Use your ti
 - **Two-tier captions:** lead-in words small and white in one or two lines, then the key phrase on its own line much bigger and in the accent color (for example "THIS IS EXACTLY / HOW I'D SPEND" small, "THOSE 30 DAYS" big and yellow). Pick the key phrase per chunk: numbers, names, the claim. Copy the size ratio, colors, case and spacing from the reference.
 
 ## Hard rules
+
+- **Every word on screen must be readable.**
+  - One caption system only: if you write your own captions, delete the starter's. Hide each caption chunk before the next one shows; never two chunks at once.
+  - Text never sits on other text. Overlay text gets its own zone, clear of the captions and of other overlays.
+  - No text printed straight over a photo, card, screenshot or busy footage: put it beside the image, or on its own solid or strongly shaded backing.
+  - A new overlay in a zone replaces the one there (cut or exit first); don't stack a third layer on top. A decorative title behind cards must not peek out half-covered.
+  - `bin/check` enforces this; it must pass.
 
 - **Never overlap the face.** An overlay either sits completely clear of the face box at that moment (`faces.json`; the speaker moves, so check per beat), or covers the whole frame while the voice continues. No partial overlaps, ever. If it doesn't fit, shrink it or go full-screen.
 - **Platform safe area:** keep text and important graphics inside x 9%–86% of the width and y ≥ 13% of the height. Captions sit above the bottom 22%. A full-screen background may bleed.
