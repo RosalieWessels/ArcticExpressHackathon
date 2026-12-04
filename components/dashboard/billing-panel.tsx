@@ -25,6 +25,8 @@ export interface Billing {
   /** "creem" when the balance lives in the Creem customer-credits wallet. */
   balanceSource?: "creem" | "local";
   editCost: number;
+  /** True until a new account buys its first pack, when the paywall is on. */
+  needsPurchase?: boolean;
   packs: CreditPackView[];
   transactions: CreditTransaction[];
 }
@@ -55,7 +57,7 @@ export function BillingPanel({ billing, onRefresh }: { billing: Billing; onRefre
   const [confirmation, setConfirmation] = useState<Confirmation>();
   const reduceMotion = useReducedMotion();
 
-  // Creem returns the buyer to /dashboard?checkout=<requestId>. Poll until the payment is confirmed
+  // Creem returns the buyer to /account?checkout=<requestId> (or wherever the paywall shows this panel). Poll until the payment is confirmed
   // by the webhook or by the server reading the checkout back from Creem.
   useEffect(() => {
     const requestId = new URLSearchParams(window.location.search).get("checkout");
