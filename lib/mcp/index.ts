@@ -5,10 +5,10 @@ import { appUrl, editorMode } from "@/lib/config";
 import { createCheckout, getBilling, getCheckoutStatus } from "@/lib/creem";
 import { creditPacks, describePack } from "@/lib/creem/catalog";
 import { estimateCost, getCreditBalance, listCreditTransactions } from "@/lib/creem/credits";
-import { createStyleCheckout, listStyles, refreshStyleSplits } from "@/lib/creem/styles";
 import { AppError, errorMessage } from "@/lib/http";
 import { getJobStatus, getVideo, submitEdit } from "@/lib/jobs";
 import { researchTopic } from "@/lib/keenable";
+import { findBrandDeals, listBrandDeals, startProjectFromBrandIdea, updateBrandLead } from "@/lib/keenable/brands";
 import { analyzeCreator, startProjectFromGap } from "@/lib/keenable/gaps";
 import {
   createTrendWatch, deleteTrendWatch, findBreakingNews, getTrendItems, listTrendWatches, maxWatchesPerCreator, startProjectFromTrend,
@@ -16,22 +16,30 @@ import {
 import { listContentLibrary } from "@/lib/content";
 import { addClipsToProject, createCreatorProfile, createProject, getProject, listCreatorProfiles, requireProject } from "@/lib/projects";
 import { store } from "@/lib/projects/store";
-import { roastVideo } from "@/lib/roast";
+import { suggestionsFor } from "@/lib/suggestions";
 import {
-  addClipsInput, analyzeInput, checkoutInput, createGapAnalysisInput, createProjectInput, editInput, editPlan, id, libraryLinkInput, niche, referenceLinkInput, roastInput, saveStyleInput, topic,
+  addClipsInput, analyzeInput, brandLeadStatus, brandScanInput, checkoutInput, createGapAnalysisInput, createProjectInput, editInput, editPlan, id, libraryLinkInput, niche, referenceLinkInput, suggestionsInput, saveStyleInput, topic,
   trendInterval, trendSourceList, uploadInput,
 } from "@/lib/schemas";
 import { createUpload } from "@/lib/storage";
 import { addReferenceLink } from "@/lib/storage/links";
 import { addLibraryLink, listStyleLibrary } from "@/lib/library";
-import type { User } from "@/types";
+import type { BrandLead, User } from "@/types";
+
+function leadSummary(lead: BrandLead) {
+  return {
+    leadId: lead.id, brand: lead.name, category: lead.category, about: lead.about, website: lead.website, score: lead.score, status: lead.status,
+    channels: lead.channels, sponsorCount: lead.sponsorCount, trackRecord: lead.trackRecord, contact: lead.contact, fit: lead.fit,
+    sponsoredCreators: lead.sponsoredCreators,
+    evidence: lead.evidence.slice(0, 3).map((post) => ({ url: post.url, channel: post.channel, sponsored: post.author, signal: post.signal, text: post.caption })),
+    ideas: lead.ideas, pitch: lead.pitch, notes: lead.notes,
+  };
+}
 
 function failure(error: unknown) {
   const text = error instanceof AppError && error.status === 402 && error.message.startsWith("Insufficient")
     ? `${errorMessage(error)} Call list_credit_packs, then request_credits to get a Creem checkout link for the user to pay.`
-    : error instanceof AppError && error.status === 402 && error.message.startsWith("This style is locked")
-      ? `${errorMessage(error)} Call unlock_style with the styleId and give the user the checkout link.`
-      : errorMessage(error);
+    : errorMessage(error);
   return { isError: true, content: [{ type: "text" as const, text }] };
 }
 
@@ -70,13 +78,13 @@ ${projectId ? `Use project ${projectId}.` : "Start with create_project, or use a
 Work in this order and keep the user informed in one short line per step:
 1. get_project: see the footage and style references, with asset IDs and durations. If there is no footage, call get_upload_link and ask the user to add their videos there, then wait.
 2. list_style_library: the reels the creator saved to their account as their style. Use them as references alongside the project's own.
-3. analyze_media on the reference videos (project and style library) and the footage (one batch of up to 10 videos). Poll get_analysis until each is ready. Look at each contact sheet.
+3. Use saved referenceStyle observations from list_style_library where available. For footage or references that still need analysis, call analyze_media if supported, then poll get_analysis until ready and look at any contact sheets.
 4. Learn the style from the references: pacing (avgShotSeconds, cutsPerMinute), hook length, captions, text density, music energy, palette, and how the story is built. Save it with save_style_profile (pass the projectId) and tell the user the 3–4 signature moves you found.
 5. Plan the cut of the footage in that style as an EditPlan: strong hook in the first seconds, clips with exact in/out times inside each video's duration, captions and overlays, transitions, audio. Prefer the transcript's best lines.
 6. Check the cost with estimate_cost (kind "render") and the balance with get_credit_balance. Ask the user for a credit limit if they have not given one. Then render_edit_plan with that maxCredits.
 7. Poll get_job_status until completed, then get_preview_frames and review your own cut against the style. If the hook or pacing is off, fix the plan and render again with revisionOf. Finally give the user get_video's link.
 
-If a tool says credits are insufficient, call list_credit_packs, then request_credits, give the user the checkout link, and poll get_checkout_status before retrying. If a style is locked, use unlock_style the same way. Never invent asset IDs, times or results.`;
+If a tool says credits are insufficient, call list_credit_packs, then request_credits, give the user the checkout link, and poll get_checkout_status before retrying. Never invent asset IDs, times or results.`;
 
 export function createMcpServer(user: User) {
   const server = new McpServer({ name: "creator-studio", version: "0.1.0" });
@@ -133,14 +141,16 @@ export function createMcpServer(user: User) {
   }, tool((input) => addReferenceLink(user, input)));
   server.registerTool("list_style_library", {
     description: "List the creator's saved style references (asset IDs, readiness, durations, source links) and whether each "
-      + "is analyzed. The newest ready ones are added to every autonomous edit. Pass their IDs to analyze_media to learn the style.",
+      + "is analyzed. Autonomous edits use the saved style evidence and selected visual examples when the library is enabled.",
   }, tool(async () => {
     const assets = await listStyleLibrary(user);
     const analyses = await Promise.all(assets.map((asset) => store().getAnalysis(asset.id)));
     return assets.map((asset, index) => ({
       ...asset,
       durationSeconds: asset.durationSeconds ?? analyses[index]?.durationSeconds,
-      analysis: analyses[index]?.status ?? "not_analyzed",
+      analysis: asset.referenceStyle ? "ready"
+        : asset.referenceWork?.status === "working" ? "pending"
+        : asset.referenceWork?.status === "failed" ? "failed" : analyses[index]?.status ?? "not_analyzed",
     }));
   }));
   server.registerTool("save_style_reference", {
@@ -214,10 +224,34 @@ export function createMcpServer(user: User) {
       + "user can add footage; then pass the starterPrompt as instructions and the researchContext to edit_video.",
     inputSchema: z.object({ analysisId: id, ideaId: id }),
   }, tool(({ analysisId, ideaId }) => startProjectFromGap(user, analysisId, ideaId)));
+  server.registerTool("find_brand_deals", {
+    description: "Find brands that repeatedly pay for sponsorships in this creator's niche, using Keenable: paid Instagram posts (paid "
+      + "partnership label, #ad), sponsored YouTube videos and sponsored newsletter issues, plus sponsor-database track records. Only paid "
+      + "sponsorships count (no affiliate, ambassador or campus programmes). Each lead has the placements as proof, a public contact route "
+      + "(partnerships email or page, or agencies named in sources; never guessed), why it fits, two reel ideas and a pitch email. Leads are "
+      + "saved in the creator's lead list (merged by brand). Takes about a minute. Run find_content_gaps first for better similar creators.",
+    inputSchema: brandScanInput,
+  }, tool(async ({ handle, niche }) => {
+    const { scan, leads } = await findBrandDeals(user, handle, niche || undefined);
+    return { scanId: scan.id, niche: scan.niche, provider: scan.provider, stats: scan.stats, leads: leads.map(leadSummary) };
+  }));
+  server.registerTool("list_brand_leads", {
+    description: "The creator's saved brand leads, best first, with outreach status (new, contacted, replied, negotiating, won, passed).",
+    inputSchema: z.object({ status: brandLeadStatus.optional() }),
+  }, tool(async ({ status }) => (await listBrandDeals(user)).leads.filter((lead) => !status || lead.status === status).map(leadSummary)));
+  server.registerTool("update_brand_lead", {
+    description: "Set a brand lead's outreach status and notes, e.g. after the user sends the pitch (status \"contacted\").",
+    inputSchema: z.object({ leadId: id, status: brandLeadStatus.optional(), notes: z.string().max(2000).optional() }),
+  }, tool(async ({ leadId, status, notes }) => leadSummary(await updateBrandLead(user, leadId, { status, notes }))));
+  server.registerTool("start_project_from_brand_idea", {
+    description: "Create a project from one of a brand lead's reel ideas (ideaIndex 0 or 1), with the brand's sponsored posts as researchContext "
+      + "and a starterPrompt that builds the brand in with an ad label. Then get_upload_link, and edit_video with the starterPrompt.",
+    inputSchema: z.object({ leadId: id, ideaIndex: z.number().int().min(0).max(1) }),
+  }, tool(({ leadId, ideaIndex }) => startProjectFromBrandIdea(user, leadId, ideaIndex)));
   server.registerTool("estimate_cost", {
     description: "Credits for one job: \"autonomous\" (edit_video, our agent plans the cut), \"render\" (render_edit_plan, "
-      + "you planned it), \"analyze\" (analyze_media, one batch of up to 10 videos) or \"roast\" (roast_video).",
-    inputSchema: z.object({ kind: z.enum(["autonomous", "render", "analyze", "roast"]).optional() }),
+      + "you planned it), \"analyze\" (analyze_media, one batch of up to 10 videos) or \"suggestions\" (suggest_improvements).",
+    inputSchema: z.object({ kind: z.enum(["autonomous", "render", "analyze", "suggestions"]).optional() }),
   }, tool(({ kind }) => estimateCost(kind)));
   server.registerTool("analyze_media", {
     description: "Measure videos for style learning and planning: shots, pacing, transcript, loudness and a contact sheet. "
@@ -267,23 +301,6 @@ export function createMcpServer(user: User) {
     const { mode, credits, balanceSource } = await getBilling(user);
     return { mode, credits, balanceSource, transactions: await listCreditTransactions(user) };
   }));
-  server.registerTool("list_styles", {
-    description: "List the styles in the marketplace with price (minor currency units), author, author share and whether you may use them. "
-      + "A project can use a locked style, but edits need it unlocked first with unlock_style.",
-  }, tool(async () => {
-    await refreshStyleSplits();
-    return listStyles(user);
-  }));
-  server.registerTool("unlock_style", {
-    description: "Create a Creem checkout for a one-time style license. You cannot pay yourself: give the returned checkoutUrl to the user, "
-      + "ask them to complete payment, then call get_checkout_status with the requestId until the status is paid.",
-    inputSchema: z.object({ styleId: id }),
-  }, tool(async ({ styleId }) => {
-    const checkout = await createStyleCheckout(user, styleId, "agent");
-    return checkout.mode === "mock"
-      ? { ...checkout, note: "Demo mode: no payment provider is configured, so the style was unlocked immediately." }
-      : { ...checkout, status: "pending", next: "Ask the user to open checkoutUrl and pay, then call get_checkout_status with the requestId until the status is paid. Then start the edit again." };
-  }));
   server.registerTool("edit_video", {
     description: "Autonomous edit: our agent plans and renders the cut from your instructions, within the authorized credit limit. "
       + "If you planned the cut yourself, use render_edit_plan instead; it costs less.",
@@ -313,16 +330,17 @@ export function createMcpServer(user: User) {
       jpeg: await contactSheetImage({ contactSheet: demoContactSheet }),
     };
   }));
-  server.registerTool("roast_video", {
-    description: "Roast a video: a funny, honest review grounded in its measurements (hook, pacing, framing, loudness, length, "
-      + "opening line), with a timestamp, evidence and a fix for every line, a 1–10 score and one genuine compliment. "
-      + "heat is mild, medium or extra-crispy. It roasts the edit, never the person. Pass a completed job ID to roast that "
-      + "version, or a footage or reference asset ID. Analyzes the video first if needed (one analyze credit); a roast Claude "
-      + "writes costs 1 credit (source \"mock\": a free template roast). Read the lines to the user in the roast's voice; "
-      + "voiceover is the same roast as a script for text-to-speech. To fix it, ask the user, then call revise_video with "
-      + "revisionOf set to the job ID and instructions set to fixInstructions.",
-    inputSchema: roastInput,
-  }, tool((input) => roastVideo(user, input)));
+  server.registerTool("suggest_improvements", {
+    description: "Suggestions for a video: measured improvements for its hook, pacing, captions, sound, framing, ending "
+      + "and length, each with a timestamp, the evidence and target it rests on, a severity and a fix, plus a 1–10 score, "
+      + "measured strengths and coverage (areas it could not check, and why). Pass a completed job ID to review that version, "
+      + "or a footage or reference asset ID. Measurements come from the "
+      + "Boat worker or FFmpeg on the server (free); a write-up by Claude costs 1 credit (source \"rules\": free, straight from "
+      + "the checks). Each suggestion's fix has mode \"apply\" (a revision can make it) or \"manual\" (the creator does it, e.g. "
+      + "trim or re-export). Show the user the suggestions, ask which to apply, then call revise_video with revisionOf set to the "
+      + "job ID and instructions joining the chosen apply fixes (fixInstructions joins all of them).",
+    inputSchema: suggestionsInput,
+  }, tool((input) => suggestionsFor(user, input)));
   server.registerTool("get_job_status", { description: "Read an editing job's progress.", inputSchema: jobIdInput },
     tool(({ jobId }) => getJobStatus(user, jobId)));
   server.registerTool("get_video", { description: "Get a signed download URL for a completed video.", inputSchema: jobIdInput },

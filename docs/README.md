@@ -24,6 +24,7 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 
 | Date | Doc | Area |
 | --- | --- | --- |
+| 2026-12-04 | [Import and analyze style references on Boat](2026-12-04-library-analysis.md) | Vercel reference dispatch, Firebase style evidence, Boat |
 | 2026-12-04 | [Use images and logos in Studio edits](2026-12-04-studio-image-overlays.md) | Studio Media, uploads, Boat overlays |
 | 2026-12-04 | [Show B-roll where the edit uses it](2026-12-04-studio-broll-track.md) | Studio Media, timed cutaways, Boat planning |
 | 2026-12-04 | [Start Studio edits from the source timeline](2026-12-04-studio-timeline-edits.md) | Studio timeline, jobs, Boat multi-clip intake |
@@ -75,4 +76,14 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-04 | [Rename, duplicate and delete projects](2026-12-04-project-actions.md) | Projects API, Projects page, dashboard grid |
 | 2026-12-04 | [Studio laid out like Instagram Edits, in the Atelier theme](2026-12-04-edits-style-studio.md) | Studio |
 | 2026-12-04 | [Creem live payments: real customers can buy credit packs and styles](2026-12-04-creem-live-payments.md) | `lib/creem`, billing UI, starting credits |
+| 2026-12-04 | [Brand deals: brands that repeatedly pay for sponsorships in your niche](2026-12-04-brand-deals.md) | Keenable, brand leads, MCP, new page |
+| 2026-12-04 | [Browser uploads go to the current origin](2026-12-04-uploads-on-current-origin.md) | Uploads, memory storage |
+| 2026-12-04 | [Suggestions replace Roast mode: real measurements, pluggable checks, fixes you can apply](2026-12-04-suggestions.md) | `lib/suggestions`, suggestions route, MCP, studio Suggestions tool |
+| 2026-12-04 | [Studio tool bar: remove the Revise and Versions tools](2026-12-04-studio-toolbar-trim.md) | Studio |
+| 2026-12-04 | [Selling a style: sample reel, fixed share, payout before sales](2026-12-04-style-seller-flow.md) | Style marketplace, Creem, Creative profiles |
+| 2026-12-04 | [Remove the style marketplace for launch](2026-12-04-remove-style-marketplace.md) | `lib/creem`, projects, jobs, MCP, Account, Creative profiles |
+| 2026-12-04 | [Claude Code writes the whole edit, copying the reference style](2026-12-04-claude-code-creative-edit.md) | Boat worker, edit jobs |
+| 2026-12-04 | [Measured overlay timeline per reference, and photo cards by the head](2026-12-04-overlay-timeline-photo-cards.md) | Boat worker, library evidence, plan schema |
+| 2026-12-04 | [Cut dead air out of talking-head footage](2026-12-04-cut-dead-air.md) | Boat worker |
+| 2026-12-04 | [Claude Code creative edits by default, planner schema fallback, photo boards](2026-12-04-creative-default-photo-boards.md) | Boat planner, Claude Code creative edit, photo search |
 | 2026-12-04 | [An edit or revision now costs 10 credits](2026-12-04-edit-10-credits.md) | Credits, pricing texts |

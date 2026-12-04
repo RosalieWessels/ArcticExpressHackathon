@@ -7,8 +7,9 @@ import type { EditPlanner } from "./claude-code.ts";
 import { runClaudePreview } from "./claude-preview.ts";
 import { measureVideo } from "./measure.ts";
 import { downloadMedia, uploadMedia } from "./media.ts";
-import { maxEditSeconds, renderCaptionedEdit, runReferencePreview } from "./reference-preview.ts";
+import { jobSeconds, maxEditSeconds, renderCaptionedEdit, runReferencePreview } from "./reference-preview.ts";
 import { downloadTimeline } from "./timeline.ts";
+import { runReferenceTask } from "./reference-task.ts";
 
 async function runJob(jobPath: string) {
   const text = await readFile(jobPath, "utf8");
@@ -34,14 +35,17 @@ async function runJob(jobPath: string) {
     const input = await downloadTimeline(job.footageUrls, workspace, maxEditSeconds);
     const stages = {
       transcribing: [25, "Transcribing speech and tracking the face."],
-      editing: [50, planner === "claude-code" ? "Planning and reviewing the edit with Claude Code." : "Planning the edit with Claude."],
+      editing: [50, planner === "claude-code" ? "Claude Code is editing the video to match your references." : "Planning the edit with Claude."],
       rendering: [65, "Rendering captions with HyperFrames."],
     } as const;
     const { words, ...result } = await renderCaptionedEdit(input, output, (stage) => {
       const [percent, message] = stages[stage];
       return report(stage, percent, message);
     }, {
+      // Counted from this process's start: the timeline download above already used some of the VM's time.
+      deadline: Date.now() - process.uptime() * 1000 + jobSeconds * 1000,
       apiKey: styleApiKey, planner, instructions: job.instructions, referenceUrls: job.referenceVideoUrls, fingerprint: job.creativeProfile?.style,
+      projectStyle: job.projectStyle, libraryStyle: job.libraryStyle,
       revision: job.captionRevision, broll: job.brollUrls, images: job.imageUrls,
     }, previewUploadUrls && (async (preview, jpeg) => {
       await uploadMedia(previewUploadUrls[preview], jpeg, "PUT", "image/jpeg", 8000);
@@ -50,7 +54,7 @@ async function runJob(jobPath: string) {
       await report(status, percent, message, preview);
     }));
     await report("uploading", 90, "Uploading the rendered preview.");
-    // Measure while the upload runs, so the studio can roast this version. A failed measurement never fails the edit.
+    // Measure while the upload runs, so the studio can suggest improvements to this version. A failed measurement never fails the edit.
     const [analysis] = await Promise.all([
       measureVideo(output, words).catch((error: unknown) => {
         console.warn(`Could not measure the edit: ${error instanceof Error ? error.message : "unknown error"}`);
@@ -64,6 +68,8 @@ async function runJob(jobPath: string) {
     };
     await publishEvent(completed);
   } catch (error) {
+    // The Boat log is the only place the real cause shows up; signed URLs are redacted.
+    console.error(`Edit failed: ${(error instanceof Error ? error.stack ?? error.message : String(error)).replace(/https?:\/\/\S+/g, "[URL]").slice(0, 2000)}`);
     const message = error instanceof Error && /^(Could not analyze|The revision produced|Claude |Captioned edits|Timeline clips)/.test(error.message)
       ? error.message : "The Boat editor could not finish this edit.";
     await publishEvent({
@@ -77,6 +83,10 @@ async function runJob(jobPath: string) {
 
 async function main() {
   const [mode, input, output, option] = process.argv.slice(2);
+  if (mode === "reference-task" && input) {
+    await runReferenceTask(input);
+    return;
+  }
   const preset = option === "animate" ? "animate" : "baseline";
   if (mode === "claude-preview" && input && output) {
     const envelope = await readFile(input, "utf8");

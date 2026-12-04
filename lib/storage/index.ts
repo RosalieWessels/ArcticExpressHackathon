@@ -101,9 +101,8 @@ export async function confirmUploaded(asset: VideoAsset, ownerId: string): Promi
   if (asset.ready || asset.sourceUrl || dataMode() === "memory") return asset;
   const [exists] = await bucket().file(asset.objectKey).exists();
   if (!exists) return asset;
-  const ready = { ...asset, ready: true };
-  await store().saveAsset(ready, ownerId);
-  return ready;
+  return (await store().updateAsset(asset.id, (current) => current.ready ? undefined : { ...current, ready: true }))
+    ?? (await store().getAsset(asset.id)) ?? asset;
 }
 
 /** Removes an asset's bytes from storage. Missing objects are ignored. */

@@ -1,4 +1,5 @@
 import type { CaptionPlan } from "../worker/caption-plan";
+import type { OverlayTimeline } from "../worker/overlay-timeline";
 
 export interface User {
   id: string;
@@ -29,6 +30,8 @@ export interface VideoAsset {
   sourceUrl?: string;
   /** Set when importing from `sourceUrl` failed. */
   error?: string;
+  referenceWork?: ReferenceWork;
+  referenceStyle?: ReferenceStyle;
   createdAt?: string;
   /** Footage only: a main take or a B-roll cutaway. Unset means a main clip. */
   role?: FootageRole;
@@ -40,6 +43,38 @@ export interface VideoAsset {
 }
 
 export type FootageRole = "clip" | "broll";
+
+export interface ReferenceWork {
+  attempt: string;
+  sheetKey: string;
+  startedAt: string;
+  status: "working" | "failed";
+  executionId?: string;
+  error?: string;
+}
+
+export interface ReferenceStyle {
+  version: number;
+  durationSeconds: number;
+  cutsPerMinute: number;
+  shotStarts: number[];
+  frameTimes: number[];
+  captionStyle: string;
+  motion: string;
+  overlays: string;
+  framing: string;
+  sheetKey: string;
+  /** Every overlay measured frame by frame (worker/overlay-timeline.ts). Missing in version 1 analyses. */
+  overlayTimeline?: OverlayTimeline;
+  /** Describes the rows of the overlay example sheet, stored next to the style sheet. Set when the sheet was saved. */
+  overlayCaption?: string;
+}
+
+export interface ReferenceStyleEvidence {
+  notes: Omit<ReferenceStyle, "sheetKey" | "version" | "frameTimes" | "overlayCaption">[];
+  /** `overlayUrl` is the reference's overlay example sheet, described by `overlayCaption`. */
+  examples: { url: string; durationSeconds: number; frameTimes: number[]; overlayUrl?: string; overlayCaption?: string }[];
+}
 
 /** One uploaded clip in the creator's content library, with the projects it is used in. */
 export interface ContentLibraryItem {
@@ -57,10 +92,6 @@ export interface CreativeProfile {
   name: string;
   description: string;
   traits: string[];
-  /** Display name of the creator who owns the style. */
-  authorName?: string;
-  /** Present when the style is sold in the marketplace. */
-  listing?: StyleListing;
   /** Measured style, when the profile was learned from reference videos. */
   style?: StyleFingerprint;
 }
@@ -92,8 +123,11 @@ export interface MediaAnalysis {
   assetId: string;
   projectId: string;
   status: "pending" | "ready" | "failed";
-  /** "mock" when the numbers are made up by the demo worker. */
-  source: "mock" | "worker";
+  /**
+   * "mock" when the numbers are made up by the demo worker; "worker" when the Boat worker measured the edit;
+   * "server" when the app measured the file itself with FFmpeg (lib/suggestions/measure.ts).
+   */
+  source: "mock" | "worker" | "server";
   durationSeconds?: number;
   width?: number;
   height?: number;
@@ -104,53 +138,91 @@ export interface MediaAnalysis {
   /** Speech with timestamps, from Faster-Whisper. */
   transcript?: { start: number; end: number; text: string }[];
   loudnessLufs?: number;
+  /** Whether the file has an audio track. Undefined when it was not checked. */
+  hasAudio?: boolean;
+  /** Stretches quieter than the speech floor (FFmpeg silencedetect), in seconds. Undefined when not measured. */
+  silences?: { start: number; end: number }[];
   /** Object key or public path of a tiled image of keyframes. */
   contactSheet?: string;
   createdAt: string;
   updatedAt: string;
 }
 
-/** What a worker measured on a finished video: the numbers a roast or a style read needs, without the bookkeeping. */
+/** What a worker measured on a finished video: the numbers suggestions or a style read need, without the bookkeeping. */
 export type MeasuredVideo = Pick<MediaAnalysis,
   "durationSeconds" | "width" | "height" | "shots" | "avgShotSeconds" | "cutsPerMinute" | "transcript" | "loudnessLufs">;
 
-/** How hard a roast goes: a supportive coach, an honest friend, or a comedy roast. */
-export const roastHeats = ["mild", "medium", "extra-crispy"] as const;
-export type RoastHeat = typeof roastHeats[number];
-export const roastTargets = ["hook", "pacing", "captions", "audio", "framing", "story", "length"] as const;
+/** What a suggestion is about. */
+export const suggestionTargets = ["hook", "pacing", "captions", "audio", "framing", "story", "length", "visuals"] as const;
+export type SuggestionTarget = typeof suggestionTargets[number];
+export const suggestionSeverities = ["high", "medium", "low"] as const;
+export type SuggestionSeverity = typeof suggestionSeverities[number];
 
-/** One roast line, tied to a measurement and a moment in the video, with the fix. */
-export interface RoastLine {
-  /** Seconds into the video the line is about, or null when it is about the whole video. */
+/**
+ * What a revision can change in a finished version. The Boat renderer keeps the source's timeline, so it can
+ * restyle captions and add a hook title, motion, graphics, photos and B-roll, but it cannot trim, reorder,
+ * reframe or remix the audio. Suggestions that need those are manual.
+ */
+export const editorCapabilities = ["captions", "hook-title", "opening-motion", "punch-ins", "graphics", "photos", "broll"] as const;
+export type EditorCapability = typeof editorCapabilities[number];
+
+/** How to act on a suggestion. */
+export type SuggestionFix =
+  /** A revision can make this change: `instruction` goes to the editor as part of the revision brief. */
+  | { mode: "apply"; capability: EditorCapability; instruction: string }
+  /** The creator does this outside Atelier (trim, reshoot, re-export): `instruction` says exactly what to do. */
+  | { mode: "manual"; instruction: string };
+
+/** One measured problem with a video, where it happens, and how to fix it. */
+export interface Suggestion {
+  /** Stable within one review, e.g. "hook.first-change". */
+  id: string;
+  /** The check that found it, or "claude" for an idea Claude added from the transcript and frames. */
+  check: string;
+  target: SuggestionTarget;
+  severity: SuggestionSeverity;
+  /** Seconds into the video the suggestion is about, or null for the whole video. */
   at: number | null;
-  target: typeof roastTargets[number];
-  /** The measurement the line is based on, for example "first shot lasts 4.2 s". */
+  /** End of the moment, when it is a stretch. */
+  end: number | null;
+  title: string;
+  detail: string;
+  /** The measurement it rests on and the target, e.g. "First change at 3.4 s; target 2 s or sooner". */
   evidence: string;
-  line: string;
-  fix: string;
+  fix: SuggestionFix;
+}
+
+/** What a review measured and what it could not check, so its silence about an area is never mistaken for a pass. */
+export interface SuggestionCoverage {
+  measuredBy: MediaAnalysis["source"];
+  transcript: boolean;
+  editPlan: boolean;
+  /** Areas left unchecked, with the reason. */
+  skipped: { target: SuggestionTarget; reason: string }[];
 }
 
 /**
- * A funny, honest review of a video, grounded in its MediaAnalysis. It roasts the edit, never the
- * person. `fixInstructions` can be passed to a revision as its instructions, and `voiceover` is a
- * script to read aloud with text-to-speech.
+ * Suggestions for a video, built from its measurements. Every suggestion names its evidence, its moment
+ * and a fix; `fixInstructions` is every apply-able fix joined into one revision brief, and `voiceover` is the
+ * review as a script for text-to-speech. It reviews the edit, never the person.
  */
-export interface Roast {
+export interface SuggestionReport {
   assetId: string;
-  heat: RoastHeat;
-  /** "claude" when Claude wrote it; "mock" when it came from templates (no ANTHROPIC_API_KEY). */
-  source: "claude" | "mock";
+  /** "claude" when Claude ranked and wrote up the findings; "rules" when they come straight from the checks. */
+  source: "claude" | "rules";
   /** Where the measurements came from; "mock" means demo numbers. */
   analysisSource: MediaAnalysis["source"];
   headline: string;
-  /** 1 (start over) to 10 (post it now). */
+  /** 1 (start over) to 10 (post it now), from the findings' severities. */
   score: number;
-  roasts: RoastLine[];
-  /** One thing that genuinely works, so the creator knows what to keep. */
-  compliment: string;
+  /** Most important first. */
+  suggestions: Suggestion[];
+  /** Measured things that already work, so the creator knows what to keep. */
+  strengths: string[];
   fixInstructions: string;
   voiceover: string;
-  /** Credits this roast cost, not counting an analysis it had to start. */
+  coverage: SuggestionCoverage;
+  /** Credits these suggestions cost, not counting an analysis they had to start. */
   credits: number;
   createdAt: string;
 }
@@ -183,49 +255,6 @@ export interface EditPlan {
   look?: { preset: string };
 }
 
-/** Where a style author's share of each license sale is paid by a Creem split. */
-export interface StylePayout {
-  type: "store" | "email";
-  /** A Creem store ID (sto_…) or an email invite address. */
-  reference: string;
-}
-
-export interface StyleListing {
-  /** One-time license price in minor units (cents). */
-  price: number;
-  currency: string;
-  /** Percentage of each sale paid to the author by the Creem split (1–100). */
-  sharePercent: number;
-  payout: StylePayout | null;
-  creemProductId?: string;
-  splitId?: string;
-  /** False while the split waits for an email invite, or when no payout is configured. */
-  splitEnabled?: boolean;
-  publishedAt: string;
-}
-
-export interface StyleLicense {
-  id: string;
-  userId: string;
-  profileId: string;
-  /** Request ID of the Creem checkout that bought the license. */
-  checkoutRequestId: string;
-  orderId?: string;
-  /** License key issued by Creem's licenseKey product feature. */
-  licenseKey?: string;
-  amountPaid?: number;
-  currency?: string;
-  /** Estimated author share in minor units: amount paid minus tax and Creem's platform fee, minus the 2% split fee, times sharePercent. */
-  authorShare?: number;
-  createdAt: string;
-  /** Tax included in amountPaid, in minor units. */
-  taxAmount?: number;
-  /** Author share percentage at the time of sale. */
-  sharePercent?: number;
-  /** Set when the order was refunded; a revoked license no longer unlocks the style. */
-  revokedAt?: string;
-}
-
 export interface ResearchContext {
   topic: string;
   summary: string;
@@ -247,10 +276,13 @@ export interface EditJob {
   mediaUrls?: Record<string, string>;
   footageUrls: string[];
   referenceVideoUrls: string[];
+  projectStyle?: ReferenceStyleEvidence;
+  libraryStyle?: ReferenceStyleEvidence;
   /** The project's B-roll: signed download URLs and file names, which the plan uses to name a clip. */
   brollUrls?: { name: string; url: string }[];
   imageUrls?: { id: string; name: string; url: string }[];
-  captionRevision?: { plan: CaptionPlan } | { videoUrl: string };
+  /** The version being revised: its caption plan, or its video (and, for a creative edit, its composition). */
+  captionRevision?: { plan: CaptionPlan } | { videoUrl: string; composition?: string };
   instructions: string;
   script?: string;
   creativeProfile?: CreativeProfile;
@@ -281,8 +313,10 @@ export interface EditResult {
     /** B-roll clips sent with the edit, and cutaways rendered from them. */
     broll?: { sent: number; used: number; cutaways?: RenderedCutaway[] };
   };
-  /** The Boat worker's measurements of the finished edit. Saved as the version's analysis, so it can be roasted. */
+  /** The Boat worker's measurements of the finished edit. Saved as the version's analysis, so it can get suggestions. */
   analysis?: MeasuredVideo;
+  /** A creative edit's HyperFrames composition, written by Claude Code. A revision of it starts from this. */
+  composition?: string;
 }
 
 export const jobStatuses = [
@@ -323,14 +357,15 @@ export type CheckoutSource = "dashboard" | "agent";
 export interface CreditCheckout {
   requestId: string;
   userId: string;
-  /** What the checkout buys: a credit pack or a style license. */
+  /**
+   * What the checkout buys: a credit pack. "style" only appears on records from the removed style
+   * marketplace, which grant nothing.
+   */
   kind: "credits" | "style";
   /** Credit pack ID when kind is "credits". */
   packId?: string;
-  /** Creative profile ID when kind is "style". */
-  styleId?: string;
   productId: string;
-  /** Credits granted on payment; 0 for a style license. */
+  /** Credits granted on payment. */
   credits: number;
   source: CheckoutSource;
   status: "pending" | "paid" | "refunded";
@@ -340,7 +375,6 @@ export interface CreditCheckout {
   amountPaid?: number;
   currency?: string;
   taxAmount?: number;
-  licenseKey?: string;
   creditsRefunded?: number;
   createdAt: string;
   updatedAt: string;
@@ -519,4 +553,96 @@ export interface GapAnalysis {
   provider: "mock" | "keenable";
   /** When photos and reel thumbnails were last looked up (POST /api/gaps/:id/images). Missing ones are retried later. */
   imagesAddedAt?: string;
+}
+
+/** Where a brand lead stands in the creator's outreach. */
+export type BrandLeadStatus = "new" | "contacted" | "replied" | "negotiating" | "won" | "passed";
+
+/** How a placement shows it was paid: Instagram's "Paid partnership" label, or #ad / "sponsored by" / "brought to you by". */
+export type BrandSignal = "paid partnership" | "sponsored";
+
+/** Where a paid placement ran. */
+export type BrandChannel = "instagram" | "youtube" | "newsletter";
+
+/** A public paid placement: a creator's post, a YouTube video or a newsletter issue that the brand sponsored. */
+export interface BrandEvidence {
+  url: string;
+  channel: BrandChannel;
+  /** Instagram handle without "@", YouTube channel name, or newsletter name. */
+  author: string;
+  /** The text around the sponsorship. */
+  caption: string;
+  signal: BrandSignal;
+  /** Discount code in the placement, if any. */
+  code?: string;
+  publishedAt?: string;
+  /** Followers or subscribers, when the source shows them. */
+  audience?: number;
+  /** True when the author is one of the creator's similar creators from a content gaps analysis. */
+  peer?: boolean;
+}
+
+/** A reel idea that builds the brand into the creator's own content. */
+export interface BrandIdea {
+  title: string;
+  /** The first spoken sentence. */
+  hook: string;
+  /** How the brand appears in the video, in one sentence. */
+  integration: string;
+}
+
+/** A brand that repeatedly pays creators in the creator's niche, kept in their lead list. */
+export interface BrandLead {
+  id: string;
+  ownerId: string;
+  /** Normalized brand name; one lead per brand and owner. */
+  key: string;
+  name: string;
+  /** Instagram handle without "@", when known. */
+  instagram?: string;
+  website?: string;
+  /** Favicon or logo URL from the brand's site. */
+  logo?: string;
+  category?: string;
+  /** What the brand sells, in one or two sentences. */
+  about?: string;
+  /** Channels we saw it pay for in the niche. */
+  channels: BrandChannel[];
+  /** Distinct creators and newsletters in the niche we saw it pay. */
+  sponsorCount: number;
+  /** Only contact routes found in public sources: a partnerships email or page, or agencies named as running its creator campaigns. */
+  contact?: { email?: string; url?: string; agencies?: string[] };
+  /** Lines from sponsor databases, e.g. "Bluehost has sponsored 23 YouTube channels in 29 videos (sponsorradar.com)". */
+  trackRecord: string[];
+  /** Creators and newsletters we saw it sponsor. */
+  sponsoredCreators: string[];
+  evidence: BrandEvidence[];
+  sources: { title: string; url: string }[];
+  /** Why this brand fits this creator. */
+  fit: string;
+  /** 0 to 100, for ranking. */
+  score: number;
+  ideas: BrandIdea[];
+  pitch: { subject: string; body: string };
+  status: BrandLeadStatus;
+  notes?: string;
+  /** The creator handle it was found for. */
+  handle: string;
+  provider: "mock" | "keenable";
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** One run of the brand finder. */
+export interface BrandScan {
+  id: string;
+  ownerId: string;
+  handle: string;
+  /** The niche searched, in a few words. */
+  niche: string;
+  /** Leads found or refreshed by this scan, best first. */
+  leadIds: string[];
+  stats: { searches: number; sponsoredPosts: number; brands: number };
+  provider: "mock" | "keenable";
+  createdAt: string;
 }

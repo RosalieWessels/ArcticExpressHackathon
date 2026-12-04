@@ -170,7 +170,12 @@ function DropSection({ role, assets, uploads, meta, onFiles, onRetry, onMove, on
               <Thumb src={meta[asset.id]?.thumb} image={role === "image"} />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{asset.filename}</p>
-                <p className={cn("text-xs tabular-nums", asset.error ? "text-destructive" : "text-muted-foreground")}>{asset.error ?? (asset.ready ? clock(meta[asset.id]?.duration ?? asset.durationSeconds) || "Ready" : "Downloading…")}</p>
+                <p className={cn("text-xs tabular-nums", asset.error ? "text-destructive" : "text-muted-foreground")}>
+                  {asset.error ?? (asset.ready
+                    ? asset.referenceWork?.status === "working" ? "Analyzing style…"
+                      : asset.referenceStyle ? "Style analyzed" : clock(meta[asset.id]?.duration ?? asset.durationSeconds) || "Ready"
+                    : "Downloading…")}
+                </p>
               </div>
               {(role === "clip" || role === "broll") && (
                 <button

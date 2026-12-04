@@ -9,7 +9,6 @@ import {
   checkoutEntity, CreemApiError, creemMode, creemRequest, matchesCreemMode, productList, referenceId, refundEntity, type CreemCheckout,
 } from "./client";
 import { estimateCost, getCreditBalance, grantCredits, listCreditTransactions, revokeCredits } from "./credits";
-import { grantStyleLicense, revokeStyleLicense } from "./styles";
 
 const signatureToleranceSeconds = 5 * 60;
 const createdCheckout = z.object({ id: z.string(), checkout_url: z.url({ protocol: /^https$/ }) }).loose();
@@ -69,33 +68,32 @@ export async function getBilling(user: User) {
 
 function publicCheckout(checkout: CreditCheckout) {
   return {
-    requestId: checkout.requestId, kind: checkout.kind, packId: checkout.packId, styleId: checkout.styleId,
-    credits: checkout.credits, status: checkout.status, licenseKey: checkout.licenseKey,
+    requestId: checkout.requestId, kind: checkout.kind, packId: checkout.packId,
+    credits: checkout.credits, status: checkout.status,
     source: checkout.source, checkoutUrl: checkout.status === "pending" ? checkout.checkoutUrl : undefined,
     createdAt: checkout.createdAt,
   };
 }
 
 interface CheckoutRequest {
-  kind: CreditCheckout["kind"];
+  kind: "credits";
   productId: string;
   credits: number;
   packId?: string;
-  styleId?: string;
   source: CheckoutSource;
   discountCode?: string;
   metadata: Record<string, string | number>;
 }
 
 /**
- * Creates a Creem test checkout and a pending record keyed by our request ID. Used for credit packs
- * and style licenses; `fulfill` completes it once Creem reports the order as paid.
+ * Creates a Creem checkout for a credit pack and a pending record keyed by our request ID; `fulfill`
+ * completes it once Creem reports the order as paid.
  */
 export async function startCreemCheckout(user: User, request: CheckoutRequest) {
   const requestId = randomUUID();
   const now = new Date().toISOString();
   const record: CreditCheckout = {
-    requestId, userId: user.id, kind: request.kind, packId: request.packId, styleId: request.styleId,
+    requestId, userId: user.id, kind: request.kind, packId: request.packId,
     productId: request.productId, credits: request.credits, source: request.source, status: "pending",
     createdAt: now, updatedAt: now,
   };
@@ -137,13 +135,13 @@ export async function createCheckout(user: User, input: { packId: CreditPackId; 
 }
 
 /**
- * Completes a paid Creem checkout once: grants a pack's credits or a style license. Both the webhook
+ * Completes a paid Creem checkout once by granting the pack's credits. Both the webhook
  * and the API read-back call this, so whichever arrives first wins and the other is a no-op. If the
  * grant fails, the checkout returns to pending so a retry (webhook redelivery or the next poll) can
  * complete it; grants are idempotent per order.
  */
 async function fulfill(requestId: string, checkout: CreemCheckout) {
-  // The status flip runs in a transaction, so only one caller ever grants the credits or the license.
+  // The status flip runs in a transaction, so only one caller ever grants the credits.
   const paid = await store().updateCheckout(requestId, (record) => {
     if (record.status !== "pending") return undefined;
     if (checkout.request_id !== record.requestId || !matchesCreemMode(checkout.mode)) return undefined;
@@ -165,8 +163,8 @@ async function fulfill(requestId: string, checkout: CreemCheckout) {
   if (!paid) return false;
   try {
     if (paid.kind === "style") {
-      const { licenseKey } = await grantStyleLicense(paid, checkout);
-      await store().updateCheckout(requestId, (record) => ({ ...record, licenseKey }));
+      // A checkout started before the style marketplace was removed. There is nothing left to grant.
+      console.warn(`Style checkout ${requestId} (order ${paid.orderId}) was paid after the marketplace was removed; refund it in Creem.`);
     } else {
       await grantCredits(paid.userId, "purchase", paid.credits, `${findPack(paid.packId!).name} via Creem`, paid.orderId!);
     }
@@ -244,9 +242,9 @@ async function applyRefund(refund: z.infer<typeof refundEntity>) {
   if (!await checkouts.claimEvent(`refund:${refund.id}`)) return;
 
   if (found.kind === "style") {
-    const refunded = await checkouts.updateCheckout(found.requestId, (record) =>
+    // A license from the removed style marketplace: nothing to take back but the record.
+    await checkouts.updateCheckout(found.requestId, (record) =>
       record.status === "paid" ? { ...record, status: "refunded", updatedAt: new Date().toISOString() } : undefined);
-    if (refunded) await revokeStyleLicense(refunded);
     return;
   }
   let credits = 0;

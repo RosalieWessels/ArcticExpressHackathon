@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { creditPackIds } from "@/lib/creem/catalog";
-import { jobStatuses, roastHeats, trendIntervals, trendSources } from "@/types";
-import { captionColor, captionOptions, graphicLayerKinds, graphicLimits, graphicMotions, maxBrollClips, maxCutaways, maxPictures, maxPunches, maxStyleReferences, openingMotions } from "@/worker/caption-plan";
+import { jobStatuses, trendIntervals, trendSources } from "@/types";
+import { captionColor, captionOptions, graphicLayerKinds, graphicLimits, graphicMotions, maxBrollClips, maxCutaways, maxPictures, maxPunches, maxStyleReferences, openingMotions, pictureShadows } from "@/worker/caption-plan";
 
 export const id = z.string().trim().min(1).max(120);
 export const topic = z.string().trim().min(1).max(300);
@@ -18,6 +18,15 @@ export const instagramHandle = z.string().trim().min(1, "Enter an Instagram hand
   .transform((value) => value.replace(/^https?:\/\/(www\.)?instagram\.com\//i, "").replace(/^@/, "").split(/[/?#]/)[0].toLowerCase())
   .refine((value) => /^[a-z0-9._]{1,30}$/.test(value), "Enter a valid Instagram handle, like @chrispathway.");
 export const createGapAnalysisInput = z.object({ handle: instagramHandle });
+export const brandLeadStatus = z.enum(["new", "contacted", "replied", "negotiating", "won", "passed"]);
+export const brandScanInput = z.object({
+  handle: instagramHandle,
+  niche: z.string().trim().max(120).optional().describe("Optional niche in a few words, e.g. \"AI coding tutorials\"; refines the search"),
+});
+export const updateBrandLeadInput = z.object({
+  status: brandLeadStatus.optional(),
+  notes: z.string().max(2000).optional(),
+}).refine((value) => value.status !== undefined || value.notes !== undefined, "Send a status or notes.");
 export const updateTrendWatchInput = z.object({ status: z.enum(["active", "paused"]) });
 export const footageRole = z.enum(["clip", "broll"]);
 export const maxClipsPerImport = 20;
@@ -172,11 +181,9 @@ export const analyzeInput = z.object({
     .describe("Ready footage or reference assets from get_project, and saved style references from list_style_library"),
 });
 
-export const roastInput = z.object({
-  assetId: id.describe("The video to roast: a completed job ID (a version's video has its job's ID), or a footage, "
+export const suggestionsInput = z.object({
+  assetId: id.describe("The video to get suggestions for: a completed job ID (a version's video has its job's ID), or a footage, "
     + "reference or style library asset ID"),
-  heat: z.enum(roastHeats).default("medium")
-    .describe("mild: supportive coach. medium: honest friend. extra-crispy: comedy roast"),
 });
 
 const graphicWord = z.number().int().min(0).max(graphicLimits.word);
@@ -244,6 +251,10 @@ export const jobEventInput = z.object({
         cutaways: z.array(z.object({
           clip: z.string().min(1).max(200), startWord: graphicWord, endWord: graphicWord, from: z.number().min(0).max(3600),
         })).max(maxCutaways).optional(),
+        pictureStyle: z.object({
+          border: z.number().min(0).max(40), borderColor: z.string().regex(captionColor), radius: z.number().min(0).max(120),
+          shadow: z.enum(pictureShadows), tilt: z.number().min(0).max(15),
+        }).optional(),
       }),
       referencesAnalyzed: z.number().int().min(0).max(maxStyleReferences),
       referencesRequested: z.number().int().min(0).max(maxStyleReferences),
@@ -259,6 +270,8 @@ export const jobEventInput = z.object({
     }).refine(({ referencesAnalyzed, referencesRequested }) => referencesAnalyzed <= referencesRequested).optional(),
     // Checked on its own with measuredVideoInput, so a bad measurement is dropped instead of rejecting the completed edit.
     analysis: z.unknown().optional(),
+    // A creative edit's composition (worker/creative-edit.ts), kept so a revision can start from it. Bounded to fit a Firestore document.
+    composition: z.string().max(600_000).optional(),
   }).optional(),
 });
 const measuredSeconds = z.number().min(0).max(3600);
@@ -282,9 +295,12 @@ export const checkoutInput = z.object({
 });
 const optionalText = (schema: z.ZodType<string>) =>
   z.preprocess((value) => typeof value === "string" && !value.trim() ? undefined : value, schema.optional());
+/** Atelier sets the author share (70%), so a seller only picks the price, a sample reel and where to be paid. */
 export const publishStyleInput = z.object({
   price: z.number().int().min(100).max(100000),
-  sharePercent: z.number().int().min(1).max(100),
+  sampleAssetId: z.string({ error: "Pick a sample reel from your own videos." }).trim().min(1, "Pick a sample reel from your own videos.").max(120),
   payoutStoreId: optionalText(z.string().trim().regex(/^sto_[A-Za-z0-9]+$/, "Creem store IDs look like sto_…")),
   payoutEmail: optionalText(z.email("Enter a valid payout email.")),
-}).refine((input) => !(input.payoutStoreId && input.payoutEmail), { message: "Choose a payout store ID or an email, not both." });
+})
+  .refine((input) => !(input.payoutStoreId && input.payoutEmail), { message: "Choose a payout store ID or an email, not both." })
+  .refine((input) => input.payoutStoreId || input.payoutEmail, { message: "Add a payout email so Creem can pay your share." });
