@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { creditPackIds } from "@/lib/creem/catalog";
-import { jobStatuses, roastHeats, trendIntervals, trendSources } from "@/types";
+import { jobStatuses, trendIntervals, trendSources } from "@/types";
 import { captionColor, captionOptions, graphicLayerKinds, graphicLimits, graphicMotions, maxBrollClips, maxCutaways, maxPictures, maxPunches, maxStyleReferences, openingMotions } from "@/worker/caption-plan";
 
 export const id = z.string().trim().min(1).max(120);
@@ -172,11 +172,9 @@ export const analyzeInput = z.object({
     .describe("Ready footage or reference assets from get_project, and saved style references from list_style_library"),
 });
 
-export const roastInput = z.object({
-  assetId: id.describe("The video to roast: a completed job ID (a version's video has its job's ID), or a footage, "
+export const suggestionsInput = z.object({
+  assetId: id.describe("The video to get suggestions for: a completed job ID (a version's video has its job's ID), or a footage, "
     + "reference or style library asset ID"),
-  heat: z.enum(roastHeats).default("medium")
-    .describe("mild: supportive coach. medium: honest friend. extra-crispy: comedy roast"),
 });
 
 const graphicWord = z.number().int().min(0).max(graphicLimits.word);

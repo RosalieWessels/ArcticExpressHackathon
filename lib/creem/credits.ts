@@ -1,7 +1,7 @@
 import { AppError } from "@/lib/http";
 import { store } from "@/lib/projects/store";
 import type { CreditTransactionKind, ProductionBudget, User } from "@/types";
-import { analyzeCredits, editCredits, jobCosts, renderCredits, roastCredits } from "./catalog";
+import { analyzeCredits, editCredits, jobCosts, renderCredits, suggestionsCredits } from "./catalog";
 import { walletBalance, walletCredit, walletDebit, walletEnabled, walletReverse } from "./wallet";
 
 /*
@@ -10,9 +10,9 @@ import { walletBalance, walletCredit, walletDebit, walletEnabled, walletReverse 
  * Without a key, the store's transactional balance and ledger are the source of truth.
  */
 
-/** Credits for one job: an autonomous edit by default, a plan render, an analysis batch, or a roast. */
-export function estimateCost(kind: "autonomous" | "render" | "analyze" | "roast" = "autonomous") {
-  const credits = kind === "render" ? renderCredits : kind === "analyze" ? analyzeCredits : kind === "roast" ? roastCredits : editCredits;
+/** Credits for one job: an autonomous edit by default, a plan render, an analysis batch, or suggestions. */
+export function estimateCost(kind: "autonomous" | "render" | "analyze" | "suggestions" = "autonomous") {
+  const credits = kind === "render" ? renderCredits : kind === "analyze" ? analyzeCredits : kind === "suggestions" ? suggestionsCredits : editCredits;
   return { credits, costs: jobCosts };
 }
 

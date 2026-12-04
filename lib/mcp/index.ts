@@ -16,9 +16,9 @@ import {
 import { listContentLibrary } from "@/lib/content";
 import { addClipsToProject, createCreatorProfile, createProject, getProject, listCreatorProfiles, requireProject } from "@/lib/projects";
 import { store } from "@/lib/projects/store";
-import { roastVideo } from "@/lib/roast";
+import { suggestionsFor } from "@/lib/suggestions";
 import {
-  addClipsInput, analyzeInput, checkoutInput, createGapAnalysisInput, createProjectInput, editInput, editPlan, id, libraryLinkInput, niche, referenceLinkInput, roastInput, saveStyleInput, topic,
+  addClipsInput, analyzeInput, checkoutInput, createGapAnalysisInput, createProjectInput, editInput, editPlan, id, libraryLinkInput, niche, referenceLinkInput, suggestionsInput, saveStyleInput, topic,
   trendInterval, trendSourceList, uploadInput,
 } from "@/lib/schemas";
 import { createUpload } from "@/lib/storage";
@@ -216,8 +216,8 @@ export function createMcpServer(user: User) {
   }, tool(({ analysisId, ideaId }) => startProjectFromGap(user, analysisId, ideaId)));
   server.registerTool("estimate_cost", {
     description: "Credits for one job: \"autonomous\" (edit_video, our agent plans the cut), \"render\" (render_edit_plan, "
-      + "you planned it), \"analyze\" (analyze_media, one batch of up to 10 videos) or \"roast\" (roast_video).",
-    inputSchema: z.object({ kind: z.enum(["autonomous", "render", "analyze", "roast"]).optional() }),
+      + "you planned it), \"analyze\" (analyze_media, one batch of up to 10 videos) or \"suggestions\" (suggest_improvements).",
+    inputSchema: z.object({ kind: z.enum(["autonomous", "render", "analyze", "suggestions"]).optional() }),
   }, tool(({ kind }) => estimateCost(kind)));
   server.registerTool("analyze_media", {
     description: "Measure videos for style learning and planning: shots, pacing, transcript, loudness and a contact sheet. "
@@ -313,16 +313,17 @@ export function createMcpServer(user: User) {
       jpeg: await contactSheetImage({ contactSheet: demoContactSheet }),
     };
   }));
-  server.registerTool("roast_video", {
-    description: "Roast a video: a funny, honest review grounded in its measurements (hook, pacing, framing, loudness, length, "
-      + "opening line), with a timestamp, evidence and a fix for every line, a 1–10 score and one genuine compliment. "
-      + "heat is mild, medium or extra-crispy. It roasts the edit, never the person. Pass a completed job ID to roast that "
-      + "version, or a footage or reference asset ID. Analyzes the video first if needed (one analyze credit); a roast Claude "
-      + "writes costs 1 credit (source \"mock\": a free template roast). Read the lines to the user in the roast's voice; "
-      + "voiceover is the same roast as a script for text-to-speech. To fix it, ask the user, then call revise_video with "
-      + "revisionOf set to the job ID and instructions set to fixInstructions.",
-    inputSchema: roastInput,
-  }, tool((input) => roastVideo(user, input)));
+  server.registerTool("suggest_improvements", {
+    description: "Suggestions for a video: measured improvements for its hook, pacing, captions, sound, framing, ending "
+      + "and length, each with a timestamp, the evidence and target it rests on, a severity and a fix, plus a 1–10 score, "
+      + "measured strengths and coverage (areas it could not check, and why). Pass a completed job ID to review that version, "
+      + "or a footage or reference asset ID. Measurements come from the "
+      + "Boat worker or FFmpeg on the server (free); a write-up by Claude costs 1 credit (source \"rules\": free, straight from "
+      + "the checks). Each suggestion's fix has mode \"apply\" (a revision can make it) or \"manual\" (the creator does it, e.g. "
+      + "trim or re-export). Show the user the suggestions, ask which to apply, then call revise_video with revisionOf set to the "
+      + "job ID and instructions joining the chosen apply fixes (fixInstructions joins all of them).",
+    inputSchema: suggestionsInput,
+  }, tool((input) => suggestionsFor(user, input)));
   server.registerTool("get_job_status", { description: "Read an editing job's progress.", inputSchema: jobIdInput },
     tool(({ jobId }) => getJobStatus(user, jobId)));
   server.registerTool("get_video", { description: "Get a signed download URL for a completed video.", inputSchema: jobIdInput },

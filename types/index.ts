@@ -92,8 +92,11 @@ export interface MediaAnalysis {
   assetId: string;
   projectId: string;
   status: "pending" | "ready" | "failed";
-  /** "mock" when the numbers are made up by the demo worker. */
-  source: "mock" | "worker";
+  /**
+   * "mock" when the numbers are made up by the demo worker; "worker" when the Boat worker measured the edit;
+   * "server" when the app measured the file itself with FFmpeg (lib/suggestions/measure.ts).
+   */
+  source: "mock" | "worker" | "server";
   durationSeconds?: number;
   width?: number;
   height?: number;
@@ -104,53 +107,91 @@ export interface MediaAnalysis {
   /** Speech with timestamps, from Faster-Whisper. */
   transcript?: { start: number; end: number; text: string }[];
   loudnessLufs?: number;
+  /** Whether the file has an audio track. Undefined when it was not checked. */
+  hasAudio?: boolean;
+  /** Stretches quieter than the speech floor (FFmpeg silencedetect), in seconds. Undefined when not measured. */
+  silences?: { start: number; end: number }[];
   /** Object key or public path of a tiled image of keyframes. */
   contactSheet?: string;
   createdAt: string;
   updatedAt: string;
 }
 
-/** What a worker measured on a finished video: the numbers a roast or a style read needs, without the bookkeeping. */
+/** What a worker measured on a finished video: the numbers suggestions or a style read need, without the bookkeeping. */
 export type MeasuredVideo = Pick<MediaAnalysis,
   "durationSeconds" | "width" | "height" | "shots" | "avgShotSeconds" | "cutsPerMinute" | "transcript" | "loudnessLufs">;
 
-/** How hard a roast goes: a supportive coach, an honest friend, or a comedy roast. */
-export const roastHeats = ["mild", "medium", "extra-crispy"] as const;
-export type RoastHeat = typeof roastHeats[number];
-export const roastTargets = ["hook", "pacing", "captions", "audio", "framing", "story", "length"] as const;
+/** What a suggestion is about. */
+export const suggestionTargets = ["hook", "pacing", "captions", "audio", "framing", "story", "length", "visuals"] as const;
+export type SuggestionTarget = typeof suggestionTargets[number];
+export const suggestionSeverities = ["high", "medium", "low"] as const;
+export type SuggestionSeverity = typeof suggestionSeverities[number];
 
-/** One roast line, tied to a measurement and a moment in the video, with the fix. */
-export interface RoastLine {
-  /** Seconds into the video the line is about, or null when it is about the whole video. */
+/**
+ * What a revision can change in a finished version. The Boat renderer keeps the source's timeline, so it can
+ * restyle captions and add a hook title, motion, graphics, photos and B-roll, but it cannot trim, reorder,
+ * reframe or remix the audio. Suggestions that need those are manual.
+ */
+export const editorCapabilities = ["captions", "hook-title", "opening-motion", "punch-ins", "graphics", "photos", "broll"] as const;
+export type EditorCapability = typeof editorCapabilities[number];
+
+/** How to act on a suggestion. */
+export type SuggestionFix =
+  /** A revision can make this change: `instruction` goes to the editor as part of the revision brief. */
+  | { mode: "apply"; capability: EditorCapability; instruction: string }
+  /** The creator does this outside Atelier (trim, reshoot, re-export): `instruction` says exactly what to do. */
+  | { mode: "manual"; instruction: string };
+
+/** One measured problem with a video, where it happens, and how to fix it. */
+export interface Suggestion {
+  /** Stable within one review, e.g. "hook.first-change". */
+  id: string;
+  /** The check that found it, or "claude" for an idea Claude added from the transcript and frames. */
+  check: string;
+  target: SuggestionTarget;
+  severity: SuggestionSeverity;
+  /** Seconds into the video the suggestion is about, or null for the whole video. */
   at: number | null;
-  target: typeof roastTargets[number];
-  /** The measurement the line is based on, for example "first shot lasts 4.2 s". */
+  /** End of the moment, when it is a stretch. */
+  end: number | null;
+  title: string;
+  detail: string;
+  /** The measurement it rests on and the target, e.g. "First change at 3.4 s; target 2 s or sooner". */
   evidence: string;
-  line: string;
-  fix: string;
+  fix: SuggestionFix;
+}
+
+/** What a review measured and what it could not check, so its silence about an area is never mistaken for a pass. */
+export interface SuggestionCoverage {
+  measuredBy: MediaAnalysis["source"];
+  transcript: boolean;
+  editPlan: boolean;
+  /** Areas left unchecked, with the reason. */
+  skipped: { target: SuggestionTarget; reason: string }[];
 }
 
 /**
- * A funny, honest review of a video, grounded in its MediaAnalysis. It roasts the edit, never the
- * person. `fixInstructions` can be passed to a revision as its instructions, and `voiceover` is a
- * script to read aloud with text-to-speech.
+ * Suggestions for a video, built from its measurements. Every suggestion names its evidence, its moment
+ * and a fix; `fixInstructions` is every apply-able fix joined into one revision brief, and `voiceover` is the
+ * review as a script for text-to-speech. It reviews the edit, never the person.
  */
-export interface Roast {
+export interface SuggestionReport {
   assetId: string;
-  heat: RoastHeat;
-  /** "claude" when Claude wrote it; "mock" when it came from templates (no ANTHROPIC_API_KEY). */
-  source: "claude" | "mock";
+  /** "claude" when Claude ranked and wrote up the findings; "rules" when they come straight from the checks. */
+  source: "claude" | "rules";
   /** Where the measurements came from; "mock" means demo numbers. */
   analysisSource: MediaAnalysis["source"];
   headline: string;
-  /** 1 (start over) to 10 (post it now). */
+  /** 1 (start over) to 10 (post it now), from the findings' severities. */
   score: number;
-  roasts: RoastLine[];
-  /** One thing that genuinely works, so the creator knows what to keep. */
-  compliment: string;
+  /** Most important first. */
+  suggestions: Suggestion[];
+  /** Measured things that already work, so the creator knows what to keep. */
+  strengths: string[];
   fixInstructions: string;
   voiceover: string;
-  /** Credits this roast cost, not counting an analysis it had to start. */
+  coverage: SuggestionCoverage;
+  /** Credits these suggestions cost, not counting an analysis they had to start. */
   credits: number;
   createdAt: string;
 }
@@ -281,7 +322,7 @@ export interface EditResult {
     /** B-roll clips sent with the edit, and cutaways rendered from them. */
     broll?: { sent: number; used: number; cutaways?: RenderedCutaway[] };
   };
-  /** The Boat worker's measurements of the finished edit. Saved as the version's analysis, so it can be roasted. */
+  /** The Boat worker's measurements of the finished edit. Saved as the version's analysis, so it can get suggestions. */
   analysis?: MeasuredVideo;
 }
 
