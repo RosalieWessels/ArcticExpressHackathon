@@ -19,12 +19,13 @@ export function message(error: unknown) {
   return error instanceof Error ? error.message : "The request failed.";
 }
 
+/**
+ * Links to the app's own media route (memory storage) are signed with APP_BASE_URL, which may be a public
+ * tunnel for Boat. The browser always talks to the app it's on, so it uses the path on the current origin;
+ * that also keeps uploads working when the tunnel is down. Storage URLs on other paths (Firebase) are untouched.
+ */
 export function mediaUrl(signedUrl: string) {
-  const url = new URL(signedUrl);
-  const loopback = ["localhost", "127.0.0.1", "[::1]"];
-  if (url.pathname.startsWith("/api/uploads/") && loopback.includes(url.hostname) &&
-      loopback.includes(window.location.hostname) && url.port === window.location.port) {
-    return url.pathname + url.search;
-  }
+  const url = new URL(signedUrl, window.location.origin);
+  if (url.pathname.startsWith("/api/uploads/")) return url.pathname + url.search;
   return signedUrl;
 }
