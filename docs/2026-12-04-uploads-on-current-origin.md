@@ -4,7 +4,7 @@
 - **Author:** Christian
 - **Written with:** Claude Code
 - **Branch / PR:** `christian/brand-deals`
-- **Area:** `components/api.ts` (`mediaUrl`), used by the studio, the style library, the content library and the player.
+- **Area:** `components/api.ts` (`mediaUrl`), used by the studio, the style library, the content library and the player; `lib/jobs/index.ts` (dispatch log line).
 
 ## Summary
 
@@ -18,11 +18,14 @@ While testing Boat edits locally, the localhost.run tunnel returned 502 and clip
 
 - `components/api.ts`: `mediaUrl` returns `pathname + search` for any URL whose path starts with `/api/uploads/`, whatever its host. Other URLs (Firebase Storage signed URLs) are returned unchanged.
 
+- `lib/jobs/index.ts`: when dispatching an edit to Boat fails, the server log now includes the error's message, not only its name. A local "Could not dispatch the editing job" used to log just `Error`.
+- **Local Boat setup that works:** `APP_BASE_URL=http://localhost:3000`. The app then opens Boat's reverse SSH tunnel per job (see the Boat pictures and tunnel doc). A dead public tunnel in `APP_BASE_URL` makes every edit fail at 10%.
+
 ## How to run and test
 
 - `npm run typecheck` passes.
 - With `APP_BASE_URL=https://<tunnel>` (returning 502), `POST /api/uploads` returned a tunnel URL, and a `PUT` to the same path on `http://localhost:3000` returned 204.
-- Not tested: a full Boat edit, which also needs the tunnel to be up so the VM can download media and call back.
+- A full Boat edit on a dev machine with `APP_BASE_URL=http://localhost:3000` (memory storage, `EDITOR_MODE=boat`, `BOAT_EDIT_PLANNER=claude-code`): upload, dispatch through Boat's SSH tunnel, Claude Code planning, then completed in about a minute.
 
 ## Setup outside the repo
 

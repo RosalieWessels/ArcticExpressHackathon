@@ -194,7 +194,7 @@ export async function submitEdit(
     try {
       executionId = await startEditingJob(job);
     } catch (error) {
-      console.error("Worker dispatch failed", jobId, error instanceof Error ? error.name : "Unknown error");
+      console.error("Worker dispatch failed", jobId, error instanceof Error ? `${error.name}: ${error.message}` : "Unknown error");
       await applyJobEvent(jobId, `Bearer ${callbackToken}`, { jobId, status: "failed", progress: 0, message: "Worker dispatch failed." });
       throw new AppError(503, "Could not dispatch the editing job.");
     }
