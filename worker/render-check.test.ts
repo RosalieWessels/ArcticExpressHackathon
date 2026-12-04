@@ -55,6 +55,18 @@ test("readability treats a face overlap and a held text collision as blocking", 
   assert.equal(result.faceCheckComplete, true);
 });
 
+test("a page-wide script error blocks a creative render without an element selector", async () => {
+  const report = {
+    layout: { findings: [] },
+    runtime: { findings: [{ code: "page_error", severity: "error", message: "Timeline initialization failed" }] },
+  };
+  const result = await layoutCheck(process.cwd(), {
+    file: process.execPath, args: ["-e", `console.log(${JSON.stringify(JSON.stringify(report))})`, "--"], env: {},
+  }, 3);
+  assert.equal(result.scriptFails, true);
+  assert.equal(result.blocking[0]?.message, "Timeline initialization failed");
+});
+
 test("the planned edit leaves footage visible when a caption or photo has no safe position", () => {
   const words = [{ text: "Hello", start: 0.5, end: 1 }];
   const style = { ...groundTruthStyle, punches: [], openingMotion: "none" as const };

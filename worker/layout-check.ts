@@ -63,11 +63,13 @@ export async function layoutCheck(workspace: string, command: LayoutCommand, dur
   for (const section of ["lint", "runtime", "layout", "contrast"] as const) {
     const part = report[section];
     for (const raw of part?.findings ?? []) {
-      if (!raw.code || !raw.selector) continue;
+      if (!raw.code) continue;
+      const scriptFailure = scriptCodes.has(raw.code);
+      if (!raw.selector && !scriptFailure) continue;
       // From lint and the runtime pass, only a failing script or a missing file matters here.
-      if ((section === "lint" || section === "runtime") && !scriptCodes.has(raw.code) && !(section === "runtime" && missingCodes.has(raw.code) && !/favicon/i.test(raw.message ?? ""))) continue;
+      if ((section === "lint" || section === "runtime") && !scriptFailure && !(section === "runtime" && missingCodes.has(raw.code) && !/favicon/i.test(raw.message ?? ""))) continue;
       findings.push({
-        code: raw.code, severity: raw.severity ?? "info", selector: raw.selector, other: raw.containerSelector,
+        code: raw.code, severity: raw.severity ?? "info", selector: raw.selector ?? "composition", other: raw.containerSelector,
         text: raw.text?.slice(0, 60), message: (raw.message ?? "").slice(0, 200),
         times: (raw.times ?? (raw.time === undefined ? [] : [raw.time])).map((time) => Math.round(time * 100) / 100),
         heldMs: raw.heldMs,
