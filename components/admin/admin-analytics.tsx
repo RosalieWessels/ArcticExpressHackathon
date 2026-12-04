@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CircleAlert, CircleCheck, LoaderCircle, RefreshCw } from "lucide-react";
+import { CircleAlert, CircleCheck, Info, LoaderCircle, RefreshCw, TriangleAlert } from "lucide-react";
 import { api, message } from "@/components/api";
 import { Meander } from "@/components/brand/ornaments";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { AdminAnalytics, AnalyticsRange, MoneyByCurrency } from "@/lib/admin/analytics";
+import type { CreemRevenue } from "@/lib/creem/revenue";
 
 const ranges: { id: AnalyticsRange; label: string }[] = [
   { id: "7d", label: "7 days" },
@@ -37,10 +38,15 @@ export function AdminAnalyticsView() {
   const [data, setData] = useState<AdminAnalytics>();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [creem, setCreem] = useState<CreemRevenue | "loading">("loading");
 
   const load = useCallback(async (next: AnalyticsRange) => {
     setLoading(true);
     setError("");
+    // Creem is read on its own, so a slow or unreachable Creem never holds up the rest of the page.
+    setCreem("loading");
+    api<CreemRevenue>(`/api/admin/creem-revenue?range=${next}`).then(setCreem).catch((failure) =>
+      setCreem({ available: false, reason: message(failure), gross: {}, tax: {}, refunded: {}, net: {}, payments: 0, refunds: 0, truncated: false, fetchedAt: "" }));
     try {
       setData(await api<AdminAnalytics>(`/api/admin/analytics?range=${next}`));
     } catch (failure) {
@@ -87,12 +93,12 @@ export function AdminAnalyticsView() {
 
       {error && <p role="alert" className="error">{error}</p>}
       {!data && loading && <p className="muted">Loading analytics…</p>}
-      {data && <Report data={data} />}
+      {data && <Report data={data} creem={creem} />}
     </div>
   );
 }
 
-function Report({ data }: { data: AdminAnalytics }) {
+function Report({ data, creem }: { data: AdminAnalytics; creem: CreemRevenue | "loading" }) {
   const { videos, revenue, users, credits, primaryCurrency } = data;
   const net: MoneyByCurrency = {};
   for (const [currency, gross] of Object.entries(revenue.gross)) net[currency] = gross - (revenue.refunded[currency] ?? 0);
@@ -150,7 +156,7 @@ function Report({ data }: { data: AdminAnalytics }) {
             { label: "Joined", value: data.funnel.joined },
             { label: "Started an edit", value: data.funnel.startedEdit },
             { label: "Got a finished video", value: data.funnel.completedEdit },
-            { label: "Bought credits or a style", value: data.funnel.purchased },
+            { label: "Bought a credit pack", value: data.funnel.purchased },
           ]} />
         </section>
         <section className="panel" aria-labelledby="credits-title">
@@ -169,17 +175,19 @@ function Report({ data }: { data: AdminAnalytics }) {
         </section>
       </div>
 
+      <CreemComparison creem={creem} recorded={net} recordedOrders={revenue.orders} />
+
       <section className="panel" aria-labelledby="sales-title">
         <div className="section-intro">
           <h2 id="sales-title">What people bought</h2>
           <p className="muted">
-            {number.format(revenue.orders)} paid orders, {number.format(revenue.styleLicenses)} of them style licenses.
+            {number.format(revenue.orders)} paid orders{revenue.styleLicenses ? `, ${number.format(revenue.styleLicenses)} of them style licenses` : ""}.
             {" "}Checkout conversion {percent(revenue.checkoutConversion)} ({number.format(revenue.abandonedCheckouts)} checkouts left unpaid).
             {" "}Tax collected {moneyList(revenue.tax, "none")}.
           </p>
         </div>
-        <div className="earnings-table-wrap">
-          <table className="earnings-table">
+        <div className="admin-table-wrap">
+          <table className="admin-table">
             <thead>
               <tr><th scope="col">Credit pack</th><th scope="col" className="num">Orders</th><th scope="col" className="num">Credits sold</th><th scope="col" className="num">Revenue</th></tr>
             </thead>
@@ -189,7 +197,7 @@ function Report({ data }: { data: AdminAnalytics }) {
                   <th scope="row">{pack.name}</th>
                   <td data-label="Orders" className="num">{number.format(pack.orders)}</td>
                   <td data-label="Credits sold" className="num">{number.format(pack.credits)}</td>
-                  <td data-label="Revenue" className="num earnings-amount">{moneyList(pack.revenue)}</td>
+                  <td data-label="Revenue" className="num admin-amount">{moneyList(pack.revenue)}</td>
                 </tr>
               ))}
             </tbody>
@@ -203,8 +211,8 @@ function Report({ data }: { data: AdminAnalytics }) {
           <p className="muted">Most finished videos in this range.</p>
         </div>
         {data.topCreators.length === 0 ? <p className="muted text-sm">No creator activity in this range yet.</p> : (
-          <div className="earnings-table-wrap">
-            <table className="earnings-table">
+          <div className="admin-table-wrap">
+            <table className="admin-table">
               <thead>
                 <tr>
                   <th scope="col">Creator</th><th scope="col" className="num">Videos</th><th scope="col" className="num">Failed</th>
@@ -221,7 +229,7 @@ function Report({ data }: { data: AdminAnalytics }) {
                     <td data-label="Videos" className="num">{number.format(row.completed)}</td>
                     <td data-label="Failed" className="num">{number.format(row.failed)}</td>
                     <td data-label="Credits spent" className="num">{number.format(row.creditsSpent)}</td>
-                    <td data-label="Paid" className="num earnings-amount">{moneyList(row.paid)}</td>
+                    <td data-label="Paid" className="num admin-amount">{moneyList(row.paid)}</td>
                     <td data-label="Balance" className="num">{number.format(row.balance)}</td>
                   </tr>
                 ))}
@@ -235,8 +243,8 @@ function Report({ data }: { data: AdminAnalytics }) {
         <section className="panel" aria-labelledby="recent-jobs-title">
           <div className="section-intro"><h2 id="recent-jobs-title">Latest edits</h2></div>
           {data.recentJobs.length === 0 ? <p className="muted text-sm">No edits in this range yet.</p> : (
-            <div className="earnings-table-wrap">
-              <table className="earnings-table">
+            <div className="admin-table-wrap">
+              <table className="admin-table">
                 <thead><tr><th scope="col">Project</th><th scope="col">Creator</th><th scope="col">Status</th><th scope="col" className="num">Started</th></tr></thead>
                 <tbody>
                   {data.recentJobs.map((job) => (
@@ -255,8 +263,8 @@ function Report({ data }: { data: AdminAnalytics }) {
         <section className="panel" aria-labelledby="recent-orders-title">
           <div className="section-intro"><h2 id="recent-orders-title">Latest checkouts</h2></div>
           {data.recentOrders.length === 0 ? <p className="muted text-sm">No checkouts in this range yet.</p> : (
-            <div className="earnings-table-wrap">
-              <table className="earnings-table">
+            <div className="admin-table-wrap">
+              <table className="admin-table">
                 <thead><tr><th scope="col">Item</th><th scope="col">Creator</th><th scope="col">Status</th><th scope="col" className="num">Amount</th><th scope="col" className="num">Opened</th></tr></thead>
                 <tbody>
                   {data.recentOrders.map((order) => (
@@ -277,6 +285,54 @@ function Report({ data }: { data: AdminAnalytics }) {
 
       <p className="text-xs text-muted-foreground">Updated {dateTime(data.generatedAt)}. Demo-mode packs are counted as credits bought but carry no revenue.</p>
     </>
+  );
+}
+
+/** Creem's own revenue next to what the app recorded, so a payment the app missed shows as a difference. */
+function CreemComparison({ creem, recorded, recordedOrders }: { creem: CreemRevenue | "loading"; recorded: MoneyByCurrency; recordedOrders: number }) {
+  const currencies = creem === "loading" || !creem.available ? [] : [...new Set([...Object.keys(creem.net), ...Object.keys(recorded)])].sort();
+  const differences = currencies
+    .map((currency) => ({ currency, creem: creem !== "loading" ? creem.net[currency] ?? 0 : 0, app: recorded[currency] ?? 0 }))
+    .filter((row) => row.creem !== row.app);
+
+  return (
+    <section className="panel" aria-labelledby="creem-title">
+      <div className="section-intro">
+        <h2 id="creem-title">Revenue in Creem</h2>
+        <p className="muted">
+          Read live from Creem&apos;s transactions for the same range, next to what Atelier recorded from its own checkouts. Both after refunds, tax included.
+        </p>
+      </div>
+      {creem === "loading" ? <p className="muted text-sm">Reading Creem…</p> : !creem.available ? (
+        <p className="flex items-start gap-2 text-sm text-muted-foreground"><Info size={16} className="mt-0.5 shrink-0" aria-hidden="true" />{creem.reason}</p>
+      ) : (
+        <div className="grid gap-4">
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
+            <Definition label={`Creem (${creem.mode === "live" ? "live" : "test mode"})`} value={moneyList(creem.net, "€0")} />
+            <Definition label="Atelier recorded" value={moneyList(recorded, "€0")} />
+            <Definition label="Creem payments" value={`${number.format(creem.payments)} · ${number.format(creem.refunds)} refunded`} />
+            <Definition label="Atelier orders" value={number.format(recordedOrders)} />
+          </dl>
+          {differences.length === 0 ? (
+            <p className="flex items-center gap-1.5 text-sm text-aurora"><CircleCheck size={16} aria-hidden="true" />Creem and Atelier agree.</p>
+          ) : (
+            <div role="status" className="flex items-start gap-2 rounded-[var(--radius)] border border-lamp/40 bg-lamp/10 px-3 py-2.5 text-sm">
+              <TriangleAlert size={16} className="mt-0.5 shrink-0 text-ochre" aria-hidden="true" />
+              <div>
+                <p>
+                  {differences.map((row) => `${row.creem > row.app ? "Creem has" : "Atelier has"} ${money(Math.abs(row.creem - row.app), row.currency)} more`).join(" · ")}.
+                </p>
+                <p className="mt-1 text-muted-foreground">
+                  More in Creem usually means a payment Atelier never confirmed (no webhook and no read-back), or a sale of another product in the same Creem store.
+                  More in Atelier usually means a refund made only in the Creem dashboard.
+                </p>
+              </div>
+            </div>
+          )}
+          {creem.truncated && <p className="text-xs text-muted-foreground">Creem had more transactions than one read covers; its totals here undercount. Pick a shorter range.</p>}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -399,8 +455,8 @@ function DailyBars({ data, series, format }: {
       </div>
       <details className="text-sm">
         <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">Show as table</summary>
-        <div className="earnings-table-wrap mt-2 max-h-64 overflow-y-auto">
-          <table className="earnings-table">
+        <div className="admin-table-wrap mt-2 max-h-64 overflow-y-auto">
+          <table className="admin-table">
             <thead><tr><th scope="col">Day</th>{series.map((item) => <th key={item.key} scope="col" className="num">{item.label}</th>)}</tr></thead>
             <tbody>
               {[...data].reverse().map((day) => (

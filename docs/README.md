@@ -94,3 +94,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-04 | [Pay to start: new accounts buy a pack before using Atelier](2026-12-04-pay-to-start.md) | Creem paywall, checkout return |
 | 2026-12-04 | [Admin analytics: videos made, successful edits, sales and credits](2026-12-04-admin-analytics.md) | `lib/admin`, store snapshot, `/admin` page, sidebar |
 | 2026-12-04 | [Admins skip pay-to-start, and Connect Claude stays on Account behind it](2026-12-04-admin-paywall-bypass.md) | `lib/admin`, `lib/creem/paywall.ts`, paywall gate |
+| 2026-12-04 | [Admin analytics: revenue read live from Creem, next to what Atelier recorded](2026-12-04-creem-revenue-check.md) | `lib/creem/revenue.ts`, admin page, admin table styles |

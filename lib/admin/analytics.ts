@@ -90,9 +90,15 @@ function median(values: number[]) {
 const dayKey = (iso: string) => iso.slice(0, 10);
 const isPaid = (status: string) => status === "paid" || status === "refunded";
 
+/** Start of a range as an ISO time, or null for all time. Shared with the Creem revenue read, so both cover the same days. */
+export function rangeStart(range: AnalyticsRange, now = new Date()) {
+  const days = rangeDays[range];
+  return days === null ? null : new Date(now.getTime() - days * dayMs).toISOString();
+}
+
 export function buildAnalytics(snapshot: AdminSnapshot, range: AnalyticsRange, now = new Date()): AdminAnalytics {
   const days = rangeDays[range];
-  const from = days === null ? null : new Date(now.getTime() - days * dayMs).toISOString();
+  const from = rangeStart(range, now);
   const inRange = (iso?: string) => !!iso && (from === null || iso >= from);
 
   const names = new Map(snapshot.users.map((user) => [user.id, user.displayName]));
