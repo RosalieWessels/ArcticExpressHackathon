@@ -9,7 +9,7 @@ import { AppError } from "@/lib/http";
 import { libraryReferencesForEdit, styleEvidenceForEdit } from "@/lib/library";
 import { getProject, requireProject } from "@/lib/projects";
 import { store, type StoredJob } from "@/lib/projects/store";
-import { confirmUploaded, objectKeyFor, signedMediaUrl, signedPreviewUrl, workerUrlLifetimeMs } from "@/lib/storage";
+import { confirmUploaded, objectKeyFor, signedLogUrl, signedMediaUrl, signedPreviewUrl, workerUrlLifetimeMs } from "@/lib/storage";
 import { maxBrollClips, maxOverlayImages, maxStyleReferences } from "@/worker/caption-plan";
 import {
   jobStatuses, type CreativeProfile, type EditJob, type EditMode, type EditPlan, type EditResult, type JobEvent, type JobRecord, type User, type VideoAsset,
@@ -142,7 +142,7 @@ export async function submitEdit(
   };
   // The worker uses these for the whole edit, the output upload last of all.
   const forWorker = { lifetimeMs: workerUrlLifetimeMs };
-  const [footageUrls, referenceVideoUrls, outputUploadUrl, planUrls, previewUrls, brollUrls, imageUrls] = await Promise.all([
+  const [footageUrls, referenceVideoUrls, outputUploadUrl, planUrls, previewUrls, brollUrls, imageUrls, logUploadUrl] = await Promise.all([
     Promise.all(footage.map((asset) => signedMediaUrl(asset, "GET", forWorker))),
     Promise.all(styleReferences.map((asset) => signedMediaUrl(asset, "GET", forWorker))),
     signedMediaUrl(output, "PUT", forWorker),
@@ -161,6 +161,8 @@ export async function submitEdit(
     Promise.all(images.map(async (asset) => ({
       id: asset.id, name: asset.filename, url: await signedMediaUrl(asset, "GET", forWorker),
     }))),
+    // The worker's log, so a failed edit can be read after its VM is gone (Storage only: memory mode has no bucket).
+    editorMode() === "boat" && dataMode() === "firebase" ? signedLogUrl(user.id, jobId, "PUT").catch(() => undefined) : undefined,
   ]);
   const job: EditJob = {
     jobId, projectId: project.id, mode, plan: input.plan,
@@ -176,6 +178,7 @@ export async function submitEdit(
     instructions: input.instructions, script: input.script, researchContext: input.researchContext,
     creativeProfile, maxCredits: input.maxCredits, outputObjectKey: output.objectKey, outputUploadUrl,
     previewUploadUrls: previewUrls && { source: previewUrls[0], styled: previewUrls[1] },
+    logUploadUrl,
     callbackUrl: appUrl(`/api/jobs/${jobId}/callback`), callbackToken,
   };
   const { credits } = estimateCost(mode);

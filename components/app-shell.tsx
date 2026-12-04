@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ChartColumn, Clapperboard, Coins, Film, Handshake, House, Library, Lightbulb, Network, Search, UserRound, type LucideIcon } from "lucide-react";
 import { api } from "@/components/api";
+import { useAdmin } from "@/components/use-admin";
 import { Logo } from "@/components/brand/logo";
 import { CommandPalette, useGoShortcuts } from "@/components/command-palette";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -82,17 +83,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const reduceMotion = useReducedMotion() ?? false;
   const [credits, setCredits] = useState<number>();
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [admin, setAdmin] = useState(false);
+  const admin = useAdmin();
   const openPalette = useCallback(() => setPaletteOpen(true), []);
   useGoShortcuts(openPalette);
 
   useEffect(() => {
     api<{ credits: number }>("/api/billing").then((billing) => setCredits(billing.credits)).catch(() => undefined);
   }, [pathname]);
-
-  useEffect(() => {
-    api<{ admin: boolean }>("/api/admin/access").then((access) => setAdmin(access.admin)).catch(() => undefined);
-  }, []);
 
   const navSections = admin ? [...sections, adminSection] : sections;
   const mobileItems = [...navSections.flatMap((section) => section.items), accountItem];

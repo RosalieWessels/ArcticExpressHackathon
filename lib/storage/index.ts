@@ -30,6 +30,7 @@ const extensions: Record<string, string> = {
  *   users/{uid}/raw/{assetId}.mp4         their own footage
  *   users/{uid}/references/{assetId}.mp4  style reference videos
  *   users/{uid}/outputs/{jobId}.mp4       finished edits
+ *   users/{uid}/logs/{jobId}.txt          the Boat worker's log of each edit (admins only)
  * Firestore `assets` holds the matching metadata (project, kind, filename, ready).
  */
 export function objectKeyFor(ownerId: string, kind: VideoAsset["kind"], id: string, contentType: string) {
@@ -71,6 +72,22 @@ export function signedPreviewUrl(ownerId: string, jobId: string, preview: EditPr
     objectKey: `users/${ownerId}/previews/${jobId}/${preview}.jpg`,
     contentType: "image/jpeg",
   }, method, { lifetimeMs: workerUrlLifetimeMs });
+}
+
+/** An edit's log from the Boat worker: users/{uid}/logs/{jobId}.txt, written by the worker, read by admins. */
+export function logObjectKey(ownerId: string, jobId: string) {
+  return `users/${ownerId}/logs/${jobId}.txt`;
+}
+
+export function signedLogUrl(ownerId: string, jobId: string, method: "GET" | "PUT") {
+  return signedMediaUrl({ id: jobId, objectKey: logObjectKey(ownerId, jobId), contentType: "text/plain" }, method, { lifetimeMs: workerUrlLifetimeMs });
+}
+
+/** True when the worker has uploaded a log for this edit. */
+export async function hasJobLog(ownerId: string, jobId: string) {
+  if (dataMode() !== "firebase") return false;
+  const [exists] = await bucket().file(logObjectKey(ownerId, jobId)).exists();
+  return exists;
 }
 
 export async function createUpload(user: User, input: z.infer<typeof uploadInput>) {

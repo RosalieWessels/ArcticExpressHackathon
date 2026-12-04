@@ -1,9 +1,10 @@
 "use client";
 
-import { Check, Clapperboard, Loader2, Play, TriangleAlert } from "lucide-react";
+import { Check, Clapperboard, FileText, Loader2, Play, TriangleAlert } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type Ref, type SyntheticEvent } from "react";
-import { api } from "@/components/api";
+import { api, message } from "@/components/api";
+import { useAdmin } from "@/components/use-admin";
 import { cn } from "@/lib/utils";
 import type { EditPreview, JobRecord, JobStatus } from "@/types";
 
@@ -42,6 +43,7 @@ export function Monitor({ selected, submitting, version, hasFootage, playback, v
   playing: boolean;
   onTogglePlay: () => void;
 }) {
+  const admin = useAdmin();
   return (
     <div className="flex justify-center px-3 pt-2 sm:px-4 lg:min-h-0 lg:flex-1">
       <div className="relative flex aspect-[9/16] h-[min(52vh,34rem)] max-w-full lg:h-full lg:max-h-[42rem] items-center justify-center overflow-hidden rounded-xl bg-[var(--studio-stage)] text-white shadow-raised ring-1 ring-[rgb(23_20_15/0.1)]">
@@ -102,7 +104,36 @@ export function Monitor({ selected, submitting, version, hasFootage, playback, v
             <p className="flex items-center gap-2 text-[0.8125rem] text-white/60"><Loader2 size={14} className="animate-spin" aria-hidden="true" />Loading version {version}…</p>
           ))}
         </motion.div>
+        {admin && selected && !submitting && <LogButton key={selected.id} jobId={selected.id} />}
       </div>
+    </div>
+  );
+}
+
+/** Admins only: opens the Boat worker's log of this edit, saved in Firebase Storage (updated every 30 s while it runs). */
+function LogButton({ jobId }: { jobId: string }) {
+  const [problem, setProblem] = useState<string>();
+  const open = () => {
+    // Opened before the request so the browser does not treat it as a pop-up.
+    const tab = window.open("", "_blank");
+    api<{ url: string }>(`/api/admin/jobs/${encodeURIComponent(jobId)}/log`).then(({ url }) => {
+      if (tab) tab.location.href = url;
+      else window.location.href = url;
+    }, (error: unknown) => {
+      tab?.close();
+      setProblem(message(error));
+    });
+  };
+  return (
+    <div className="absolute right-2 top-2 flex flex-col items-end gap-1">
+      <button
+        type="button"
+        onClick={open}
+        className="flex items-center gap-1.5 rounded-full bg-black/45 px-2.5 py-1 text-[0.75rem] font-medium text-white/85 backdrop-blur-sm hover:bg-black/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <FileText size={12} aria-hidden="true" />View log
+      </button>
+      {problem && <p role="alert" className="max-w-48 rounded-md bg-black/60 px-2 py-1 text-right text-[0.6875rem] text-white/80">{problem}</p>}
     </div>
   );
 }

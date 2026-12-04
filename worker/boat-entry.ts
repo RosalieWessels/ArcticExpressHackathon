@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import type { EditJob, EditPreview, JobEvent, JobStatus } from "../types";
 import { renderBaseline } from "./baseline.ts";
 import { postJobEvent } from "./callback.ts";
+import { startJobLog } from "./job-log.ts";
 import type { EditPlanner } from "./claude-code.ts";
 import { runClaudePreview } from "./claude-preview.ts";
 import { measureVideo } from "./measure.ts";
@@ -14,7 +15,10 @@ import { runReferenceTask } from "./reference-task.ts";
 async function runJob(jobPath: string) {
   const text = await readFile(jobPath, "utf8");
   await unlink(jobPath);
-  const { styleApiKey, planner, previewUploadUrls, ...job }: EditJob & { styleApiKey?: string; planner?: EditPlanner } = JSON.parse(text);
+  const { styleApiKey, planner, previewUploadUrls, logUploadUrl, ...job }: EditJob & { styleApiKey?: string; planner?: EditPlanner } = JSON.parse(text);
+  // Everything printed from here on is also kept in Firebase Storage, for admins to read after the VM is gone.
+  const log = logUploadUrl ? startJobLog(logUploadUrl) : undefined;
+  console.log(`Edit job ${job.jobId} (${job.mode}${planner ? `, ${planner}` : ""}). Instructions: ${JSON.stringify(job.instructions).slice(0, 2000)}`);
   let progress = 0;
   const publishEvent = async (event: JobEvent) => {
     try {
@@ -66,17 +70,21 @@ async function runJob(jobPath: string) {
       jobId: job.jobId, status: "completed", progress: 100,
       result: { ...result, jobId: job.jobId, outputObjectKey: job.outputObjectKey, ...(analysis && { analysis }) },
     };
+    console.log("Edit completed.");
+    await log?.close();
     await publishEvent(completed);
   } catch (error) {
     // The Boat log is the only place the real cause shows up; signed URLs are redacted.
     console.error(`Edit failed: ${(error instanceof Error ? error.stack ?? error.message : String(error)).replace(/https?:\/\/\S+/g, "[URL]").slice(0, 2000)}`);
     const message = error instanceof Error && /^(Could not analyze|The revision produced|Claude |Captioned edits|Timeline clips)/.test(error.message)
       ? error.message : "The Boat editor could not finish this edit.";
+    await log?.close();
     await publishEvent({
       jobId: job.jobId, status: "failed", progress, message,
     });
     throw new Error("Boat edit failed.");
   } finally {
+    await log?.close();
     await rm(workspace, { recursive: true, force: true });
   }
 }

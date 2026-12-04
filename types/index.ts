@@ -291,6 +291,8 @@ export interface EditJob {
   outputObjectKey: string;
   outputUploadUrl: string;
   previewUploadUrls?: Record<EditPreview, string>;
+  /** Boat with Firebase: a signed PUT URL for the edit's log (text/plain), replaced on every upload. */
+  logUploadUrl?: string;
   callbackUrl: string;
   callbackToken: string;
 }
