@@ -7,6 +7,7 @@ import { memoryMedia, sampleObjectKey, sampleVideo, store } from "@/lib/projects
 import type { EditPreview, User, VideoAsset } from "@/types";
 import type { z } from "zod";
 import type { uploadInput } from "@/lib/schemas";
+import { maxOverlayImageBytes } from "@/worker/caption-plan";
 
 const scope = globalThis as typeof globalThis & { creatorStudioStorageKey?: Buffer };
 const lifetimeMs = 30 * 60 * 1000;
@@ -15,8 +16,11 @@ const memoryMaxBytes = 256 * 1024 * 1024;
 const storageMaxBytes = 2 * 1024 * 1024 * 1024;
 export const uploadLimitBytes = () => dataMode() === "firebase" ? storageMaxBytes : memoryMaxBytes;
 
-const folders = { footage: "raw", reference: "references", output: "outputs" } as const;
-const extensions: Record<string, string> = { "video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov" };
+const folders = { footage: "raw", reference: "references", image: "images", output: "outputs" } as const;
+const extensions: Record<string, string> = {
+  "video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov",
+  "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp",
+};
 
 /**
  * Every creator has one folder in Storage:
@@ -51,7 +55,7 @@ export async function signedMediaUrl(asset: Pick<VideoAsset, "id" | "objectKey" 
     expires: Date.now() + lifetimeMs,
     ...(method === "PUT" && {
       contentType: asset.contentType,
-      ...(options.sizeLimited && { extensionHeaders: { "x-goog-content-length-range": `1,${storageMaxBytes}` } }),
+      ...(options.sizeLimited && { extensionHeaders: { "x-goog-content-length-range": `1,${asset.contentType.startsWith("image/") ? maxOverlayImageBytes : storageMaxBytes}` } }),
     }),
   });
   return url;
@@ -82,7 +86,8 @@ export async function createAssetUpload(user: User, input: z.infer<typeof upload
   await store().saveAsset(asset, user.id);
   const firebase = dataMode() === "firebase";
   const headers: Record<string, string> = { "Content-Type": asset.contentType };
-  if (firebase) headers["x-goog-content-length-range"] = `1,${storageMaxBytes}`;
+  const maxBytes = asset.kind === "image" ? maxOverlayImageBytes : storageMaxBytes;
+  if (firebase) headers["x-goog-content-length-range"] = `1,${maxBytes}`;
   return { asset, uploadUrl: await signedMediaUrl(asset, "PUT", { sizeLimited: firebase }), method: "PUT", headers };
 }
 
@@ -129,8 +134,11 @@ export async function serveMedia(request: Request, assetId: string) {
 
   if (asset.ready) throw new AppError(409, "This upload is already complete.");
   if (request.headers.get("content-type") !== asset.contentType) throw new AppError(415, "Unexpected media type.");
-  if (!request.body || Number(request.headers.get("content-length")) > memoryMaxBytes) {
-    throw new AppError(413, "Demo-mode uploads can be up to 256 MiB. Use Firebase (DATA_MODE=firebase) for larger videos.");
+  const maxBytes = asset.kind === "image" ? maxOverlayImageBytes : memoryMaxBytes;
+  const limitMessage = asset.kind === "image" ? "Images can be up to 12 MiB."
+    : "Demo-mode uploads can be up to 256 MiB. Use Firebase (DATA_MODE=firebase) for larger videos.";
+  if (!request.body || Number(request.headers.get("content-length")) > maxBytes) {
+    throw new AppError(413, limitMessage);
   }
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -140,9 +148,9 @@ export async function serveMedia(request: Request, assetId: string) {
       const { value, done } = await reader.read();
       if (done) break;
       size += value.length;
-      if (size > memoryMaxBytes) {
+      if (size > maxBytes) {
         await reader.cancel();
-        throw new AppError(413, "Demo-mode uploads can be up to 256 MiB. Use Firebase (DATA_MODE=firebase) for larger videos.");
+        throw new AppError(413, limitMessage);
       }
       chunks.push(value);
     }

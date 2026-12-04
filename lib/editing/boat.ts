@@ -138,7 +138,7 @@ export async function startBoatEditingJob(job: EditJob): Promise<string> {
     throw new Error("Boat edits require at least one footage clip.");
   }
   const planner = boatPlanner();
-  const needsClaude = planner === "claude-code" || Boolean(job.instructions.trim() || job.referenceVideoUrls.length || job.creativeProfile?.style || job.captionRevision);
+  const needsClaude = planner === "claude-code" || Boolean(job.instructions.trim() || job.referenceVideoUrls.length || job.imageUrls?.length || job.creativeProfile?.style || job.captionRevision);
   const styleApiKey = needsClaude ? process.env.ANTHROPIC_API_KEY : undefined;
   if (needsClaude && !styleApiKey) {
     throw new Error("Set ANTHROPIC_API_KEY to plan edits with Claude on Boat.");
@@ -150,7 +150,8 @@ export async function startBoatEditingJob(job: EditJob): Promise<string> {
   const isAppUrl = (url: string) => tunnel && new URL(url).origin === appOrigin;
   const previousCut = job.captionRevision && "videoUrl" in job.captionRevision ? job.captionRevision : undefined;
   const urls = [
-    ...job.footageUrls, ...job.referenceVideoUrls, ...(job.brollUrls ?? []).map((clip) => clip.url), ...Object.values(job.previewUploadUrls ?? {}), job.outputUploadUrl, job.callbackUrl,
+    ...job.footageUrls, ...job.referenceVideoUrls, ...(job.brollUrls ?? []).map((clip) => clip.url),
+    ...(job.imageUrls ?? []).map((image) => image.url), ...Object.values(job.previewUploadUrls ?? {}), job.outputUploadUrl, job.callbackUrl,
     ...(previousCut ? [previousCut.videoUrl] : []),
   ];
   for (const url of urls) if (!isAppUrl(url)) requireRemoteUrl(url);
@@ -168,6 +169,7 @@ export async function startBoatEditingJob(job: EditJob): Promise<string> {
       sent = {
         ...job, footageUrls: job.footageUrls.map(via), referenceVideoUrls: job.referenceVideoUrls.map(via),
         brollUrls: job.brollUrls?.map((clip) => ({ ...clip, url: via(clip.url) })),
+        imageUrls: job.imageUrls?.map((image) => ({ ...image, url: via(image.url) })),
         captionRevision: previousCut ? { videoUrl: via(previousCut.videoUrl) } : job.captionRevision,
         outputUploadUrl: via(job.outputUploadUrl), callbackUrl: via(job.callbackUrl),
         previewUploadUrls: job.previewUploadUrls && Object.fromEntries(
