@@ -1,4 +1,43 @@
-/* studio area styles: the editing studio (components/studio). */
+/* studio area styles: the editing studio (components/studio), laid out like a phone video editor in the Atelier theme. */
+
+/*
+ * Studio tokens. The layout follows Instagram's Edits (top bar, 9:16 preview, play row, timeline, tool bar), the colours
+ * follow Atelier: limestone page, white walls, warm ink, Aegean blue for selection, gold leaf only for live states.
+ * Only the preview frame is the dark umber stage, so footage stays the brightest thing on screen.
+ * `.studio-dark` is the class the studio root and its portalled menus carry; it no longer darkens anything.
+ */
+.studio-root,
+.studio-dark {
+  --studio-bg: var(--snow);          /* the page behind the editor */
+  --studio-panel: #ffffff;           /* top bar, timeline, tool bar, tool sheet */
+  --studio-raised: #efebe3;          /* track headers, chips, quiet buttons */
+  --studio-raised-hover: #e6e0d4;
+  --studio-line: var(--hairline);
+  --studio-text: var(--ink);
+  --studio-muted: var(--stone);
+  --studio-faint: #a39a8b;           /* disabled, placeholders */
+  --studio-select: var(--cobalt);    /* selection outline, trim brackets, active tool */
+  --studio-live: var(--lamp);        /* live progress, the AI edit dot */
+  --studio-stage: var(--night);      /* the 9:16 preview frame */
+  --studio-playhead: var(--ink);
+
+  /* Timeline tracks in fresco pigments. White text reads on each. */
+  --track-captions: #a4573e;         /* terracotta */
+  --track-text: #3d5f86;             /* lapis */
+  --track-broll: #6f6759;            /* stone */
+  --track-audio: #5e7f5b;            /* sage */
+  --track-audio-wave: #c3d6bf;
+  --track-music: #8a6522;            /* ochre */
+  --track-music-wave: #e2cf9f;
+  --track-marker: #b5523a;
+}
+
+/* The editor fills the app's content area edge to edge on the limestone page. */
+.studio-root {
+  background: var(--studio-bg);
+  color: var(--studio-text);
+  font-family: var(--font-sans);
+}
 
 /* Fields inside the studio panels: 8px radius, white, hairline, soft blue focus. */
 .studio-field {
@@ -24,16 +63,24 @@
 .studio-field input::placeholder { color: #a39a8b; }
 .studio-field input:focus-visible { outline: none; }
 
-/* The stage: one dark room, so the footage is the brightest thing on screen. */
-.studio-stage {
-  background:
-    radial-gradient(60% 55% at 50% 45%, rgb(196 154 72 / 0.07), transparent 70%),
-    var(--night);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06), inset 0 1px 0 rgb(255 255 255 / 0.04);
+/* The tool sheet slides up a little as it opens. */
+@keyframes studio-sheet-in {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
 }
-.studio-stage video {
-  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.07), 0 24px 60px -18px rgb(0 0 0 / 0.75);
+.studio-sheet:not([hidden]) { animation: studio-sheet-in 220ms cubic-bezier(0.16, 1, 0.3, 1); }
+@media (prefers-reduced-motion: reduce) {
+  .studio-sheet:not([hidden]) { animation: none; }
 }
 
+/* Toolbar scrolls sideways on phones without showing a scrollbar. */
+.studio-toolbar { scrollbar-width: none; }
+.studio-toolbar::-webkit-scrollbar { display: none; }
+
+/* Volume slider in ink, blue when focused. */
+.studio-range { accent-color: var(--ink); }
+.studio-range:focus-visible { accent-color: var(--cobalt); }
+
 /* globals.css sets text-wrap on p and headings outside a layer, which beats Tailwind's `truncate`. */
-.studio-root .truncate { white-space: nowrap; }
+.studio-root .truncate,
+.studio-dark .truncate { white-space: nowrap; }
