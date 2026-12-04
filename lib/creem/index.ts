@@ -8,6 +8,7 @@ import { creditPacks, describePack, findPack, packExternalId, type CreditPack, t
 import {
   checkoutEntity, CreemApiError, creemMode, creemRequest, matchesCreemMode, productList, referenceId, refundEntity, type CreemCheckout,
 } from "./client";
+import { needsPurchase } from "./paywall";
 import { estimateCost, getCreditBalance, grantCredits, listCreditTransactions, revokeCredits } from "./credits";
 
 const signatureToleranceSeconds = 5 * 60;
@@ -59,6 +60,8 @@ export async function getBilling(user: User) {
     /** "creem" when Creem's customer-credits wallet holds the balance. */
     balanceSource: balance.source,
     editCost: estimateCost().credits,
+    /** True until a new account buys its first pack, when REQUIRE_PURCHASE=true (lib/creem/paywall.ts). */
+    needsPurchase: await needsPurchase(user),
     packs: creditPacks.map(describePack),
     transactions,
   };
@@ -105,7 +108,7 @@ export async function startCreemCheckout(user: User, request: CheckoutRequest) {
       body: {
         product_id: request.productId,
         request_id: requestId,
-        success_url: appUrl(`/dashboard?checkout=${requestId}`),
+        success_url: appUrl(`/account?checkout=${requestId}`),
         discount_code: request.discountCode,
         customer: user.email ? { email: user.email } : undefined,
         metadata: { app: "creator-studio", kind: request.kind, source: request.source, ...request.metadata },

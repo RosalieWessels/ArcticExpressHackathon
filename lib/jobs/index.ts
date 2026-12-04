@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import type { z } from "zod";
 import { appUrl, dataMode, editorMode } from "@/lib/config";
 import { estimateCost, restoreCredits, spendCredits } from "@/lib/creem/credits";
+import { requirePurchase } from "@/lib/creem/paywall";
 import { startEditingJob } from "@/lib/editing";
 import { inspectBoatExecution, stopBoatExecution } from "@/lib/editing/boat";
 import { AppError } from "@/lib/http";
@@ -79,6 +80,7 @@ export async function submitEdit(
   user: User,
   input: z.infer<typeof editInput> & { plan?: EditPlan },
 ) {
+  await requirePurchase(user);
   const state = store();
   const jobId = randomUUID();
   const { project, assets } = await getProject(user, input.projectId);
