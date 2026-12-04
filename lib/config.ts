@@ -16,7 +16,7 @@ export const authMode = () => choice("AUTH_MODE", ["demo", "firebase"] as const,
 export const editorMode = () => choice("EDITOR_MODE", ["mock", "boat"] as const, mockMode() ? "mock" : "boat");
 
 /**
- * Welcome credits for a new creator (default 500: 100 edits at 5 credits each), also the opening
+ * Welcome credits for a new creator (default 500: 50 edits at 10 credits each), also the opening
  * balance of a new Creem test wallet. NEXT_PUBLIC_ so the landing page shows the same number.
  * Keep it small when selling with a live Creem key, so people have a reason to buy a pack.
  */

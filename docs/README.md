@@ -86,3 +86,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-04 | [Measured overlay timeline per reference, and photo cards by the head](2026-12-04-overlay-timeline-photo-cards.md) | Boat worker, library evidence, plan schema |
 | 2026-12-04 | [Cut dead air out of talking-head footage](2026-12-04-cut-dead-air.md) | Boat worker |
 | 2026-12-04 | [Claude Code creative edits by default, planner schema fallback, photo boards](2026-12-04-creative-default-photo-boards.md) | Boat planner, Claude Code creative edit, photo search |
+| 2026-12-04 | [An edit or revision now costs 10 credits](2026-12-04-edit-10-credits.md) | Credits, pricing texts |
