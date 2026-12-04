@@ -1,0 +1,21 @@
+/* Admin analytics (/admin). Its own table styles, so it does not depend on other pages' CSS. */
+.admin-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+.admin-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+.admin-table th, .admin-table td { padding: 0.7rem 1rem; text-align: left; border-top: 1px solid var(--border); vertical-align: middle; white-space: nowrap; }
+.admin-table thead th { border-top: 0; background: #faf8f4; color: var(--muted-foreground); font-size: 0.75rem; font-weight: 500; }
+.admin-table tbody th { font-weight: 500; white-space: normal; }
+.admin-table tbody tr { transition: background-color 150ms; }
+.admin-table tbody tr:hover { background: #fcfbf8; }
+.admin-table td, .admin-table .num { font-variant-numeric: tabular-nums; }
+.admin-table .num { text-align: right; }
+.admin-amount { color: var(--ochre); font-weight: 600; }
+
+@media (max-width: 740px) {
+  .admin-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .admin-table, .admin-table tbody, .admin-table tr { display: block; }
+  .admin-table tr { border-top: 1px solid var(--border); padding: 0.75rem 1rem; }
+  .admin-table tbody tr:first-child { border-top: 0; }
+  .admin-table th, .admin-table td { display: flex; justify-content: space-between; gap: 1rem; border-top: 0; padding: 0.2rem 0; white-space: normal; }
+  .admin-table tbody th { padding-bottom: 0.4rem; }
+  .admin-table td::before { content: attr(data-label); color: var(--muted-foreground); font-size: 0.8125rem; font-weight: 400; }
+}

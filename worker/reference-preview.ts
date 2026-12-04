@@ -15,8 +15,10 @@ import { captionLines, captionWord, editingRules, faceDuring, firstClear, maxCap
 import { cleanGraphics, escapeHtml, graphicClips, graphicLogoNames, graphicStyles, graphicTimeline, placeGraphics, timesOverlap, type TimeRange } from "./graphics.ts";
 import { downloadMedia } from "./media.ts";
 import { autoCutaways, cleanCutaways, cutawayClips, cutawayStyles, cutawayTimeline, downloadBroll, renderCutaways, timeCutaways, type BrollClip, type TimedCutaway } from "./broll.ts";
+import { cleanSoundCues, muxWithSounds, plannedSoundCues, wantsNoSfx, type SoundCue } from "./sound-effects.ts";
 import { cutDeadAir, isTalkingHead, keepsPauses, remapFaces, remapWords } from "./silence-cut.ts";
 import { cleanCues, fetchPictures, loadOverlayImages, pictureClips, pictureStyles, pictureTimeline, type OverlayImage, type Picture } from "./pictures.ts";
+import { postMessages } from "./api-keys.ts";
 
 const exec = promisify(execFile);
 const seconds = 5;
@@ -201,14 +203,10 @@ export async function readStyle(key: string, reference: SampledVideo[], raw: Sam
 }
 
 export async function requestStyle(key: string, system: string, schema: object, content: PlannerBlock[]): Promise<unknown> {
-  const send = (body: object) => fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    redirect: "error",
+  // `key` may hold several keys (worker/api-keys.ts): a rejected or exhausted one hands over to the next.
+  const send = (body: object) => postMessages(key, {
     signal: AbortSignal.timeout(240_000),
-    headers: {
-      "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json",
-      "anthropic-beta": "server-side-fallback-2026-07-01",
-    },
+    headers: { "anthropic-beta": "server-side-fallback-2026-07-01" },
     body: JSON.stringify({ model: planningModel, max_tokens: 16000, fallbacks: "default", messages: [{ role: "user", content }], ...body }),
   }).catch(() => undefined);
   let response = await send({ system, output_config: { effort: "high", format: { type: "json_schema", schema } } });
@@ -521,6 +519,8 @@ ${graphicTimeline}
     /** When each placed overlay (graphic, photo, B-roll) is on screen, for checking against the references' amount. */
     overlayTimes: [...graphics, ...visiblePictures, ...shownCutaways].map(({ start, end }) => ({ start, end })).sort((a, b) => a.start - b.start),
     cutawaysRendered: shownCutaways.map(({ clip, start, end }) => ({ clip, start, end })),
+    /** A pop when a photo pops up, a woosh when a graphic or B-roll cuts in. */
+    soundCues: plannedSoundCues({ pictures: visiblePictures, graphics, cutaways: shownCutaways }, duration),
     previewAt: firstGraphic ? firstGraphic.start + Math.min(0.45, (firstGraphic.end - firstGraphic.start) / 2)
       : previewAt ?? (showLabel || camera.openingEnd ? Math.min(0.4, duration / 2) : undefined),
   };
@@ -675,6 +675,7 @@ async function reviewDraft(workspace: string, duration: number, page: ReturnType
 export async function renderPage(workspace: string, html: string, duration: number, output: string,
   preview?: { timestamp: number; publish: PublishPreview },
   secondsLeft?: number,
+  sounds: SoundCue[] = [],
 ) {
   const visual = join(workspace, "visual.mp4");
   await freeSpace(workspace);
@@ -691,7 +692,8 @@ export async function renderPage(workspace: string, html: string, duration: numb
   const limit = Math.max(3 * 60 * 1000, Math.floor(remainingMs));
   await hyperframesCli(workspace, ["render", "--output", visual, "--fps", "30", "--quality", "standard", "--workers", "auto"], limit);
   console.log(`Rendered ${duration.toFixed(1)} s in ${Math.round((Date.now() - started) / 1000)} s.`);
-  await exec("ffmpeg", ["-v", "error", "-nostdin", "-i", visual, "-i", join(workspace, "opening.mp4"), "-map", "0:v:0", "-map", "1:a:0?", "-c", "copy", "-movflags", "+faststart", output], { timeout: 120_000 });
+  const mixed = await muxWithSounds(visual, join(workspace, "opening.mp4"), output, sounds, workspace);
+  if (mixed) console.log(`Sound effects mixed: ${mixed} (${Object.entries(sounds.reduce<Record<string, number>>((count, cue) => ({ ...count, [cue.sound]: (count[cue.sound] ?? 0) + 1 }), {})).map(([sound, count]) => `${sound}×${count}`).join(", ")}).`);
 }
 
 /** Stills spread across a style reference with their timestamps. `count` is the most frames to take. */
@@ -793,6 +795,7 @@ export async function renderCaptionedEdit(source: string, output: string,
   // Claude Code edits get full creative control: it writes the composition itself (worker/creative-edit.ts).
   const creative = match.planner === "claude-code";
   let creativeHtml: string | undefined;
+  const noSounds = wantsNoSfx(match.instructions);
   let previousVideo: string | undefined;
   let referencesAnalyzed = 0;
   let style = groundTruthStyle;
@@ -919,10 +922,12 @@ export async function renderCaptionedEdit(source: string, output: string,
           previous: previous && "videoUrl" in previous ? { video: previousVideo, composition: previous.composition } : undefined,
           starter, hyperframes: await hyperframesCommand(),
           overlays: overlayDirection && { ...overlayDirection, timelines },
-          jumpCuts,
+          jumpCuts, noSounds,
         });
         await onStage("rendering");
-        await renderPage(workspace, html, duration, output, publish ? { timestamp: Math.min(1.2, duration / 2), publish } : undefined, secondsLeft());
+        // Claude Code lists its sound effects in sfx.json, on the visible actions it animated.
+        const creativeSounds = noSounds ? [] : cleanSoundCues(await readFile(join(workspace, "sfx.json"), "utf8").then(JSON.parse).catch(() => []), duration);
+        await renderPage(workspace, html, duration, output, publish ? { timestamp: Math.min(1.2, duration / 2), publish } : undefined, secondsLeft(), creativeSounds);
         creativeHtml = html;
         referencesAnalyzed = references.value.length + (projectStyle?.examples.length ?? 0) + (libraryStyle?.examples.length ?? 0);
         console.log("Rendered Claude Code's own composition.");
@@ -1030,7 +1035,7 @@ export async function renderCaptionedEdit(source: string, output: string,
       for (const conflict of page.faceConflicts) console.log(`Face rule: ${conflict}.`);
       await onStage("rendering");
       await renderPage(workspace, page.html, duration, output,
-        publish && page.previewAt !== undefined ? { timestamp: page.previewAt, publish } : undefined, secondsLeft());
+        publish && page.previewAt !== undefined ? { timestamp: page.previewAt, publish } : undefined, secondsLeft(), noSounds ? [] : page.soundCues);
     }
   } finally {
     await rm(workspace, { recursive: true, force: true });

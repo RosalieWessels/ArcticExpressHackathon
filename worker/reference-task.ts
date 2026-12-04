@@ -8,6 +8,7 @@ import { analyzeOverlays } from "./overlay-timeline.ts";
 import { downloadMedia, uploadMedia } from "./media.ts";
 import { downloadReference, friendlyReferenceError } from "./reference-download.ts";
 import { sampleStyleFrames, type SampledVideo } from "./reference-preview.ts";
+import { postMessages } from "./api-keys.ts";
 
 // 2: adds the measured overlay timeline and its example sheet. Older references are analyzed again.
 export const referenceAnalysisVersion = 3;
@@ -47,9 +48,8 @@ async function describe(sample: SampledVideo, apiKey?: string) {
     ]),
   ];
   try {
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST", redirect: "error", signal: AbortSignal.timeout(75_000),
-      headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    const response = await postMessages(apiKey, {
+      signal: AbortSignal.timeout(75_000),
       body: JSON.stringify({
         model: "claude-haiku-4-5-20251001", max_tokens: 1200, messages: [{ role: "user", content }],
         output_config: {

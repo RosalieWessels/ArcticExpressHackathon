@@ -24,6 +24,7 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 
 | Date | Doc | Area |
 | --- | --- | --- |
+| 2026-12-04 | [MCP offers only the tools Boat can run](2026-12-04-mcp-boat-mode.md) | MCP tools, create_reel prompt |
 | 2026-12-04 | [Use integer timeouts in the Boat editor](2026-12-04-boat-integer-timeouts.md) | Claude Code startup, HyperFrames render |
 | 2026-12-04 | [Import and analyze style references on Boat](2026-12-04-library-analysis.md) | Vercel reference dispatch, Firebase style evidence, Boat |
 | 2026-12-04 | [Use images and logos in Studio edits](2026-12-04-studio-image-overlays.md) | Studio Media, uploads, Boat overlays |
@@ -87,5 +88,13 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-04 | [Measured overlay timeline per reference, and photo cards by the head](2026-12-04-overlay-timeline-photo-cards.md) | Boat worker, library evidence, plan schema |
 | 2026-12-04 | [Cut dead air out of talking-head footage](2026-12-04-cut-dead-air.md) | Boat worker |
 | 2026-12-04 | [Claude Code creative edits by default, planner schema fallback, photo boards](2026-12-04-creative-default-photo-boards.md) | Boat planner, Claude Code creative edit, photo search |
+| 2026-12-04 | [Readability check for creative edits](2026-12-04-readability-check.md) | Claude Code creative edit |
+| 2026-12-04 | [Sound effects on visible actions](2026-12-04-sound-effects.md) | Boat worker |
+| 2026-12-04 | [Several Anthropic API keys with failover](2026-12-04-multiple-anthropic-keys.md) | lib/anthropic, Boat dispatch and worker, suggestions, brand deals |
 | 2026-12-04 | [An edit or revision now costs 10 credits](2026-12-04-edit-10-credits.md) | Credits, pricing texts |
 | 2026-12-04 | [Pay to start: new accounts buy a pack before using Atelier](2026-12-04-pay-to-start.md) | Creem paywall, checkout return |
+| 2026-12-04 | [Admin analytics: videos made, successful edits, sales and credits](2026-12-04-admin-analytics.md) | `lib/admin`, store snapshot, `/admin` page, sidebar |
+| 2026-12-04 | [Admins skip pay-to-start, and Connect Claude stays on Account behind it](2026-12-04-admin-paywall-bypass.md) | `lib/admin`, `lib/creem/paywall.ts`, paywall gate |
+| 2026-12-04 | [One side panel for the studio, a single brief with an example, and a clean phone layout](2026-12-04-studio-panel-and-mobile.md) | Studio, homepage, app pages on phones |
+| 2026-12-04 | [Admin analytics: revenue read live from Creem, next to what Atelier recorded](2026-12-04-creem-revenue-check.md) | `lib/creem/revenue.ts`, admin page, admin table styles |
+| 2026-12-04 | [Creative edits start from a beat script: one visual per spoken line](2026-12-04-beat-script.md) | `worker/beat-script.ts`, creative edit brief and skill |

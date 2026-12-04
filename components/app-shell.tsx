@@ -5,7 +5,7 @@ import { editCredits } from "@/lib/creem/catalog";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Clapperboard, Coins, Film, Handshake, House, Library, Lightbulb, Network, Search, UserRound, type LucideIcon } from "lucide-react";
+import { ChartColumn, Clapperboard, Coins, Film, Handshake, House, Library, Lightbulb, Network, Search, UserRound, type LucideIcon } from "lucide-react";
 import { api } from "@/components/api";
 import { Logo } from "@/components/brand/logo";
 import { CommandPalette, useGoShortcuts } from "@/components/command-palette";
@@ -41,7 +41,8 @@ const sections: { label: string; items: NavItem[] }[] = [
 ];
 
 const accountItem: NavItem = { href: "/account", label: "Account", icon: UserRound };
-const mobileItems = [...sections.flatMap((section) => section.items), accountItem];
+/** Only shown to admins (ADMIN_EMAILS); the API refuses everyone else anyway. */
+const adminSection = { label: "Admin", items: [{ href: "/admin", label: "Analytics", icon: ChartColumn }] };
 
 function NavLink({ item, active, compact, layoutId, reduceMotion }: {
   item: NavItem; active: boolean; compact?: boolean; layoutId: string; reduceMotion: boolean;
@@ -81,12 +82,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const reduceMotion = useReducedMotion() ?? false;
   const [credits, setCredits] = useState<number>();
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [admin, setAdmin] = useState(false);
   const openPalette = useCallback(() => setPaletteOpen(true), []);
   useGoShortcuts(openPalette);
 
   useEffect(() => {
     api<{ credits: number }>("/api/billing").then((billing) => setCredits(billing.credits)).catch(() => undefined);
   }, [pathname]);
+
+  useEffect(() => {
+    api<{ admin: boolean }>("/api/admin/access").then((access) => setAdmin(access.admin)).catch(() => undefined);
+  }, []);
+
+  const navSections = admin ? [...sections, adminSection] : sections;
+  const mobileItems = [...navSections.flatMap((section) => section.items), accountItem];
 
   const isActive = (href: string) => pathname === href || (href !== "/dashboard" && pathname.startsWith(href));
   const inStudio = pathname.startsWith("/projects/");
@@ -112,7 +121,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </button>
 
         <nav aria-label="App" className="mt-5 flex flex-1 flex-col gap-5 overflow-y-auto">
-          {sections.map((section) => (
+          {navSections.map((section) => (
             <div key={section.label}>
               <p className="mb-1 px-2.5 text-[0.75rem] font-medium text-muted-foreground/80">{section.label}</p>
               <ul className="grid gap-0.5">

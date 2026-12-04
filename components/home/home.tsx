@@ -67,7 +67,7 @@ export function Home() {
 /** A small way into Content gaps: a miniature of its topic map beside one line of copy. */
 function GapsInvite() {
   return (
-    <Link href="/gaps" className="surface group flex items-center gap-4 px-6 py-5 transition-[border-color,box-shadow] duration-150 hover:border-[#cfc6b5] hover:shadow-raised">
+    <Link href="/gaps" className="surface group flex flex-col items-center gap-3 px-6 py-5 text-center transition-[border-color,box-shadow] sm:flex-row sm:gap-4 sm:text-left duration-150 hover:border-[#cfc6b5] hover:shadow-raised">
       <svg viewBox="0 0 48 48" aria-hidden="true" className="size-12 shrink-0 rounded-md border border-border bg-[#faf8f4] p-1">
         <circle cx="24" cy="24" r="21" fill="none" stroke="var(--gilt)" strokeOpacity="0.45" strokeDasharray="1.5 3" />
         <circle cx="24" cy="24" r="12" fill="none" stroke="var(--gilt)" strokeOpacity="0.35" />

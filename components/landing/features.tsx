@@ -69,8 +69,8 @@ export function Features() {
                 )}
               >
                 <div className="md:border-l-2 md:pl-6 md:transition-colors md:duration-300" style={{ borderColor: active === index ? "var(--gilt)" : "var(--border)" }}>
-                  <h3 className="text-[1.375rem] font-semibold leading-snug tracking-[-0.02em]">{feature.title}</h3>
-                  <p className="mt-2.5 max-w-[44ch] text-[1.0625rem] leading-relaxed text-muted-foreground">{feature.body}</p>
+                  <h3 className="text-center text-[1.375rem] font-semibold leading-snug tracking-[-0.02em] md:text-left">{feature.title}</h3>
+                  <p className="mx-auto mt-2.5 max-w-[44ch] text-balance text-center text-[1.0625rem] leading-relaxed text-muted-foreground md:mx-0 md:text-left md:text-pretty">{feature.body}</p>
                 </div>
                 {/* On small screens each demo sits under its text. */}
                 <div className="mt-6 md:hidden" aria-hidden="true">
@@ -230,7 +230,7 @@ function ReviseDemo() {
 
 function AgentDemo() {
   return (
-    <div className="mx-auto w-full max-w-md overflow-hidden rounded-xl bg-night shadow-raised text-[0.82rem] leading-relaxed text-white/85">
+    <div className="mx-auto w-full max-w-md overflow-hidden rounded-xl bg-night shadow-raised text-[0.72rem] leading-relaxed text-white/85 sm:text-[0.82rem]">
       <p className="border-b border-white/10 px-4 py-2.5 text-xs text-white/50">MCP server</p>
       <pre className="overflow-x-auto px-4 py-4 font-mono">
 {`url  https://your-studio/api/mcp

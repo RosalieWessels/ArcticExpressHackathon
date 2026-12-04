@@ -72,7 +72,11 @@ export async function startAnalysis(user: User, input: z.infer<typeof analyzeInp
 export async function getAnalysis(user: User, assetId: string): Promise<MediaAnalysis> {
   await ownedAsset(user, assetId);
   const analysis = await store().getAnalysis(assetId);
-  if (!analysis) throw new AppError(404, "This video has not been analyzed. Call analyze_media first.");
+  if (!analysis) {
+    throw new AppError(404, editorMode() === "mock"
+      ? "This video has not been analyzed. Call analyze_media first."
+      : "This video has not been measured. Atelier measures each version it renders: pass a completed job ID.");
+  }
   return analysis;
 }
 

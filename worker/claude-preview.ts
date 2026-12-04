@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { detectFaces, prepareOpening, pythonEnvironment, transcribe, type Word } from "./analysis.ts";
 import { editingRules, faceDuring, firstClear, safeArea, stripEmoji, type Box, type FaceSample } from "./editing-rules.ts";
 import { downloadMedia } from "./media.ts";
+import { postMessages } from "./api-keys.ts";
 
 const exec = promisify(execFile);
 const introSeconds = 5;
@@ -36,15 +37,8 @@ function safeLine(value: string, limit: number) {
 
 async function planOpening(apiKey: string, images: string[], words: Word[]): Promise<OpeningPlan> {
   const transcript = words.map((word) => word.text).join(" ").slice(0, 1200);
-  const response = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    redirect: "error",
+  const response = await postMessages(apiKey, {
     signal: AbortSignal.timeout(60_000),
-    headers: {
-      "content-type": "application/json",
-      "x-api-key": apiKey,
-      "anthropic-version": "2023-06-01",
-    },
     body: JSON.stringify({
       model,
       max_tokens: 350,

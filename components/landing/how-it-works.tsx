@@ -30,17 +30,17 @@ export function HowItWorks() {
         <p className="landing-lede mt-5">Upload, direct, review. The studio does the cutting and rendering in between.</p>
       </div>
 
-      <ol className="relative mt-12 grid gap-5 md:grid-cols-3">
+      <ol className="relative mt-10 grid gap-5 md:mt-12 md:grid-cols-3">
         {/* A gold track joins the three stops on wide screens. */}
         <span className="absolute left-8 right-8 top-[2.375rem] -z-10 hidden h-px bg-gilt/50 md:block" aria-hidden="true" />
         {stops.map((stop, index) => (
-          <li key={stop.title} className="gallery-wall flex flex-col rounded-xl p-5 sm:p-6">
+          <li key={stop.title} className="gallery-wall flex flex-col items-center rounded-xl p-5 text-center sm:p-6 md:items-start md:text-left">
             <span className="grid size-9 place-items-center rounded-full border border-gilt/70 bg-card font-display text-[0.95rem] text-ochre" aria-hidden="true">
               {["I", "II", "III"][index]}
             </span>
             <h3 className="mt-5 text-[1.125rem] font-semibold tracking-tight">{stop.title}</h3>
             <p className="mt-1.5 max-w-[36ch] text-[0.9375rem] leading-relaxed text-muted-foreground">{stop.body}</p>
-            <div className="mt-6 flex-1 rounded-lg border border-border bg-background/70 p-3" aria-hidden="true">{stop.demo}</div>
+            <div className="mt-6 flex-1 self-stretch rounded-lg border border-border bg-background/70 p-3 text-left" aria-hidden="true">{stop.demo}</div>
           </li>
         ))}
       </ol>

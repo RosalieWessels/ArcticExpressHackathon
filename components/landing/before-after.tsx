@@ -23,8 +23,8 @@ export function BeforeAfter() {
 
   return (
     <section id="example" className="mx-auto max-w-6xl px-5 py-16 sm:py-24">
-      <div className="grid items-center gap-12 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] md:gap-16">
-        <div>
+      <div className="grid items-center gap-10 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] md:gap-16">
+        <div className="text-center md:text-left">
           <h2 className="landing-h2 max-w-[16ch]">Another creator, another style</h2>
           <p className="landing-lede mt-5 max-w-[46ch]">
             The same take can be cut many ways. This creator explains a software engineering roadmap, and her edit leans on B-roll and on-screen cards rather than logos and big captions.
@@ -39,8 +39,7 @@ export function BeforeAfter() {
           </ul>
         </div>
 
-        {/* On small screens the videos come first: the proof before the explanation. */}
-        <Showpiece className="gallery-wall order-first flex flex-col items-center gap-6 rounded-2xl bg-card px-4 py-7 sm:px-8 sm:py-9 md:order-none">
+        <Showpiece className="gallery-wall flex flex-col items-center gap-6 rounded-2xl bg-card px-4 py-7 sm:px-8 sm:py-9">
           <div className="flex items-end justify-center gap-4 sm:gap-6">
             <div className="flex flex-col items-center gap-3">
               <p className="text-[0.8125rem] font-medium text-muted-foreground">Raw take</p>

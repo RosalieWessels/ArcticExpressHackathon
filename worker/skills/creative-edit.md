@@ -2,7 +2,7 @@
 
 You write the whole edit as a HyperFrames composition (`index.html` in this folder). The worker renders it over the creator's footage and adds the original audio afterwards. You have full creative freedom: captions, motion graphics, stickers, photo and B-roll cutaways, zooms and punch-ins, color grade, frames and layouts. Anything HTML, CSS, SVG and GSAP can draw is allowed.
 
-**The goal is to copy the style of the reference video(s) as closely as possible.** That covers how much happens (the same number of overlays per minute, the same mix, the same rhythm) and how it looks and moves. Be as bold as the references: an edit calmer than its references is a miss, so when unsure, add motion. A viewer should believe the same editor cut both videos. Copy the look and the motion, not the content: the words, names and numbers come from the new transcript. Where the references show nothing (or there are none), use the house style below.
+**The goal is to copy the style of the reference video(s) as closely as possible**, following the beat script in `EDIT.md`. The beat script decides *what* appears on each spoken line (one visual per line, one at a time); the references decide *how* it looks and moves. Be as bold as the references in motion, type and polish. Never get there by stacking: two overlays fighting for the same space, or text on top of text or images, is a worse miss than a calm moment. A viewer should believe the same editor cut both videos. Copy the look and the motion, not the content: the words, names and numbers come from the new transcript. Where the references show nothing (or there are none), use the house style below.
 
 ## Workflow
 
@@ -27,13 +27,14 @@ Follow these steps in order, and keep going until the review passes. Use your ti
      - holds, and how often the screen changes;
      - zoom and punch-in rhythm, B-roll cutaways, color grade, borders or frames, emoji and stickers.
 3. **Write `STYLE_NOTES.md`.** This is a precise spec of the reference style with measured numbers. Every later choice must trace back to it. List what the references do *not* show, too.
-4. **Write `PLAN.md`.** Go beat by beat through the transcript. For each beat, give what appears on screen and at which word time, its size and position (clear of the face), and how it enters, holds and exits. Match the **measured overlay target** in `EDIT.md`: the count (scaled to this video's length), the mix of kinds and positions, the time each stays on screen and the share of time covered. Use the reference's own events (`references/overlays-N.json`) and example sheets (`references/overlay-examples-N.jpg`) as the catalog to copy. With no measurements, match the references' number of visual changes per 10 s.
+4. **Write `PLAN.md`.** Follow the beat script in `EDIT.md` line by line: keep its visual for each line, its assets and its on-screen words, and don't add overlays it doesn't have (a punch-in on a speaker line is fine). Only change a beat when it would break a hard rule, and say why in PLAN.md. Go beat by beat through the transcript. For each beat, give what appears on screen and at which word time, its size and position (clear of the face), and how it enters, holds and exits. The beat script already reflects the **measured overlay target** in `EDIT.md`; use the target for the look and timing of each overlay (kinds, positions, time on screen), not to add more. Use the reference's own events (`references/overlays-N.json`) and example sheets (`references/overlay-examples-N.jpg`) as the catalog to copy. With no measurements, match the references' number of visual changes per 10 s.
 5. **Build `index.html`.** You may start from `starter.html`, a working baseline with captions, face-safe placement and punch-ins, or write your own. `motion-kit.js` has optional GSAP helpers. Copy helpers in or load the file.
 6. **Review against the reference.** Run `bin/snap 0.4,2.1,5.8` with every beat's time, comma-separated. It renders those exact frames of your composition into `review/`, as `review/sheet.jpg` plus one PNG per time. Read them, and put them next to reference frames of the same kind of moment.
    - Fix anything that does not look like the reference: size, font, weight, color, position, density or motion.
    - Check every overlay against the face box in `faces.json` at that time.
    - Do at least two review rounds. Check motion by snapping 3–4 times through one entrance.
-7. **Run `bin/hf lint`.** It must report no errors. Leave the final `index.html` in this folder, then reply with a short summary of the style you matched.
+7. **Write `sfx.json`** (unless `EDIT.md` says no sound effects): one short sound on each visible action, timed to the frame it lands, from the list in `EDIT.md`. A pop for a photo or card popping in, a woosh for a fly-in or cut, a ding for a reveal, and so on, like the creator's own edits. Keep gains 0.3–0.5 so the voice stays on top.
+8. **Run `bin/check`, then `bin/hf lint`.** `bin/check` must report no overlapping or unreadable text and lint no errors; fix and re-run until they do. Leave the final `index.html` in this folder, then reply with a short summary of the style you matched.
 
 ## Composition contract (HyperFrames 0.10.8; breaking it fails the render)
 
@@ -60,6 +61,13 @@ Follow these steps in order, and keep going until the review passes. Use your ti
 - **Two-tier captions:** lead-in words small and white in one or two lines, then the key phrase on its own line much bigger and in the accent color (for example "THIS IS EXACTLY / HOW I'D SPEND" small, "THOSE 30 DAYS" big and yellow). Pick the key phrase per chunk: numbers, names, the claim. Copy the size ratio, colors, case and spacing from the reference.
 
 ## Hard rules
+
+- **Every word on screen must be readable.**
+  - One caption system only: if you write your own captions, delete the starter's. Hide each caption chunk before the next one shows; never two chunks at once.
+  - Text never sits on other text. Overlay text gets its own zone, clear of the captions and of other overlays.
+  - No text printed straight over a photo, card, screenshot or busy footage: put it beside the image, or on its own solid or strongly shaded backing.
+  - A new overlay in a zone replaces the one there (cut or exit first); don't stack a third layer on top. A decorative title behind cards must not peek out half-covered.
+  - `bin/check` enforces this; it must pass.
 
 - **Never overlap the face.** An overlay either sits completely clear of the face box at that moment (`faces.json`; the speaker moves, so check per beat), or covers the whole frame while the voice continues. No partial overlaps, ever. If it doesn't fit, shrink it or go full-screen.
 - **Platform safe area:** keep text and important graphics inside x 9%–86% of the width and y ≥ 13% of the height. Captions sit above the bottom 22%. A full-screen background may bleed.

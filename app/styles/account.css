@@ -351,3 +351,10 @@
   .connect-actions, .connect-actions .studio-button { width: 100%; }
   .connect-actions .studio-button { flex: 1; min-height: 2.5rem; }
 }
+
+/* Phones: the three settings links fit on one centred row without their icons. */
+@media (max-width: 639px) {
+  .account-nav ul { justify-content: center; }
+  .account-nav-sep, .account-nav-link .account-nav-icon { display: none; }
+  .account-nav-link { padding: 0 0.6rem; }
+}

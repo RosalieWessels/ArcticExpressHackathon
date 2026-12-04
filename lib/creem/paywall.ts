@@ -1,3 +1,4 @@
+import { listedAdmin } from "@/lib/admin/access";
 import { AppError } from "@/lib/http";
 import { store } from "@/lib/projects/store";
 import type { User } from "@/types";
@@ -8,7 +9,7 @@ import { creemMode } from "./client";
  * before it can use the app. Accounts that still have credits (welcome credits from before the
  * paywall, or a pack) are let through, so nobody with credits is locked out. The Studio shows the
  * packs until then, and the server refuses edits. PAYWALL_EXEMPT_EMAILS (comma-separated) lets the
- * team and judges in without paying.
+ * team and judges in without paying, and so does being an admin (ADMIN_EMAILS or ADMIN_USER_IDS).
  */
 
 export function purchaseRequired() {
@@ -21,6 +22,8 @@ export function purchaseRequired() {
 }
 
 function exempt(user: User) {
+  // Only listed admins: the demo creator (AUTH_MODE=demo) still sees the paywall, so it can be tested locally.
+  if (listedAdmin(user)) return true;
   const emails = (process.env.PAYWALL_EXEMPT_EMAILS ?? "").split(",").map((email) => email.trim().toLowerCase()).filter(Boolean);
   return Boolean(user.email && emails.includes(user.email.toLowerCase()));
 }
