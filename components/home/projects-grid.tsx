@@ -164,7 +164,7 @@ export function ProjectsGrid({ projects, limit, onProjectsChange }: {
                     type="button"
                     aria-label={`Actions for ${project.title}`}
                     disabled={duplicating === project.id}
-                    className="absolute right-4 top-4 grid size-8 place-items-center rounded-md border border-border bg-card/95 text-foreground shadow-xs transition-[opacity,background-color] duration-150 hover:bg-card focus-visible:opacity-100 focus-visible:shadow-[var(--shadow-xs),var(--shadow-focus)] focus-visible:outline-none data-[state=open]:opacity-100 disabled:opacity-100 sm:opacity-0 sm:group-hover/card:opacity-100 [@media(hover:none)]:opacity-100"
+                    className="absolute right-4 top-4 grid size-8 place-items-center rounded-md border border-border bg-card/95 text-foreground shadow-xs transition-colors duration-150 hover:bg-card focus-visible:shadow-[var(--shadow-xs),var(--shadow-focus)] focus-visible:outline-none data-[state=open]:bg-card"
                   >
                     {duplicating === project.id
                       ? <Loader2 size={15} className="animate-spin" aria-hidden="true" />

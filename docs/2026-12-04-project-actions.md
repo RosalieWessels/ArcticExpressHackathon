@@ -3,12 +3,12 @@
 - **Date:** 2026-12-04
 - **Author:** Sangeeths
 - **Written with:** Claude Code
-- **Branch / PR:** feature/project-actions
+- **Branch / PR:** feature/project-actions (PR #35)
 - **Area:** `lib/projects`, `app/api/projects`, Projects page and dashboard grid
 
 ## Summary
 
-Each project card now has a menu (the ⋯ button on hover, always shown on touch screens) with Open, Rename, Duplicate and Delete. The Projects page also has a title search, Newest / Oldest / Name sorting, and a project count.
+Each project card now has a menu (the ⋯ button in the top-right corner of every card) with Open, Rename, Duplicate and Delete. The Projects page also has a title search, Newest / Oldest / Name sorting, and a project count.
 
 ## Why
 
