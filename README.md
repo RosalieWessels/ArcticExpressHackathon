@@ -1,6 +1,6 @@
 # Atelier
 
-**Arctic Express Hackathon **
+**Arctic Express Hackathon**
 
 **Built by content creators with a combined following of over 700,000.**
 
