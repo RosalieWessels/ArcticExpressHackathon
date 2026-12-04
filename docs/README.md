@@ -92,3 +92,4 @@ In a real emergency, `git commit --no-verify` skips the hook. Add the doc in the
 | 2026-12-04 | [Sound effects on visible actions](2026-12-04-sound-effects.md) | Boat worker |
 | 2026-12-04 | [An edit or revision now costs 10 credits](2026-12-04-edit-10-credits.md) | Credits, pricing texts |
 | 2026-12-04 | [Pay to start: new accounts buy a pack before using Atelier](2026-12-04-pay-to-start.md) | Creem paywall, checkout return |
+| 2026-12-04 | [Admin analytics: videos made, successful edits, sales and credits](2026-12-04-admin-analytics.md) | `lib/admin`, store snapshot, `/admin` page, sidebar |
